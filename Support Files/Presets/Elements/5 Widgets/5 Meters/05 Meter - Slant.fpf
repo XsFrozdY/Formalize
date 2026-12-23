@@ -1,0 +1,436 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd003749",
+      "level": "widget",
+      "name": "Meter",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Damage Meter",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp003739",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1546, 852]
+              },
+              {
+                "p": [1908, 852]
+              },
+              {
+                "p": [1920, 864]
+              },
+              {
+                "p": [1920, 1080]
+              },
+              {
+                "p": [1546, 1080]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#20212D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2E303F",
+                  "opacity": 0.88
+                },
+                {
+                  "offset": 1,
+                  "color": "#11121A",
+                  "opacity": 0.88
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#565578",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003740",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Line",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1549, 855]
+              },
+              {
+                "p": [1905.193, 855]
+              },
+              {
+                "p": [1917, 866.684]
+              },
+              {
+                "p": [1917, 1077]
+              },
+              {
+                "p": [1549, 1077]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#434552",
+            "strokeOn": true,
+            "stroke": "#434552",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003741",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003742",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1546, 852]
+              },
+              {
+                "p": [1549, 852]
+              },
+              {
+                "p": [1549, 1080]
+              },
+              {
+                "p": [1546, 1080]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003743",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003744",
+          "level": "component",
+          "kind": "visual",
+          "name": "Title Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.size": "12",
+            "text.source": "meter.title",
+            "text.value": "{meter.title}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1560, 861]
+              },
+              {
+                "p": [1830, 861]
+              },
+              {
+                "p": [1830, 879]
+              },
+              {
+                "p": [1560, 879]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003745",
+          "level": "component",
+          "kind": "visual",
+          "name": "My DPS Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#8A6BFF",
+            "text.size": "11",
+            "text.source": "meter.dps",
+            "text.value": "{meter.dps}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1830, 861]
+              },
+              {
+                "p": [1904, 861]
+              },
+              {
+                "p": [1904, 879]
+              },
+              {
+                "p": [1830, 879]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003746",
+          "level": "component",
+          "kind": "visual",
+          "name": "Meter",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "meter.mode": "damage",
+            "meter.rows": "8",
+            "role": "meter"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1560, 883]
+              },
+              {
+                "p": [1910, 883]
+              },
+              {
+                "p": [1910, 1066]
+              },
+              {
+                "p": [1560, 1066]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#121212",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0],
+              "to": [0, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#121212",
+                  "opacity": 0.35
+                },
+                {
+                  "offset": 1,
+                  "color": "#121212",
+                  "opacity": 0.35
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#121212",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003747",
+          "level": "component",
+          "kind": "action",
+          "name": "Meter Row Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "bar.bg": "1",
+            "bar.source": "meter.row"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1562, 884]
+              },
+              {
+                "p": [1908, 884]
+              },
+              {
+                "p": [1898, 904.875]
+              },
+              {
+                "p": [1562, 904.875]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#6A54BC",
+            "strokeOn": false,
+            "stroke": "#0C0C0C",
+            "strokeWidth": 0,
+            "cap": "rounded",
+            "barPath": {
+              "start": [3, 0.5],
+              "end": [1, 0.5],
+              "line": [
+                [1562, 894.4375],
+                [1567.412698, 894.4375],
+                [1572.825397, 894.4375],
+                [1578.238095, 894.4375],
+                [1583.650794, 894.4375],
+                [1589.063492, 894.4375],
+                [1594.47619, 894.4375],
+                [1599.888889, 894.4375],
+                [1605.301587, 894.4375],
+                [1610.714286, 894.4375],
+                [1616.126984, 894.4375],
+                [1621.539683, 894.4375],
+                [1626.952381, 894.4375],
+                [1632.365079, 894.4375],
+                [1637.777778, 894.4375],
+                [1643.190476, 894.4375],
+                [1648.603175, 894.4375],
+                [1654.015873, 894.4375],
+                [1659.428571, 894.4375],
+                [1664.84127, 894.4375],
+                [1670.253968, 894.4375],
+                [1675.666667, 894.4375],
+                [1681.079365, 894.4375],
+                [1686.492063, 894.4375],
+                [1691.904762, 894.4375],
+                [1697.31746, 894.4375],
+                [1702.730159, 894.4375],
+                [1708.142857, 894.4375],
+                [1713.555556, 894.4375],
+                [1718.968254, 894.4375],
+                [1724.380952, 894.4375],
+                [1729.793651, 894.4375],
+                [1735.206349, 894.4375],
+                [1740.619048, 894.4375],
+                [1746.031746, 894.4375],
+                [1751.444444, 894.4375],
+                [1756.857143, 894.4375],
+                [1762.269841, 894.4375],
+                [1767.68254, 894.4375],
+                [1773.095238, 894.4375],
+                [1778.507937, 894.4375],
+                [1783.920635, 894.4375],
+                [1789.333333, 894.4375],
+                [1794.746032, 894.4375],
+                [1800.15873, 894.4375],
+                [1805.571429, 894.4375],
+                [1810.984127, 894.4375],
+                [1816.396825, 894.4375],
+                [1821.809524, 894.4375],
+                [1827.222222, 894.4375],
+                [1832.634921, 894.4375],
+                [1838.047619, 894.4375],
+                [1843.460317, 894.4375],
+                [1848.873016, 894.4375],
+                [1854.285714, 894.4375],
+                [1859.698413, 894.4375],
+                [1865.111111, 894.4375],
+                [1870.52381, 894.4375],
+                [1875.936508, 894.4375],
+                [1881.349206, 894.4375],
+                [1886.761905, 894.4375],
+                [1892.174603, 894.4375],
+                [1897.587302, 894.4375],
+                [1903, 894.4375]
+              ]
+            }
+          },
+          "children": [
+            {
+              "id": "Fx003748",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "45",
+                "fx.low": "86"
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

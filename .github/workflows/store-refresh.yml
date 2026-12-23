@@ -1,0 +1,65 @@
+# Formalize store refresh (checklist 0.10 "The checks keep themselves up to date"): every hour the
+# Formalize Designer's own checker (--store-refresh) pulls the verified sources listed in the
+# private Host (Admin/feeds.json), merges them into the live scan policy (store/policy.json,
+# new version, signed with the store key), and sweeps the WHOLE store against it: a known-malicious
+# file is deleted and its uploader banned for good, anything else that no longer passes is pulled
+# for the Formalize Manager. A sweep too big for one run carries on in the next one, started at once.
+name: store-refresh
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+# never at the same time as the gate (both write the store and the admin data)
+concurrency:
+  group: store-gate
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  refresh:
+    # Off until the store opens: set the repository variable STORE_OPEN to yes (a skipped job costs no Actions time).
+    if: vars.STORE_OPEN == 'yes' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - name: The Formalize Store Host (private, holds the whole store)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.STORE_HOST_REPO || 'XsFrozdY/Formalize_Store_Host' }}
+          token: ${{ secrets.STORE_HOST_TOKEN }}
+          path: host
+
+      - name: The checker (signed Designer release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./host/scripts/get-checker.ps1 -Repo "${{ vars.DESIGNER_REPO || 'XsFrozdY/Formalize' }}" -PublicKey host/keys/release.pub -Out checker
+
+      - name: Refresh and sweep
+        id: refresh
+        shell: pwsh
+        env:
+          FZ_STORE_SIGN_KEY: ${{ secrets.STORE_SIGN_KEY }}
+        run: ./host/scripts/refresh.ps1 -Checker checker -Store host/store -Admin host/Admin -PerRun 400
+
+      - name: Save, and publish what was approved (the branch "store" of this repository)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./host/scripts/open-branch.ps1 -Repo "${{ github.repository }}" -Out public
+          ./host/scripts/save.ps1 -StoreHost host -Public public
+
+      # the sweep isn't finished: the next run starts now, not in an hour (local file checks, so no
+      # GitHub request limit is reached; each run makes a handful of requests)
+      - name: Carry on with the sweep
+        if: steps.refresh.outputs.more == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run store-refresh.yml --repo "${{ github.repository }}"

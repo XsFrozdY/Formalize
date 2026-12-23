@@ -1,0 +1,44 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Fx001408",
+      "level": "effect",
+      "kind": "effect",
+      "name": "Noise",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "effect.kind": "displace",
+        "effect.region": "bound",
+        "fx.amount": "10",
+        "fx.size": "14",
+        "fx.speed": "3",
+        "fx.type": "h"
+      },
+      "children": []
+    },
+    {
+      "id": "Fx001409",
+      "level": "effect",
+      "kind": "effect",
+      "name": "Lines",
+      "visible": true,
+      "stack": 1,
+      "props": {
+        "effect.kind": "noise",
+        "effect.region": "bound",
+        "fx.amount": "14",
+        "fx.size": "2"
+      },
+      "children": []
+    }
+  ]
+}

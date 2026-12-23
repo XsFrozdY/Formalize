@@ -1,0 +1,820 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd004087",
+      "level": "widget",
+      "name": "Mini Map",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Mini Map",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp004068",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "shape.kind": "circle",
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1792, 6],
+                "in": [-69.588, 0],
+                "out": [69.588, 0],
+                "type": 3
+              },
+              {
+                "p": [1918, 132],
+                "in": [0, -69.588],
+                "out": [0, 69.588],
+                "type": 3
+              },
+              {
+                "p": [1792, 258],
+                "in": [69.588, 0],
+                "out": [-69.588, 0],
+                "type": 3
+              },
+              {
+                "p": [1666, 132],
+                "in": [0, 69.588],
+                "out": [0, -69.588],
+                "type": 3
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#11151A",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2E363F",
+                  "opacity": 1
+                },
+                {
+                  "offset": 1,
+                  "color": "#11151A",
+                  "opacity": 1
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#566878",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx004069",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp004070",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Ring 1",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1723.171, 230.298],
+                "in": [0.905, 0.634],
+                "out": [-42.902, -30.04],
+                "type": 3
+              },
+              {
+                "p": [1677.554, 95.915],
+                "in": [-15.749, 49.949],
+                "out": [15.749, -49.949],
+                "type": 3
+              },
+              {
+                "p": [1792, 12],
+                "in": [-52.373, 0],
+                "out": [52.373, 0],
+                "type": 3
+              },
+              {
+                "p": [1906.446, 95.915],
+                "in": [-15.749, -49.949],
+                "out": [15.749, 49.949],
+                "type": 3
+              },
+              {
+                "p": [1860.829, 230.298],
+                "in": [42.902, -30.04],
+                "out": [-0.905, 0.634],
+                "type": 3
+              },
+              {
+                "p": [1858.044, 229.807],
+                "in": [0.634, 0.905],
+                "out": [-0.634, -0.905],
+                "type": 3
+              },
+              {
+                "p": [1858.535, 227.022],
+                "in": [-0.905, 0.634],
+                "out": [41.472, -29.039],
+                "type": 3
+              },
+              {
+                "p": [1902.631, 97.118],
+                "in": [15.224, 48.284],
+                "out": [-15.224, -48.284],
+                "type": 3
+              },
+              {
+                "p": [1792, 16],
+                "in": [50.628, 0],
+                "out": [-50.628, 0],
+                "type": 3
+              },
+              {
+                "p": [1681.369, 97.118],
+                "in": [15.224, -48.284],
+                "out": [-15.224, 48.284],
+                "type": 3
+              },
+              {
+                "p": [1725.465, 227.022],
+                "in": [-41.472, -29.039],
+                "out": [0.905, 0.634],
+                "type": 3
+              },
+              {
+                "p": [1725.956, 229.807],
+                "in": [0.634, -0.905],
+                "out": [-0.634, 0.905],
+                "type": 3
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8FD3FF",
+            "strokeOn": false,
+            "stroke": "#8FD3FF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004071",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Ring 2",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1699.436, 67.186],
+                "in": [-0.475, 0.679],
+                "out": [21.147, -30.2],
+                "type": 3
+              },
+              {
+                "p": [1792, 19],
+                "in": [-36.868, 0],
+                "out": [36.868, 0],
+                "type": 3
+              },
+              {
+                "p": [1884.564, 67.186],
+                "in": [-21.147, -30.2],
+                "out": [0.475, 0.679],
+                "type": 3
+              },
+              {
+                "p": [1884.196, 69.275],
+                "in": [0.679, -0.475],
+                "out": [-0.679, 0.475],
+                "type": 3
+              },
+              {
+                "p": [1882.107, 68.907],
+                "in": [0.475, 0.679],
+                "out": [-20.585, -29.399],
+                "type": 3
+              },
+              {
+                "p": [1792, 22],
+                "in": [35.889, 0],
+                "out": [-35.889, 0],
+                "type": 3
+              },
+              {
+                "p": [1701.893, 68.907],
+                "in": [20.585, -29.399],
+                "out": [-0.475, 0.679],
+                "type": 3
+              },
+              {
+                "p": [1699.804, 69.275],
+                "in": [0.679, 0.475],
+                "out": [-0.679, -0.475],
+                "type": 3
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#4ABBFF",
+            "strokeOn": false,
+            "stroke": "#4ABBFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004072",
+          "level": "component",
+          "kind": "visual",
+          "name": "Mini Map",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "map.shape": "circle",
+            "role": "minimap",
+            "shape.kind": "circle"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1792, 26],
+                "in": [-58.542, 0],
+                "out": [58.542, 0],
+                "type": 3
+              },
+              {
+                "p": [1898, 132],
+                "in": [0, -58.542],
+                "out": [0, 58.542],
+                "type": 3
+              },
+              {
+                "p": [1792, 238],
+                "in": [58.542, 0],
+                "out": [-58.542, 0],
+                "type": 3
+              },
+              {
+                "p": [1686, 132],
+                "in": [0, 58.542],
+                "out": [0, -58.542],
+                "type": 3
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#3A5A40",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004073",
+          "level": "component",
+          "kind": "visual",
+          "name": "Zone Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1856.5, 6],
+                "out": [6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1868, 17.5],
+                "in": [0, -6.351],
+                "out": [0, 6.351],
+                "type": 2
+              },
+              {
+                "p": [1856.5, 29],
+                "in": [6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1727.5, 29],
+                "out": [-6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1716, 17.5],
+                "in": [0, 6.351],
+                "out": [0, -6.351],
+                "type": 2
+              },
+              {
+                "p": [1727.5, 6],
+                "in": [-6.351, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#1E1E1E",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx004074",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp004075",
+          "level": "component",
+          "kind": "visual",
+          "name": "Zone Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "CENTER",
+            "text.color": "#FFFFFF",
+            "text.size": "12",
+            "text.source": "minimap.zone",
+            "text.value": "{minimap.zone}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1724, 7]
+              },
+              {
+                "p": [1860, 7]
+              },
+              {
+                "p": [1860, 28]
+              },
+              {
+                "p": [1724, 28]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004076",
+          "level": "component",
+          "kind": "visual",
+          "name": "Clock Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1856.5, 235],
+                "out": [6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1868, 246.5],
+                "in": [0, -6.351],
+                "out": [0, 6.351],
+                "type": 2
+              },
+              {
+                "p": [1856.5, 258],
+                "in": [6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1727.5, 258],
+                "out": [-6.351, 0],
+                "type": 2
+              },
+              {
+                "p": [1716, 246.5],
+                "in": [0, 6.351],
+                "out": [0, -6.351],
+                "type": 2
+              },
+              {
+                "p": [1727.5, 235],
+                "in": [-6.351, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#1E1E1E",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx004077",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp004078",
+          "level": "component",
+          "kind": "visual",
+          "name": "Clock Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.size": "12",
+            "text.source": "clock.time",
+            "text.value": "{clock.time}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1724, 236]
+              },
+              {
+                "p": [1780, 236]
+              },
+              {
+                "p": [1780, 257]
+              },
+              {
+                "p": [1724, 257]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004079",
+          "level": "component",
+          "kind": "visual",
+          "name": "Coordinates Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#B4B4B4",
+            "text.size": "11",
+            "text.source": "map.coords",
+            "text.value": "{map.coords}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1782, 236]
+              },
+              {
+                "p": [1858, 236]
+              },
+              {
+                "p": [1858, 257]
+              },
+              {
+                "p": [1782, 257]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004080",
+          "level": "component",
+          "kind": "visual",
+          "name": "Settings Button",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "button.does": "formalize",
+            "role": "button"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1906, 10],
+                "out": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1914, 18],
+                "in": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [1914, 24],
+                "out": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [1906, 32],
+                "in": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1900, 32],
+                "out": [-4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1892, 24],
+                "in": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [1892, 18],
+                "out": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [1900, 10],
+                "in": [-4.418, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#8FD3FF",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004081",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 1",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1896.84, 15.5]
+              },
+              {
+                "p": [1909.16, 15.5]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004082",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 1",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1904.8, 13]
+              },
+              {
+                "p": [1907.8, 13]
+              },
+              {
+                "p": [1907.8, 18]
+              },
+              {
+                "p": [1904.8, 18]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8FD3FF",
+            "strokeOn": false,
+            "stroke": "#8FD3FF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004083",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 2",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1896.84, 21]
+              },
+              {
+                "p": [1909.16, 21]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004084",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 2",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1898.2, 18.5]
+              },
+              {
+                "p": [1901.2, 18.5]
+              },
+              {
+                "p": [1901.2, 23.5]
+              },
+              {
+                "p": [1898.2, 23.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8FD3FF",
+            "strokeOn": false,
+            "stroke": "#8FD3FF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004085",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 3",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1896.84, 26.5]
+              },
+              {
+                "p": [1909.16, 26.5]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004086",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 3",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1902.6, 24]
+              },
+              {
+                "p": [1905.6, 24]
+              },
+              {
+                "p": [1905.6, 29]
+              },
+              {
+                "p": [1902.6, 29]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8FD3FF",
+            "strokeOn": false,
+            "stroke": "#8FD3FF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

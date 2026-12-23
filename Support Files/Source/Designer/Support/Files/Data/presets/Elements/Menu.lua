@@ -1,0 +1,17 @@
+-- The Element menu's own entries, in order.
+function catalogue()
+    menu_bars()
+    menu_texts()
+    menu_icons()
+    menu_widgets()
+    menu_windows()
+    menu_shapes()
+    menu_custom()
+    vfx_fire_and_heat()
+    vfx_cold_and_storm()
+    vfx_magic()
+    vfx_light()
+    vfx_warnings()
+    vfx_style()
+    vfx_going_on()
+end

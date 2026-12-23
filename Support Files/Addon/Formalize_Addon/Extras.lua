@@ -1,0 +1,169 @@
+-- Formalize: the Update 1 roles (checklist 1.8). Each role is a layer kind (kind = "fps",
+-- "mail", ...) built here from the design's own shape (the role's picture, vector as always) plus
+-- what the role adds: a text, rows, pips, buttons. The roles themselves are defined in
+-- ExtrasInfo.lua, ExtrasCombat.lua and ExtrasButtons.lua with X.Define(kind, spec):
+--   spec.build(e)        makes the role's parts; e = { lf, layout, l, opts, unit, preview, w, h }
+--   spec.preview(e)      (optional) what the in-game editor shows instead of live values
+--   spec.update(e)       (optional) draws the current value; run on spec.events / spec.poll
+--   spec.events, spec.poll   as for bars: event names, and "frame", "fast" or "slow"
+-- A failing update switches that one element off (Bindings' fault handling), never the others.
+local S = Formalize
+local X = { kinds = {}, built = {} }   -- built: every role made (for /formalize report and the tester)
+S.Extras = X
+
+function X.Define(kind, spec) X.kinds[kind] = spec end
+
+-- A plain call that never throws (functions the client may not have, or may refuse).
+function X.Call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c, d, e, f, g, h, i, j, k = pcall(fn, ...)
+    if ok then return a, b, c, d, e, f, g, h, i, j, k end
+    return nil
+end
+local Call = X.Call
+
+-- A number the client let us read (not a secret value), else nil.
+function X.Num(v)
+    if S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) then return nil end
+    return tonumber(v)
+end
+
+function X.Now() return Call(GetTime) or 0 end
+
+-- A text in the role's font size and colour (text.size / text.color in the Designer).
+function X.Text(e, size, justify)
+    local fs = S.Render.Label(e.lf, "", tonumber(e.opts.size) or size or 12)
+    local r, g, b, a = S.Render.ParseColor(e.opts.color, 1, 1, 1, 1)
+    fs:SetTextColor(r, g, b, a)
+    fs:SetJustifyH(justify or "CENTER")
+    return fs
+end
+
+-- Rows of text filling the role's box from the top (lists: threat, cooldowns, lockouts...).
+function X.Rows(e, count, size)
+    local rows, h = {}, tonumber(e.opts.size) or size or 12
+    for i = 1, count do
+        local fs = X.Text(e, h, "LEFT")
+        fs:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 4, -2 - (i - 1) * (h + 3))
+        fs:SetPoint("RIGHT", e.lf, "RIGHT", -4, 0)
+        fs:SetWordWrap(false)
+        rows[i] = fs
+    end
+    rows.Fill = function(list)
+        for i = 1, #rows do rows[i]:SetText(list[i] or "") end
+    end
+    return rows
+end
+
+-- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }. A row without
+-- anything in it shows nothing at all, no box either.
+function X.BarRows(e, count, size)
+    local fsize = tonumber(e.opts.size) or size or 11
+    local h = math.max(fsize + 5, 16)
+    count = math.max(1, math.min(count, math.floor(e.h / h)))
+    local rows = {}
+    for i = 1, count do
+        local row = CreateFrame("Frame", nil, e.lf)
+        row:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 0, -(i - 1) * h)
+        row:SetSize(e.w, h - 1)
+        row.bar = row:CreateTexture(nil, "BACKGROUND")
+        row.bar:SetPoint("TOPLEFT")
+        row.bar:SetHeight(h - 1)
+        row.right = X.Text(e, fsize, "RIGHT")
+        row.right:SetParent(row)
+        row.right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.left = X.Text(e, fsize, "LEFT")
+        row.left:SetParent(row)
+        row.left:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.left:SetPoint("RIGHT", row.right, "LEFT", -4, 0)
+        row.left:SetWordWrap(false)
+        row:Hide()
+        rows[i] = row
+    end
+    rows.Fill = function(list)
+        for i, row in ipairs(rows) do
+            local r = list[i]
+            if r then
+                row.left:SetText(r[1] or "")
+                row.right:SetText(r[2] or "")
+                row.bar:SetWidth(math.max(1, e.w * math.max(0, math.min(1, r[3] or 0))))
+                if r[4] then row.bar:SetColorTexture(0.30, 1, 0.51, 0.55) else row.bar:SetColorTexture(0.29, 0.73, 1, 0.55) end
+            end
+            row:SetShown(r ~= nil)
+        end
+    end
+    return rows
+end
+
+-- Tints every picture of the role (its shape) by a colour, or back to white.
+function X.Tint(e, r, g, b)
+    for _, region in ipairs({ e.lf:GetRegions() }) do
+        if region.SetVertexColor and region:GetObjectType() == "Texture" then region:SetVertexColor(r or 1, g or 1, b or 1) end
+    end
+end
+
+-- "1:05", "12s", "2h 3m"
+function X.Clock(sec)
+    sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+    if sec >= 3600 then return ("%dh %dm"):format(math.floor(sec / 3600), math.floor(sec % 3600 / 60)) end
+    if sec >= 60 then return ("%d:%02d"):format(math.floor(sec / 60), sec % 60) end
+    return sec .. "s"
+end
+
+-- Runs fn later, once the player is out of combat (secure buttons can only be made then).
+local waiting = {}
+local regen
+function X.OutOfCombat(fn)
+    if not (InCombatLockdown and InCombatLockdown()) then return fn() end
+    waiting[#waiting + 1] = fn
+    if not regen then
+        regen = CreateFrame("Frame")
+        regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+        regen:SetScript("OnEvent", function()
+            local list = waiting
+            waiting = {}
+            for _, f in ipairs(list) do pcall(f) end
+        end)
+    end
+end
+
+-- An event frame of a role's own (for events whose arguments it needs): a fault in its handler
+-- switches that element off with a report, like a binding.
+function X.Listen(e, events, handler)
+    local f = CreateFrame("Frame", nil, e.lf)
+    for _, ev in ipairs(events) do
+        if ev == "COMBAT_LOG_EVENT_UNFILTERED" then S.CombatLog(f) else pcall(f.RegisterEvent, f, ev) end
+    end
+    f:SetScript("OnEvent", function(_, ...)
+        if e.faulted or e.lf.FormalizeDisabled then return end
+        local ok, err = pcall(handler, e, ...)
+        if not ok then
+            e.faulted = true
+            if S.Fault then pcall(S.Fault, "extra:" .. tostring(e.kind) .. ":" .. tostring(e.l.name), e.l.name, err) end
+        end
+    end)
+    return f
+end
+
+function X.Build(kind, lf, layout, l, preview, ctx, unit)
+    local spec = X.kinds[kind]
+    if l.svg then S.Render.BuildShape(lf, layout, l) end
+    local e = { kind = kind, lf = lf, layout = layout, l = l, opts = type(l.opts) == "table" and l.opts or {}, unit = unit,
+                preview = preview, ctx = ctx, w = lf:GetWidth(), h = lf:GetHeight() }
+    lf.FormalizeExtra = e
+    spec.build(e)
+    X.built[#X.built + 1] = e
+    if preview then
+        if spec.preview then spec.preview(e) end
+        return e
+    end
+    if spec.update and S.Bindings and S.Bindings.Register then
+        local w = { name = l.name, frame = lf, units = {}, events = {}, poll = spec.poll }
+        w.update = function() if not lf.FormalizeDisabled then spec.update(e) end end
+        for _, ev in ipairs(spec.events or {}) do w.events[ev] = true end
+        e.binding = w
+        S.Bindings.Register(w)
+        S.Bindings.Update(w)
+    end
+    return e
+end

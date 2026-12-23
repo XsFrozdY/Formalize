@@ -1,0 +1,159 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd005526",
+      "level": "widget",
+      "name": "Pet Bar",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Pet Bar",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp005523",
+          "level": "component",
+          "kind": "visual",
+          "name": "Pet Bar Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "collapse": "nopet"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [695, 890],
+                "out": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [703, 898],
+                "in": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [703, 918],
+                "out": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [695, 926],
+                "in": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [391, 926],
+                "out": [-4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [383, 918],
+                "in": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [383, 898],
+                "out": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [391, 890],
+                "in": [-4.418, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#1E1E1E",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0],
+              "to": [0, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#1E1E1E",
+                  "opacity": 0.9
+                },
+                {
+                  "offset": 1,
+                  "color": "#1E1E1E",
+                  "opacity": 0.9
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx005524",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp005525",
+          "level": "component",
+          "kind": "visual",
+          "name": "Pet Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ab.bar": "pet",
+            "ab.buttons": "10",
+            "ab.rows": "1",
+            "collapse": "nopet",
+            "role": "actionbar"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [393, 893]
+              },
+              {
+                "p": [693, 893]
+              },
+              {
+                "p": [693, 923]
+              },
+              {
+                "p": [393, 923]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

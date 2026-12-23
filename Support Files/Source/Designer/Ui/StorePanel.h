@@ -1,0 +1,118 @@
+// The Formalize Designer User Content Store (checklist Part 6, 1.12): its own window, built
+// from the same panel and controls as the rest of the Designer, loaded on demand from the store
+// repository. Home (News, Guide, Wiki, Change Log), Generated (browse entries), Users, an entry's
+// page, My Stuff (downloads and uploads) and signing in with GitHub.
+#pragma once
+#include "Store/Client.h"
+#include "Store/Pages.h"
+#include "Store/SafeText.h"
+#include "Ui/Panel.h"
+#include <map>
+#include <memory>
+#include <mutex>
+
+struct ID2D1Bitmap;
+
+namespace fz {
+
+class StorePanel : public Panel {
+    friend struct SelfTestAccess;
+public:
+    StorePanel();
+    ~StorePanel() override;
+    void Open(HWND owner);            // shows the window (made on first use) and loads the store
+    void Reload();
+    enum class Page { Home, Generated, Users, User, Entry, MyStuff, Account, Builder };
+    void Go(Page p);
+    Page Current() const { return page_; }
+
+    // state the pages draw (also read by the self-test)
+    std::vector<store::Entry> index_;
+    std::vector<store::pages::Post> posts_;
+    std::string section_ = "All", sort_ = "Recent", status_;
+    std::wstring search_, userSearch_;
+    std::string userSection_ = "All", userSort_ = "A-Z";
+    std::string entryId_, user_, tree_ = "News", part_ = "Designer", postId_;
+    std::vector<store::safetext::Block> postBlocks_;
+    std::vector<std::string> likedBy_;
+    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; };
+    std::vector<Comment> comments_;
+    std::vector<store::safetext::Block> description_;
+    bool reported_ = false;
+    std::map<std::string, bool> ticked_;                  // My Stuff row ticks
+    struct Prog { double pct = 0, speed = 0; std::wstring status; bool busy = false, failed = false; };
+    std::map<std::string, Prog> progress_;
+    std::map<std::string, std::shared_ptr<std::pair<double, double>>> live_;   // % and bytes/s, written by the download
+    Prog Live(const std::string& id);
+    // account pages
+    std::string accountTab_ = "About";
+    Json me_ = Json::Object(), bans_ = Json::Object(), other_ = Json::Object();   // my users file, public bans, the shown user's file
+    std::vector<std::string> myBannedEntries_;
+    Json renames_ = Json::Object();                       // the Formalize Manager's name changes
+    std::map<std::string, std::wstring> renameDraft_;
+    void SendRename(const std::string& entry, const std::wstring& name);
+    std::map<std::string, std::wstring> profileDraft_;
+    void LoadAccount();
+    void Appeal(const std::string& entry, const std::wstring& text);
+    void SaveProfile();
+    static int Seen(const std::string& list);
+    static void SetSeen(const std::string& list, int n);
+    store::DeviceCode login_;
+    bool loggingIn_ = false;
+    std::wstring loginStatus_;
+
+    // actions (buttons call these; the self-test too)
+    void OpenEntry(const std::string& id);
+    void Install(const std::string& id);
+    void UpdateItems(bool all);
+    void DeleteItems(bool all);
+    void Like();
+    void ReportEntry(const std::wstring& reason, bool bug);
+    void AddComment(const std::wstring& text);
+    void DeleteOwn();
+    void UploadPackage(const std::wstring& folder);
+    bool UploadAllowed(const std::wstring& folder, std::wstring& why);
+    void MakeStoreMade();
+    void ChoosePart(const std::string& slot, const Rect& at);   // the UI builder: a menu of what the store has for this line
+    void FinishBuild(bool share);                               // makes the UI: opens it, or sends it to the store
+    void StartSignIn();
+    void OpenPost(const std::string& id);
+
+protected:
+    void Paint(Gfx& g, const Rect& content) override;
+    void MouseWheel(Vec2, int delta, int mods) override;
+    LRESULT Message(UINT, WPARAM, LPARAM, bool& handled) override;
+
+private:
+    Page page_ = Page::Generated;
+    double scroll_ = 0, contentH_ = 0;
+    HWND owner_ = nullptr;
+    std::vector<store::safetext::LinkHit> links_;
+    // previews: PNG bytes by entry id, and their bitmaps for the current render target
+    std::mutex imgLock_;
+    std::map<std::string, std::string> png_;
+    std::map<std::string, ID2D1Bitmap*> bmp_;
+    void* bmpTarget_ = nullptr;
+    ID2D1Bitmap* Preview(Gfx& g, const std::string& id);
+    void FetchPreview(const store::Entry& e);
+    const store::Entry* Find(const std::string& id) const;
+
+    void PaintTop(Gfx& g, const Rect& r);
+    void PaintHome(Gfx& g, Rect r);
+    void PaintGenerated(Gfx& g, Rect r);
+    void PaintUsers(Gfx& g, Rect r);
+    void PaintUser(Gfx& g, Rect r);
+    void PaintEntry(Gfx& g, Rect r);
+    void PaintMyStuff(Gfx& g, Rect r);
+    void PaintAccount(Gfx& g, Rect r);
+    double PaintAbout(Gfx& g, Rect r, const Json& user, const std::string& login);
+    void PaintLogin(Gfx& g, const Rect& r);
+    void PaintBuilder(Gfx& g, Rect r);                          // Ui/StoreBuilder.cpp
+    std::wstring buildName_ = L"My UI";
+    void Card(Gfx& g, const Rect& r, const store::Entry& e, int number);
+    void Bar(Gfx& g, const Rect& r, const Prog& p, bool upload);
+};
+
+StorePanel& Store();   // the one store window
+
+} // namespace fz

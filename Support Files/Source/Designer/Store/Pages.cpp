@@ -1,0 +1,234 @@
+// The store pages' model (see Pages.h).
+#include <windows.h>
+#include "Store/Pages.h"
+#include "Core/Json.h"
+#include "Core/Paths.h"
+#include "Core/Text.h"
+#include "Core/Trace.h"
+#include "Store/Meta.h"
+#include <algorithm>
+#include <atomic>
+#include <ctime>
+#include <cwctype>
+#include <deque>
+#include <thread>
+
+namespace fz::store::pages {
+
+std::vector<std::string> SectionChoices() {
+    FZ_TRACE();
+    std::vector<std::string> s = { "All" };
+    for (auto& x : Sections()) s.push_back(x);
+    return s;
+}
+
+const std::vector<std::string>& SortChoices() {
+    FZ_TRACE();
+    static const std::vector<std::string> s = { "Recent", "A-Z", "Top Today", "Top Week", "Top Month", "Top Year", "Allstars" };
+    return s;
+}
+
+namespace {
+std::wstring Lower(std::wstring s) { FZ_TRACE(); for (auto& c : s) c = (wchar_t)std::towlower(c); return s; }
+
+long long Secs(const std::string& t) {
+    FZ_TRACE();
+    std::tm tm{};
+    if (t.size() < 19 || std::sscanf(t.c_str(), "%4d-%2d-%2d%*c%2d:%2d:%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) return 0;
+    tm.tm_year -= 1900;
+    tm.tm_mon -= 1;
+    return (long long)_mkgmtime(&tm);
+}
+
+// Every word of the search must appear somewhere (plain text, case ignored).
+bool Matches(const std::wstring& hay, const std::wstring& search) {
+    FZ_TRACE();
+    std::wstring h = Lower(hay), w;
+    std::wstring q = Lower(search) + L" ";
+    for (wchar_t c : q) {
+        if (c == L' ' || c == L'\t') { if (!w.empty() && h.find(w) == std::wstring::npos) return false; w.clear(); }
+        else if (c >= 32) w += c;
+    }
+    return true;
+}
+} // namespace
+
+std::vector<Entry> Browse(const std::vector<Entry>& all, const std::string& section, const std::string& sort, const std::wstring& search,
+                          const std::string& now) {
+    FZ_TRACE();
+    std::vector<Entry> out;
+    long long n = Secs(now), window = 0;
+    if (sort == "Top Today") window = 86400;
+    else if (sort == "Top Week") window = 7 * 86400;
+    else if (sort == "Top Month") window = 31 * 86400;
+    else if (sort == "Top Year") window = 366 * 86400;
+    std::wstring q = search.size() > 200 ? search.substr(0, 200) : search;
+    for (auto& e : all) {
+        // Addition.md: every upload's Components are in the Component section too, not only Component uploads
+        if (section != "All" && !section.empty() && e.section != section && !(section == "Components" && !e.components.empty())) continue;
+        std::string comps;
+        for (auto& c : e.components) comps += " " + c.name;
+        if (!q.empty() && !Matches(Widen(e.name + " " + e.description + " " + e.login + " " + e.section + comps), q)) continue;
+        // "Top <period>": entries made or updated in that time (likes and downloads have no dates)
+        if (window && n && Secs(e.updated) < n - window) continue;
+        out.push_back(e);
+    }
+    auto score = [](const Entry& e) { return e.likes * 3 + e.downloads + e.comments; };
+    if (sort == "A-Z") std::stable_sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return Lower(Widen(a.name)) < Lower(Widen(b.name)); });
+    else if (sort == "Recent") std::stable_sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.updated > b.updated; });
+    else std::stable_sort(out.begin(), out.end(), [&](const Entry& a, const Entry& b) { return score(a) > score(b); });
+    return out;
+}
+
+std::vector<UserRow> Users(const std::vector<Entry>& all, const std::wstring& search, const std::string& section, const std::string& sort,
+                           const std::string& now) {
+    FZ_TRACE();
+    // the same Section and period rules as entries
+    std::vector<Entry> shown = Browse(all, section, sort, L"", now);
+    std::map<std::string, UserRow> m;
+    for (auto& e : shown) {
+        if (e.login.empty()) continue;
+        UserRow& u = m[e.login];
+        u.login = e.login;
+        ++u.entries;
+        u.likes += e.likes;
+        u.comments += e.comments;
+        u.downloads += e.downloads;
+        if (e.updated > u.updated) u.updated = e.updated;
+    }
+    std::vector<UserRow> out;
+    for (auto& kv : m) if (search.empty() || Matches(Widen(kv.first), search)) out.push_back(kv.second);
+    if (sort == "Recent") std::stable_sort(out.begin(), out.end(), [](const UserRow& a, const UserRow& b) { return a.updated > b.updated; });
+    else if (sort != "A-Z") std::stable_sort(out.begin(), out.end(), [](const UserRow& a, const UserRow& b) {
+        return a.likes * 3 + a.downloads + a.comments > b.likes * 3 + b.downloads + b.comments; });
+    return out;
+}
+
+// ------------------------------------------------------------------ posts
+
+const std::vector<std::string>& Trees() { FZ_TRACE(); static const std::vector<std::string> t = { "News", "Guide", "Wiki", "Change Log" }; return t; }
+const std::vector<std::string>& Parts() { FZ_TRACE(); static const std::vector<std::string> p = { "Designer", "Addon", "Bridge", "Author Projects" }; return p; }
+
+bool FetchPosts(std::vector<Post>& out, std::string& error) {
+    FZ_TRACE();
+    out.clear();
+    net::Response r = net::Get(FileUrl("posts/index.json"));
+    if (!r.Ok()) { error = "The posts couldn't be loaded: " + r.error; return false; }
+    Json j;
+    if (!Json::Parse(r.body, j)) { error = "The posts' list isn't readable."; return false; }
+    for (auto& p : j.Get("posts").Items()) {
+        Post x;
+        x.id = p.Get("id").Str(); x.tree = p.Get("tree").Str(); x.part = p.Get("part").Str(); x.title = p.Get("title").Str();
+        x.time = p.Get("time").Str(); x.chapter = p.Get("chapter").Str(); x.file = p.Get("file").Str(); x.hash = p.Get("hash").Str();
+        if (x.id.empty() || x.file.rfind("posts/", 0) != 0 || x.file.find("..") != std::string::npos) continue;
+        out.push_back(x);
+    }
+    return true;
+}
+
+bool FetchPostText(const Post& p, std::string& text, std::string& error) {
+    FZ_TRACE();
+    net::Request r;
+    r.url = FileUrl(p.file);
+    r.maxBytes = 256 * 1024;
+    net::Response res = net::Send(r);
+    if (!res.Ok()) { error = res.error; return false; }
+    text = res.body;
+    return true;
+}
+
+namespace {
+std::mutex g_readLock;
+std::wstring ReadFile() { FZ_TRACE(); return paths::Support(L"Settings\\store_read.json"); }
+Json LoadRead() {
+    FZ_TRACE();
+    std::string s;
+    paths::ReadFile(ReadFile(), s);
+    Json j;
+    if (!Json::Parse(s, j) || !j.IsObject()) j = Json::Object();
+    return j;
+}
+} // namespace
+
+bool IsNew(const Post& p) {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    const Json all = LoadRead();   // kept: r points into it
+    const Json& r = all.Get(p.id);
+    return !r.IsObject() || r.Get("hash").Str() != p.hash;
+}
+
+void MarkRead(const Post& p) {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json j = LoadRead();
+    Json r = Json::Object();
+    r.Set("hash", p.hash);
+    r.Set("at", (double)std::time(nullptr));
+    j.Set(p.id, r);
+    paths::EnsureDir(paths::Support(L"Settings"));
+    paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+}
+
+std::wstring ReadAgo(const Post& p, long long now) {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    const Json all = LoadRead();   // kept: r points into it
+    const Json& r = all.Get(p.id);
+    if (!r.IsObject()) return L"";
+    long long d = now - (long long)r.Get("at").AsNumber();
+    if (d < 60) return L"Read just now";
+    if (d < 3600) return L"Read " + std::to_wstring(d / 60) + (d / 60 == 1 ? L" minute ago" : L" minutes ago");
+    if (d < 86400) return L"Read " + std::to_wstring(d / 3600) + (d / 3600 == 1 ? L" hour ago" : L" hours ago");
+    return L"Read " + std::to_wstring(d / 86400) + (d / 86400 == 1 ? L" day ago" : L" days ago");
+}
+
+bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::string& part) {
+    FZ_TRACE();
+    for (auto& p : posts) if (p.tree == tree && (part.empty() || p.part == part) && IsNew(p)) return true;
+    return false;
+}
+
+// ------------------------------------------------------------------ background jobs
+
+namespace {
+std::mutex g_jobs;
+std::deque<std::function<void()>> g_done;
+std::atomic<int> g_running{ 0 };
+HWND g_notify = nullptr;
+UINT g_msg = 0;
+} // namespace
+
+void SetNotify(void* hwnd, unsigned msg) { FZ_TRACE(); g_notify = (HWND)hwnd; g_msg = msg; }
+
+void Run(std::function<void()> fn, std::function<void()> done) {
+    FZ_TRACE();
+    ++g_running;
+    std::thread([fn, done] {
+        try { fn(); } catch (...) {}
+        {
+            std::lock_guard<std::mutex> l(g_jobs);
+            g_done.push_back(done ? done : [] {});
+        }
+        --g_running;
+        if (g_notify) PostMessageW(g_notify, g_msg, 0, 0);
+    }).detach();
+}
+
+void Pump() {
+    FZ_TRACE();
+    std::deque<std::function<void()>> todo;
+    {
+        std::lock_guard<std::mutex> l(g_jobs);
+        todo.swap(g_done);
+    }
+    for (auto& f : todo) f();
+}
+
+bool Busy() {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_jobs);
+    return g_running > 0 || !g_done.empty();
+}
+
+} // namespace fz::store::pages

@@ -1,0 +1,346 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd005128",
+      "level": "widget",
+      "name": "Threat",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Threat Meter",
+      "props": {
+        "shown": "target"
+      },
+      "children": [
+        {
+          "id": "Cp005121",
+          "level": "component",
+          "kind": "visual",
+          "name": "Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1227.6, 852]
+              },
+              {
+                "p": [1538, 852]
+              },
+              {
+                "p": [1538, 872.4]
+              },
+              {
+                "p": [1528.4, 882]
+              },
+              {
+                "p": [1218, 882]
+              },
+              {
+                "p": [1218, 861.6]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#252026",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#352E36",
+                  "opacity": 0.92
+                },
+                {
+                  "offset": 1,
+                  "color": "#141116",
+                  "opacity": 0.92
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#6B4F5D",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp005122",
+          "level": "component",
+          "kind": "visual",
+          "name": "Plate Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1227.6, 852]
+              },
+              {
+                "p": [1287.6, 852]
+              },
+              {
+                "p": [1283.6, 855]
+              },
+              {
+                "p": [1228.6, 855]
+              },
+              {
+                "p": [1221, 862.6]
+              },
+              {
+                "p": [1218, 861.6]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FF4D6A",
+            "strokeOn": false,
+            "stroke": "#FF4D6A",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx005123",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp005124",
+          "level": "component",
+          "kind": "visual",
+          "name": "Threat Name",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.size": "11",
+            "text.source": "text",
+            "text.value": "Threat"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1232, 855]
+              },
+              {
+                "p": [1280, 855]
+              },
+              {
+                "p": [1280, 879]
+              },
+              {
+                "p": [1232, 879]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp005125",
+          "level": "component",
+          "kind": "action",
+          "name": "Threat Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "bar.bg": "1",
+            "bar.source": "threat.percent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1282, 860]
+              },
+              {
+                "p": [1471.7, 860]
+              },
+              {
+                "p": [1478, 867.5]
+              },
+              {
+                "p": [1471.7, 875]
+              },
+              {
+                "p": [1282, 875]
+              },
+              {
+                "p": [1288.3, 867.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FF5A4A",
+            "strokeOn": false,
+            "stroke": "#0C0C0C",
+            "strokeWidth": 0,
+            "cap": "rounded",
+            "barPath": {
+              "start": [4, 1],
+              "end": [1, 1],
+              "line": [
+                [1288.3, 867.5],
+                [1291.311111, 867.5],
+                [1294.322222, 867.5],
+                [1297.333333, 867.5],
+                [1300.344444, 867.5],
+                [1303.355556, 867.5],
+                [1306.366667, 867.5],
+                [1309.377778, 867.5],
+                [1312.388889, 867.5],
+                [1315.4, 867.5],
+                [1318.411111, 867.5],
+                [1321.422222, 867.5],
+                [1324.433333, 867.5],
+                [1327.444444, 867.5],
+                [1330.455556, 867.5],
+                [1333.466667, 867.5],
+                [1336.477778, 867.5],
+                [1339.488889, 867.5],
+                [1342.5, 867.5],
+                [1345.511111, 867.5],
+                [1348.522222, 867.5],
+                [1351.533333, 867.5],
+                [1354.544444, 867.5],
+                [1357.555556, 867.5],
+                [1360.566667, 867.5],
+                [1363.577778, 867.5],
+                [1366.588889, 867.5],
+                [1369.6, 867.5],
+                [1372.611111, 867.5],
+                [1375.622222, 867.5],
+                [1378.633333, 867.5],
+                [1381.644444, 867.5],
+                [1384.655556, 867.5],
+                [1387.666667, 867.5],
+                [1390.677778, 867.5],
+                [1393.688889, 867.5],
+                [1396.7, 867.5],
+                [1399.711111, 867.5],
+                [1402.722222, 867.5],
+                [1405.733333, 867.5],
+                [1408.744444, 867.5],
+                [1411.755556, 867.5],
+                [1414.766667, 867.5],
+                [1417.777778, 867.5],
+                [1420.788889, 867.5],
+                [1423.8, 867.5],
+                [1426.811111, 867.5],
+                [1429.822222, 867.5],
+                [1432.833333, 867.5],
+                [1435.844444, 867.5],
+                [1438.855556, 867.5],
+                [1441.866667, 867.5],
+                [1444.877778, 867.5],
+                [1447.888889, 867.5],
+                [1450.9, 867.5],
+                [1453.911111, 867.5],
+                [1456.922222, 867.5],
+                [1459.933333, 867.5],
+                [1462.944444, 867.5],
+                [1465.955556, 867.5],
+                [1468.966667, 867.5],
+                [1471.977778, 867.5],
+                [1474.988889, 867.5],
+                [1478, 867.5]
+              ]
+            }
+          },
+          "children": [
+            {
+              "id": "Fx005126",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "45",
+                "fx.low": "86"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp005127",
+          "level": "component",
+          "kind": "visual",
+          "name": "Threat Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#FF5A4A",
+            "text.size": "11",
+            "text.source": "threat.percent",
+            "text.value": "{threat.percent}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1480, 855]
+              },
+              {
+                "p": [1522, 855]
+              },
+              {
+                "p": [1522, 879]
+              },
+              {
+                "p": [1480, 879]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

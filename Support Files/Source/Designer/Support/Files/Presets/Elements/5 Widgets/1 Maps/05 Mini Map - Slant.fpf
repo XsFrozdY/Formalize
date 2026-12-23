@@ -1,0 +1,574 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd003632",
+      "level": "widget",
+      "name": "Mini Map",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Mini Map",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp003615",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1666, 6]
+              },
+              {
+                "p": [1906, 6]
+              },
+              {
+                "p": [1918, 18]
+              },
+              {
+                "p": [1918, 258]
+              },
+              {
+                "p": [1666, 258]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#20212D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2E303F",
+                  "opacity": 0.96
+                },
+                {
+                  "offset": 1,
+                  "color": "#11121A",
+                  "opacity": 0.96
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#565578",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003616",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003617",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Plate Line",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1669, 9]
+              },
+              {
+                "p": [1903.286, 9]
+              },
+              {
+                "p": [1915, 20.714]
+              },
+              {
+                "p": [1915, 255]
+              },
+              {
+                "p": [1669, 255]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#434552",
+            "strokeOn": true,
+            "stroke": "#434552",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003618",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003619",
+          "level": "component",
+          "kind": "visual",
+          "name": "Map Plate Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1666, 6]
+              },
+              {
+                "p": [1669, 6]
+              },
+              {
+                "p": [1669, 258]
+              },
+              {
+                "p": [1666, 258]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003620",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003621",
+          "level": "component",
+          "kind": "visual",
+          "name": "Zone Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "CENTER",
+            "text.color": "#FFFFFF",
+            "text.size": "12",
+            "text.source": "minimap.zone",
+            "text.value": "{minimap.zone}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1706, 14]
+              },
+              {
+                "p": [1878, 14]
+              },
+              {
+                "p": [1878, 33]
+              },
+              {
+                "p": [1706, 33]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003622",
+          "level": "component",
+          "kind": "visual",
+          "name": "Mini Map",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "map.shape": "square",
+            "role": "minimap",
+            "shape.kind": "square"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1890, 35]
+              },
+              {
+                "p": [1890, 231]
+              },
+              {
+                "p": [1694, 231]
+              },
+              {
+                "p": [1694, 35]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#3A5A40",
+            "strokeOn": true,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 1.5,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003623",
+          "level": "component",
+          "kind": "visual",
+          "name": "Clock Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.size": "12",
+            "text.source": "clock.time",
+            "text.value": "{clock.time}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1694, 233]
+              },
+              {
+                "p": [1782, 233]
+              },
+              {
+                "p": [1782, 253]
+              },
+              {
+                "p": [1694, 253]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003624",
+          "level": "component",
+          "kind": "visual",
+          "name": "Coordinates Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#B4B4B4",
+            "text.size": "11",
+            "text.source": "map.coords",
+            "text.value": "{map.coords}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1782, 233]
+              },
+              {
+                "p": [1890, 233]
+              },
+              {
+                "p": [1890, 253]
+              },
+              {
+                "p": [1782, 253]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003625",
+          "level": "component",
+          "kind": "visual",
+          "name": "Settings Button",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "button.does": "formalize",
+            "role": "button"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1891, 232]
+              },
+              {
+                "p": [1904, 232]
+              },
+              {
+                "p": [1911, 239]
+              },
+              {
+                "p": [1911, 252]
+              },
+              {
+                "p": [1891, 252]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003626",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 1",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1895.4, 237]
+              },
+              {
+                "p": [1906.6, 237]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003627",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 1",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1902.5, 234.5]
+              },
+              {
+                "p": [1905.5, 234.5]
+              },
+              {
+                "p": [1905.5, 239.5]
+              },
+              {
+                "p": [1902.5, 239.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003628",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 2",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1895.4, 242]
+              },
+              {
+                "p": [1906.6, 242]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003629",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 2",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1896.5, 239.5]
+              },
+              {
+                "p": [1899.5, 239.5]
+              },
+              {
+                "p": [1899.5, 244.5]
+              },
+              {
+                "p": [1896.5, 244.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003630",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider 3",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1895.4, 247]
+              },
+              {
+                "p": [1906.6, 247]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#B4B4B4",
+            "strokeOn": true,
+            "stroke": "#B4B4B4",
+            "strokeWidth": 1.2,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003631",
+          "level": "component",
+          "kind": "visual",
+          "name": "Slider Knob 3",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1900.5, 244.5]
+              },
+              {
+                "p": [1903.5, 244.5]
+              },
+              {
+                "p": [1903.5, 249.5]
+              },
+              {
+                "p": [1900.5, 249.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

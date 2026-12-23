@@ -1,0 +1,176 @@
+-- Formalize: how a bar is put together: one piece, or cut into slices along its path. See Render.lua.
+local R = Formalize.Render
+local MakeBox, MakeVector, ParseColor, WHITE = R.MakeBox, R.MakeVector, R.ParseColor, R.WHITE
+
+-- direction = which way the bar grows as it fills up
+local ORIENT = {
+    RIGHT = { "HORIZONTAL", false },
+    LEFT  = { "HORIZONTAL", true },
+    UP    = { "VERTICAL", false },
+    DOWN  = { "VERTICAL", true },
+}
+
+-- One StatusBar whose (invisible) fill texture moves a clipping frame that
+-- reveals an SVG. The game moves the texture, so this works with secret values.
+local function ClipBar(host, layout, file, x, y, w, h, dir, level, minValue)
+    local q, aw, ah = host.FormalizeQ, w, h
+    if q then
+        local l = host.FormalizeLayerDef or {}
+        x, y, w, h = R.TurnBox(q, tonumber(l.w) or w, tonumber(l.h) or h, x, y, w, h)
+        dir = R.TurnDir(q, dir)
+    end
+    local bar = CreateFrame("StatusBar", nil, host)
+    bar:SetFrameLevel(level)
+    bar:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
+    bar:SetSize(math.max(1, w), math.max(1, h))
+    bar:SetStatusBarTexture(WHITE)
+    local o = ORIENT[tostring(dir or "RIGHT"):upper()] or ORIENT.RIGHT
+    bar:SetOrientation(o[1])
+    bar:SetReverseFill(o[2])
+    bar.FormalizeRev = o[2]   -- the Lag Bar flips this for casts (Bindings.SetLag)
+    -- The minimum sits just below 0, so an empty slice keeps a hair-thin fill texture
+    -- (a StatusBar may hide the texture at its minimum and leave the clip frame stale).
+    bar:SetMinMaxValues(minValue or 0, 1)
+    bar:SetValue(0)
+    local tex = bar:GetStatusBarTexture()
+    local clip = CreateFrame("Frame", nil, bar)
+    clip:SetFrameLevel(level + 1)
+    clip:SetClipsChildren(true)
+    clip:SetAllPoints(tex)
+    clip.FormalizeQ = q
+    local art = MakeVector(clip, layout, file, "ARTWORK")
+    if art then
+        -- (turned about its middle)
+        art:SetPoint(q and "CENTER" or "TOPLEFT", bar, q and "CENTER" or "TOPLEFT")
+        art:SetSize(math.max(1, aw), math.max(1, ah))
+        tex:SetAlpha(0)
+    else
+        clip:Hide()
+        clip = nil
+    end
+    return bar, clip, art
+end
+
+-- The spark of a bar: a bright line at the fill edge (placed by Bindings.PlaceSpark).
+local function MakeSpark(lf, level)
+    local holder = CreateFrame("Frame", nil, lf)
+    holder:SetAllPoints(lf)
+    holder:SetFrameLevel(level)
+    local glow = holder:CreateTexture(nil, "OVERLAY")
+    glow:SetColorTexture(1, 0.86, 0.55, 0.45)
+    local core = holder:CreateTexture(nil, "OVERLAY")
+    core:SetColorTexture(1, 1, 1, 0.95)
+    if glow.SetBlendMode then
+        pcall(glow.SetBlendMode, glow, "ADD")
+        pcall(core.SetBlendMode, core, "ADD")
+    end
+    holder:Hide()
+    return { holder = holder, glow = glow, core = core }
+end
+
+-- Frame levels inside a bar layer (each layer may use 12):
+--   +1 shields, +2 rested XP, +3 incoming heals, +5 the fill, +7 the Lag Bar (and the
+--   secret-value fallback), +9 the outline, +10 the spark.
+
+function R.SparkBox(lf, w, h, dir)
+    local q = lf.FormalizeQ or 0
+    local x, y, bw, bh = R.TurnBox(q, w, h, 0, 0, w, h)
+    return { x = x, y = y, w = bw, h = bh, dir = R.TurnDir(q, dir) }
+end
+
+-- "bar" (format 1, or format 2 without slices): one StatusBar filling in one direction.
+local function BuildSingleBar(lf, layout, l, w, h)
+    local bg = l.bg and MakeVector(lf, layout, l.bg, "BACKGROUND")
+    if not bg and (l.bg or l.bgColor) then
+        bg = MakeBox(lf, l.bgColor or "#0000007F", "BACKGROUND")
+    end
+    if bg then bg:SetAllPoints(lf) end
+    local base = lf:GetFrameLevel()
+    -- shields lowest, then incoming heals, then the fill, then the outline
+    local function Overlay(o, level)
+        if type(o) ~= "table" or type(o.svg) ~= "string" then return nil end
+        local ob, oc, oart = ClipBar(lf, layout, o.svg, 0, 0, w, h, l.direction, level, 0)
+        if not oart then ob:Hide() return nil end
+        return { bar = ob, clip = oc, art = oart }
+    end
+    local absorb = Overlay(l.absorb, base + 1)
+    local rested = Overlay(l.rested, base + 2)
+    local heal = Overlay(l.heal, base + 3)
+    local bar, clip, art = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 5, 0)
+    if not art then
+        bar:GetStatusBarTexture():SetVertexColor(ParseColor(l.color, 0.2, 0.75, 0.35, 1))
+    end
+    local lag = Overlay(l.lag, base + 7)
+    local lineArt
+    if l.line then
+        local holder = CreateFrame("Frame", nil, lf)
+        holder:SetAllPoints(lf)
+        holder:SetFrameLevel(base + 9)
+        holder.FormalizeQ = lf.FormalizeQ
+        local line = MakeVector(holder, layout, l.line, "OVERLAY")
+        if line then line:SetAllPoints(holder) end
+        lineArt = line
+    end
+    return { kind = "bar", lineArt = lineArt, bar = bar, clip = clip, name = l.name or l.id, smooth = l.smooth ~= false, frame = lf,
+        healS = heal, absorbS = absorb, restedS = rested, lagS = lag, bgArt = bg, fillArt = art, fillW = w, fillH = h,
+        spark = l.spark and MakeSpark(lf, base + 10) or nil,
+        sparkBox = R.SparkBox(lf, w, h, l.direction) }
+end
+
+-- "bar" with slices (format 2): fills along the bar's Pathing line.
+-- Absorb slices lie lowest, then incoming heal, then the fill; the outline on top.
+local function BuildSlicedBar(lf, layout, l, w, h)
+    if not lf.CreateVectorGraphics then return nil end
+    local bg = l.bg and MakeVector(lf, layout, l.bg, "BACKGROUND")
+    if bg then bg:SetAllPoints(lf) end
+    local base = lf:GetFrameLevel()
+    local lx, ly = l.x or 0, l.y or 0
+    local sl = l.slices
+    local function Set(pattern, level)
+        if type(pattern) ~= "string" then return nil end
+        local set = {}
+        for i, s in ipairs(sl) do
+            local ok, file = pcall(string.format, pattern, i)
+            if ok then
+                local sx, sy = (s.x or 0) - lx, (s.y or 0) - ly
+                local bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001)
+                set[#set + 1] = { bar = bar, f0 = tonumber(s.f0) or 0, f1 = tonumber(s.f1) or 1,
+                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i }
+                local q = lf.FormalizeQ
+                if q then
+                    local e = set[#set]
+                    e.box = { sx, sy, e.w, e.h }   -- as drawn (Parts.lua stretches this one)
+                    e.aw, e.ah = e.w, e.h
+                    e.x, e.y, e.w, e.h = R.TurnBox(q, w, h, sx, sy, e.w, e.h)
+                    e.dir = R.TurnDir(q, s.dir)
+                end
+            end
+        end
+        return set
+    end
+    local widget = { kind = "bar", name = l.name or l.id, frame = lf, bgArt = bg }
+    widget.absorb = l.absorb and Set(sl.absorb, base + 1) or nil
+    widget.rested = l.rested and Set(sl.rested, base + 2) or nil
+    widget.heal = l.heal and Set(sl.heal, base + 3) or nil
+    widget.fill = Set(sl.file, base + 5) or {}
+    widget.lag = l.lag and Set(sl.lag, base + 7) or nil
+    widget.spark = l.spark and MakeSpark(lf, base + 10) or nil
+    -- used when values are secret and the client has no curves
+    local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)
+    fb:Hide()
+    widget.fallback = { bar = fb, smooth = false, colorClip = fbClip, colorArt = fbArt, w = w, h = h }
+    if l.line then
+        local holder = CreateFrame("Frame", nil, lf)
+        holder:SetAllPoints(lf)
+        holder:SetFrameLevel(base + 9)
+        holder.FormalizeQ = lf.FormalizeQ
+        local line = MakeVector(holder, layout, l.line, "OVERLAY")
+        if line then line:SetAllPoints(holder) end
+        widget.lineArt = line
+    end
+    return widget
+end
+
+-- (used by other files)
+R.BuildSingleBar = BuildSingleBar
+R.BuildSlicedBar = BuildSlicedBar

@@ -1,0 +1,68 @@
+# Formalize store gate (checklist 0.10 Layer 1, Part 6): every request the Designer sends is a
+# GitHub Issue here. This job takes the waiting issues in number order (the issue number is the
+# queue number), lets the Formalize Designer's own checker (--store-batch) judge them, files what
+# passes into the private Formalize Store Host, answers and closes every issue, and puts a copy of the
+# approved files on this repository's branch "store", which the Designers read. One batch at a time.
+name: store-gate
+
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: store-gate
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  batch:
+    # Off until the store opens: set the repository variable STORE_OPEN to yes (a skipped job costs no Actions time).
+    if: vars.STORE_OPEN == 'yes' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: The Formalize Store Host (private, holds the whole store)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.STORE_HOST_REPO || 'XsFrozdY/Formalize_Store_Host' }}
+          token: ${{ secrets.STORE_HOST_TOKEN }}
+          path: host
+
+      - name: The checker (signed Designer release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./host/scripts/get-checker.ps1 -Repo "${{ vars.DESIGNER_REPO || 'XsFrozdY/Formalize' }}" -PublicKey host/keys/release.pub -Out checker
+
+      - name: Waiting issues
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./host/scripts/collect.ps1 -Repo "${{ github.repository }}" -Out issues.json -Max 40
+
+      - name: Judge
+        shell: pwsh
+        env:
+          # the store's signing key (`--upload keygen` writes it): approved entries are signed with it
+          FZ_STORE_SIGN_KEY: ${{ secrets.STORE_SIGN_KEY }}
+        run: ./host/scripts/judge.ps1 -Checker checker -Issues issues.json -Store host/store -Admin host/Admin -Out outcomes.json
+
+      - name: Answer and close
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./host/scripts/answer.ps1 -Repo "${{ github.repository }}" -Outcomes outcomes.json
+
+      - name: Save, and publish what was approved (the branch "store" of this repository)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./host/scripts/open-branch.ps1 -Repo "${{ github.repository }}" -Out public
+          ./host/scripts/save.ps1 -StoreHost host -Public public

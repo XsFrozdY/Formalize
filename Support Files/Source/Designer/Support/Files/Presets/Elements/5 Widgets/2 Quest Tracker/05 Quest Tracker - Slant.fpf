@@ -1,0 +1,485 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd003660",
+      "level": "widget",
+      "name": "Quest Tracker",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Quest Tracker",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp003648",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1648, 267]
+              },
+              {
+                "p": [1792, 267]
+              },
+              {
+                "p": [1804, 279]
+              },
+              {
+                "p": [1804, 768]
+              },
+              {
+                "p": [1648, 768]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#20212D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2E303F",
+                  "opacity": 0.7
+                },
+                {
+                  "offset": 1,
+                  "color": "#11121A",
+                  "opacity": 0.7
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#565578",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003649",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Line",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1651, 270]
+              },
+              {
+                "p": [1789.462, 270]
+              },
+              {
+                "p": [1801, 281.856]
+              },
+              {
+                "p": [1801, 765]
+              },
+              {
+                "p": [1651, 765]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#434552",
+            "strokeOn": true,
+            "stroke": "#434552",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003650",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003651",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1648, 267]
+              },
+              {
+                "p": [1651, 267]
+              },
+              {
+                "p": [1651, 768]
+              },
+              {
+                "p": [1648, 768]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003652",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003653",
+          "level": "component",
+          "kind": "visual",
+          "name": "Header Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.size": "13",
+            "text.source": "text",
+            "text.value": "Quests"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1660, 276]
+              },
+              {
+                "p": [1754, 276]
+              },
+              {
+                "p": [1754, 294]
+              },
+              {
+                "p": [1660, 294]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003654",
+          "level": "component",
+          "kind": "visual",
+          "name": "Quest Count Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#B4B4B4",
+            "text.size": "11",
+            "text.source": "quest.count",
+            "text.value": "{quest.count}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1754, 276]
+              },
+              {
+                "p": [1794, 276]
+              },
+              {
+                "p": [1794, 294]
+              },
+              {
+                "p": [1754, 294]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003655",
+          "level": "component",
+          "kind": "visual",
+          "name": "Header Line",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [1660, 296]
+              },
+              {
+                "p": [1794, 296]
+              },
+              {
+                "p": [1794, 298]
+              },
+              {
+                "p": [1660, 298]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003656",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003657",
+          "level": "component",
+          "kind": "visual",
+          "name": "Quest List",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "quests.bars": "1",
+            "role": "questlist",
+            "text.color": "#FFFFFF",
+            "text.size": "11"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1660, 303]
+              },
+              {
+                "p": [1798, 303]
+              },
+              {
+                "p": [1798, 754]
+              },
+              {
+                "p": [1660, 754]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#121212",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0],
+              "to": [0, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#121212",
+                  "opacity": 0.25
+                },
+                {
+                  "offset": 1,
+                  "color": "#121212",
+                  "opacity": 0.25
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#121212",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp003658",
+          "level": "component",
+          "kind": "action",
+          "name": "Quest Progress Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "bar.bg": "1",
+            "bar.source": "quest.progress"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1670, 335]
+              },
+              {
+                "p": [1790, 335]
+              },
+              {
+                "p": [1784, 345]
+              },
+              {
+                "p": [1670, 345]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#0C0C0C",
+            "strokeWidth": 0,
+            "cap": "rounded",
+            "barPath": {
+              "start": [3, 0.5],
+              "end": [1, 0.5],
+              "line": [
+                [1670, 340],
+                [1671.857143, 340],
+                [1673.714286, 340],
+                [1675.571429, 340],
+                [1677.428571, 340],
+                [1679.285714, 340],
+                [1681.142857, 340],
+                [1683, 340],
+                [1684.857143, 340],
+                [1686.714286, 340],
+                [1688.571429, 340],
+                [1690.428571, 340],
+                [1692.285714, 340],
+                [1694.142857, 340],
+                [1696, 340],
+                [1697.857143, 340],
+                [1699.714286, 340],
+                [1701.571429, 340],
+                [1703.428571, 340],
+                [1705.285714, 340],
+                [1707.142857, 340],
+                [1709, 340],
+                [1710.857143, 340],
+                [1712.714286, 340],
+                [1714.571429, 340],
+                [1716.428571, 340],
+                [1718.285714, 340],
+                [1720.142857, 340],
+                [1722, 340],
+                [1723.857143, 340],
+                [1725.714286, 340],
+                [1727.571429, 340],
+                [1729.428571, 340],
+                [1731.285714, 340],
+                [1733.142857, 340],
+                [1735, 340],
+                [1736.857143, 340],
+                [1738.714286, 340],
+                [1740.571429, 340],
+                [1742.428571, 340],
+                [1744.285714, 340],
+                [1746.142857, 340],
+                [1748, 340],
+                [1749.857143, 340],
+                [1751.714286, 340],
+                [1753.571429, 340],
+                [1755.428571, 340],
+                [1757.285714, 340],
+                [1759.142857, 340],
+                [1761, 340],
+                [1762.857143, 340],
+                [1764.714286, 340],
+                [1766.571429, 340],
+                [1768.428571, 340],
+                [1770.285714, 340],
+                [1772.142857, 340],
+                [1774, 340],
+                [1775.857143, 340],
+                [1777.714286, 340],
+                [1779.571429, 340],
+                [1781.428571, 340],
+                [1783.285714, 340],
+                [1785.142857, 340],
+                [1787, 340]
+              ]
+            }
+          },
+          "children": [
+            {
+              "id": "Fx003659",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "45",
+                "fx.low": "86"
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,226 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Cp000145",
+      "level": "component",
+      "kind": "action",
+      "name": "Resource Bar",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "bar.bg": "1",
+        "bar.color": "auto",
+        "bar.source": "uf.player.power"
+      },
+      "shape": {
+        "points": [
+          {
+            "p": [100, 100]
+          },
+          {
+            "p": [352, 100]
+          },
+          {
+            "p": [360, 108]
+          },
+          {
+            "p": [352, 116]
+          },
+          {
+            "p": [100, 116]
+          },
+          {
+            "p": [108, 108]
+          }
+        ],
+        "closed": true,
+        "fillOn": true,
+        "fill": "#4ABBFF",
+        "strokeOn": false,
+        "stroke": "#0C0C0C",
+        "strokeWidth": 0,
+        "cap": "rounded",
+        "barPath": {
+          "start": [4, 1],
+          "end": [1, 1],
+          "line": [
+            [108, 108],
+            [112, 108],
+            [116, 108],
+            [120, 108],
+            [124, 108],
+            [128, 108],
+            [132, 108],
+            [136, 108],
+            [140, 108],
+            [144, 108],
+            [148, 108],
+            [152, 108],
+            [156, 108],
+            [160, 108],
+            [164, 108],
+            [168, 108],
+            [172, 108],
+            [176, 108],
+            [180, 108],
+            [184, 108],
+            [188, 108],
+            [192, 108],
+            [196, 108],
+            [200, 108],
+            [204, 108],
+            [208, 108],
+            [212, 108],
+            [216, 108],
+            [220, 108],
+            [224, 108],
+            [228, 108],
+            [232, 108],
+            [236, 108],
+            [240, 108],
+            [244, 108],
+            [248, 108],
+            [252, 108],
+            [256, 108],
+            [260, 108],
+            [264, 108],
+            [268, 108],
+            [272, 108],
+            [276, 108],
+            [280, 108],
+            [284, 108],
+            [288, 108],
+            [292, 108],
+            [296, 108],
+            [300, 108],
+            [304, 108],
+            [308, 108],
+            [312, 108],
+            [316, 108],
+            [320, 108],
+            [324, 108],
+            [328, 108],
+            [332, 108],
+            [336, 108],
+            [340, 108],
+            [344, 108],
+            [348, 108],
+            [352, 108],
+            [356, 108],
+            [360, 108]
+          ]
+        }
+      },
+      "children": [
+        {
+          "id": "Fx000146",
+          "level": "effect",
+          "kind": "effect",
+          "name": "Full",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "anim.event": "fullpower",
+            "anim.trigger": "during",
+            "effect.kind": "pulse",
+            "effect.speed": "60",
+            "fx.amount": "3"
+          },
+          "children": []
+        },
+        {
+          "id": "Fx000147",
+          "level": "effect",
+          "kind": "support",
+          "name": "Sparkle",
+          "visible": true,
+          "stack": 0,
+          "props": {},
+          "shape": {
+            "points": [
+              {
+                "p": [108, 100],
+                "in": [-0.48, 5.44],
+                "out": [0.48, 5.44],
+                "type": 4
+              },
+              {
+                "p": [116, 108],
+                "in": [-5.44, -0.48],
+                "out": [-5.44, 0.48],
+                "type": 4
+              },
+              {
+                "p": [108, 116],
+                "in": [0.48, -5.44],
+                "out": [-0.48, -5.44],
+                "type": 4
+              },
+              {
+                "p": [100, 108],
+                "in": [5.44, 0.48],
+                "out": [5.44, -0.48],
+                "type": 4
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FFFFFF",
+            "strokeOn": false,
+            "stroke": "#FFFFFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Fx000148",
+          "level": "effect",
+          "kind": "effect",
+          "name": "Resource gained",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "anim.event": "powergain",
+            "anim.trigger": "during",
+            "effect.clip": "1",
+            "effect.color": "#E8FBFF",
+            "effect.kind": "particles",
+            "effect.on": "bar",
+            "fx.area": "shape",
+            "fx.blend": "add",
+            "fx.colorb": "#4ABBFF",
+            "fx.dir": "90",
+            "fx.drag": "0",
+            "fx.fadein": "25",
+            "fx.fadeout": "45",
+            "fx.graphic": "Fx000147",
+            "fx.graphictint": "tint",
+            "fx.gravity": "0",
+            "fx.halo": "60",
+            "fx.life": "0.9",
+            "fx.rate": "44",
+            "fx.seed": "31",
+            "fx.size0": "16.3",
+            "fx.size1": "7.8",
+            "fx.spread": "24",
+            "fx.tilt": "20",
+            "fx.turnspeed": "0",
+            "fx.twinkle": "45",
+            "fx.vary": "75",
+            "fx.velocity": "37.4"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

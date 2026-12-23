@@ -1,0 +1,156 @@
+#include "Render/Gfx.h"
+#include "Core/Trace.h"
+#include "Render/SvgIcon.h"
+#include <map>
+#include <tuple>
+
+namespace fz {
+
+namespace {
+ID2D1Factory1* g_d2d = nullptr;
+IDWriteFactory* g_dw = nullptr;
+IWICImagingFactory* g_wic = nullptr;
+ID2D1StrokeStyle* g_dashed = nullptr;
+ID2D1StrokeStyle* g_round = nullptr;
+std::map<std::tuple<int, bool, int, bool>, IDWriteTextFormat*> g_formats;
+const wchar_t* kFont = L"Segoe UI";
+} // namespace
+
+bool gfx::Init() {
+    FZ_TRACE();
+    D2D1_FACTORY_OPTIONS opt{};
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &opt, (void**)&g_d2d))) return false;
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&g_dw))) return false;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
+    float dashes[] = { 4.f, 3.f };
+    g_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
+                                                         D2D1_LINE_JOIN_MITER, 10.f, D2D1_DASH_STYLE_CUSTOM, 0.f),
+                             dashes, 2, &g_dashed);
+    g_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                         D2D1_LINE_JOIN_ROUND),
+                             nullptr, 0, &g_round);
+    return true;
+}
+
+void gfx::Shutdown() {
+    FZ_TRACE();
+    for (auto& kv : g_formats) kv.second->Release();
+    g_formats.clear();
+    svg::ClearCache();
+    SafeRelease(g_dashed);
+    SafeRelease(g_round);
+    SafeRelease(g_wic);
+    SafeRelease(g_dw);
+    SafeRelease(g_d2d);
+}
+
+ID2D1Factory1* gfx::Factory() { return g_d2d; }
+IDWriteFactory* gfx::Write() { return g_dw; }
+IWICImagingFactory* gfx::Wic() { return g_wic; }
+ID2D1StrokeStyle* Gfx::Dashed() { return g_dashed; }
+ID2D1StrokeStyle* Gfx::RoundCaps() { return g_round; }
+
+IDWriteTextFormat* TextFormat(float size, bool bold, Align a, bool wrap) {
+    FZ_TRACE();
+    auto key = std::make_tuple((int)(size * 10), bold, (int)a, wrap);
+    auto it = g_formats.find(key);
+    if (it != g_formats.end()) return it->second;
+    IDWriteTextFormat* f = nullptr;
+    g_dw->CreateTextFormat(kFont, nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                           DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f);
+    if (!f) return nullptr;
+    f->SetTextAlignment(a == Align::Left ? DWRITE_TEXT_ALIGNMENT_LEADING : a == Align::Center ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_TRAILING);
+    f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (!wrap) {
+        DWRITE_TRIMMING trim{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+        IDWriteInlineObject* ellipsis = nullptr;
+        g_dw->CreateEllipsisTrimmingSign(f, &ellipsis);
+        f->SetTrimming(&trim, ellipsis);
+        SafeRelease(ellipsis);
+    }
+    g_formats[key] = f;
+    return f;
+}
+
+Gfx::Gfx(ID2D1RenderTarget* rt) : rt_(rt) { rt_->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush_); }
+Gfx::~Gfx() { SafeRelease(brush_); }
+
+ID2D1SolidColorBrush* Gfx::Brush(Color c, float m) { brush_->SetColor(gfx::C(c, m)); return brush_; }
+
+void Gfx::Clear(Color c) { rt_->Clear(gfx::C(c)); }
+void Gfx::FillRect(const Rect& r, Color c) { rt_->FillRectangle(gfx::R(r), Brush(c)); }
+void Gfx::DrawRect(const Rect& r, Color c, float w) {
+    FZ_TRACE();
+    Rect q{ r.l + w / 2, r.t + w / 2, r.r - w / 2, r.b - w / 2 };
+    rt_->DrawRectangle(gfx::R(q), Brush(c), w);
+}
+void Gfx::FillRound(const Rect& r, float rad, Color c) { rt_->FillRoundedRectangle(D2D1::RoundedRect(gfx::R(r), rad, rad), Brush(c)); }
+void Gfx::DrawRound(const Rect& r, float rad, Color c, float w) {
+    FZ_TRACE();
+    Rect q{ r.l + w / 2, r.t + w / 2, r.r - w / 2, r.b - w / 2 };
+    rt_->DrawRoundedRectangle(D2D1::RoundedRect(gfx::R(q), rad, rad), Brush(c), w);
+}
+void Gfx::Line(Vec2 a, Vec2 b, Color c, float w, ID2D1StrokeStyle* s) { rt_->DrawLine(gfx::P(a), gfx::P(b), Brush(c), w, s); }
+void Gfx::FillCircle(Vec2 c, float r, Color col) { rt_->FillEllipse(D2D1::Ellipse(gfx::P(c), r, r), Brush(col)); }
+void Gfx::DrawCircle(Vec2 c, float r, Color col, float w) { rt_->DrawEllipse(D2D1::Ellipse(gfx::P(c), r, r), Brush(col), w); }
+void Gfx::FillGeometry(ID2D1Geometry* g, Color c) { rt_->FillGeometry(g, Brush(c)); }
+void Gfx::DrawGeometry(ID2D1Geometry* g, Color c, float w, ID2D1StrokeStyle* s) { rt_->DrawGeometry(g, Brush(c), w, s); }
+
+float Gfx::Text(const std::wstring& s, const Rect& r, float size, Color c, Align a, bool bold, bool vcenter, bool wrap) {
+    FZ_TRACE();
+    if (s.empty()) return 0;
+    IDWriteTextFormat* f = TextFormat(size, bold, a, wrap);
+    if (!f) return 0;
+    IDWriteTextLayout* lay = nullptr;
+    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, (float)std::max(1.0, r.W()), (float)std::max(1.0, r.H()), &lay);
+    if (!lay) return 0;
+    lay->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    rt_->DrawTextLayout(D2D1::Point2F((float)r.l, (float)r.t), lay, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    lay->Release();
+    return m.widthIncludingTrailingWhitespace;
+}
+
+float Gfx::TextWidth(const std::wstring& s, float size, bool bold) {
+    FZ_TRACE();
+    if (s.empty()) return 0;
+    IDWriteTextLayout* lay = nullptr;
+    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), TextFormat(size, bold, Align::Left, false), 100000.f, 1000.f, &lay);
+    if (!lay) return 0;
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    lay->Release();
+    return m.widthIncludingTrailingWhitespace;
+}
+
+float gfx::MeasureTextHeight(const std::wstring& s, float width, float size, bool bold) {
+    FZ_TRACE();
+    if (s.empty() || !g_dw) return 0;
+    IDWriteTextLayout* lay = nullptr;
+    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), TextFormat(size, bold, Align::Left, true), width, 100000.f, &lay);
+    if (!lay) return 0;
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    lay->Release();
+    return m.height;
+}
+
+float Gfx::TextHeight(const std::wstring& s, float width, float size, bool bold) {
+    FZ_TRACE();
+    if (s.empty()) return 0;
+    IDWriteTextLayout* lay = nullptr;
+    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), TextFormat(size, bold, Align::Left, true), width, 100000.f, &lay);
+    if (!lay) return 0;
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    lay->Release();
+    return m.height;
+}
+
+bool Gfx::Icon(const std::string& name, const Rect& r, float alpha) { return svg::Draw(rt_, name, r, alpha); }
+
+void Gfx::PushClip(const Rect& r) { rt_->PushAxisAlignedClip(gfx::R(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+void Gfx::PopClip() { rt_->PopAxisAlignedClip(); }
+
+} // namespace fz

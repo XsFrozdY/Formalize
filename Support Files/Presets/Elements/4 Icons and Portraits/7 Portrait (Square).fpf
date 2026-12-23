@@ -1,0 +1,66 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Cp000440",
+      "level": "component",
+      "kind": "visual",
+      "name": "Portrait",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "role": "portrait",
+        "shape.kind": "square",
+        "unit": "player"
+      },
+      "shape": {
+        "points": [
+          {
+            "p": [196, 100]
+          },
+          {
+            "p": [196, 196]
+          },
+          {
+            "p": [100, 196]
+          },
+          {
+            "p": [100, 100]
+          }
+        ],
+        "closed": true,
+        "fillOn": true,
+        "fill": "#366E91",
+        "strokeOn": false,
+        "stroke": "#1E1E1E",
+        "strokeWidth": 0,
+        "cap": "rounded"
+      },
+      "children": [
+        {
+          "id": "Fx000441",
+          "level": "effect",
+          "kind": "effect",
+          "name": "In Combat",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "anim.event": "combat",
+            "anim.trigger": "during",
+            "effect.kind": "pulse",
+            "effect.speed": "70",
+            "fx.amount": "3"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

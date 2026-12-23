@@ -1,0 +1,137 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd005071",
+      "level": "widget",
+      "name": "Stance Bar",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Stance Bar",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp005068",
+          "level": "component",
+          "kind": "visual",
+          "name": "Stance Bar Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "collapse": "nostance"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [394.52, 852]
+              },
+              {
+                "p": [703, 852]
+              },
+              {
+                "p": [703, 876.48]
+              },
+              {
+                "p": [691.48, 888]
+              },
+              {
+                "p": [383, 888]
+              },
+              {
+                "p": [383, 863.52]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#1E1E1E",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0],
+              "to": [0, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#1E1E1E",
+                  "opacity": 0.9
+                },
+                {
+                  "offset": 1,
+                  "color": "#1E1E1E",
+                  "opacity": 0.9
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx005069",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp005070",
+          "level": "component",
+          "kind": "visual",
+          "name": "Stance Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ab.bar": "stance",
+            "ab.buttons": "10",
+            "ab.rows": "1",
+            "collapse": "nostance",
+            "role": "actionbar"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [393, 855]
+              },
+              {
+                "p": [693, 855]
+              },
+              {
+                "p": [693, 885]
+              },
+              {
+                "p": [393, 885]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

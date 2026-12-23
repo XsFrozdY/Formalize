@@ -1,0 +1,130 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd003223",
+      "level": "widget",
+      "name": "Action Bars",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Action Bars",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp003220",
+          "level": "component",
+          "kind": "visual",
+          "name": "Action Bar 1 Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [722, 1026]
+              },
+              {
+                "p": [1210, 1026]
+              },
+              {
+                "p": [1198, 1080]
+              },
+              {
+                "p": [710, 1080]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#1D252D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2A353F",
+                  "opacity": 0.9
+                },
+                {
+                  "offset": 1,
+                  "color": "#0F141A",
+                  "opacity": 0.9
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#4A6378",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx003221",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp003222",
+          "level": "component",
+          "kind": "visual",
+          "name": "Action Bar 1",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ab.bar": "1",
+            "ab.buttons": "12",
+            "ab.rows": "1",
+            "role": "actionbar"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [722, 1033.167]
+              },
+              {
+                "p": [1198, 1033.167]
+              },
+              {
+                "p": [1198, 1072.833]
+              },
+              {
+                "p": [722, 1072.833]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

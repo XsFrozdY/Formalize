@@ -1,0 +1,393 @@
+#include "Render/Fx/Fx.h"
+#include "Anim/Happening.h"
+#include <map>
+
+namespace fz::fxr {
+
+// ------------------------------------------------------------------ one Effect
+
+namespace { double Reach(const Node* fx, double ms, const Rect& b); }
+
+void Apply(Img& img, const Node* fx, double ms, double s, double pad, const Rect& box, const Shape* outline) {
+    FZ_TRACE();
+    if (img.w < 2 || img.h < 2) return;
+    std::string kind = fx->Prop("effect.kind", "glow");
+    if (kind == "glow.outer" || kind == "glow.inner") kind = "glow";
+    const Img before = fx->PropNum("opacity", 100) < 100 || !fx->Prop("anim.opacity").empty() ? img : Img{};
+    Fx f(img, fx, ms, s, pad, box, outline);
+    const Fx::Moved at = f.Where();
+    if (!at.on || kind == "glow" || kind == "shadow" || kind == "particles" || kind == "burst" || kind == "sparks") Run(f, kind);   // Render/Fx/<Effect>.cpp
+    else if ((kind.rfind("blur.", 0) == 0 && kind.rfind("blur.radial", 0) != 0) || kind == "tint" || kind == "huesat" || kind == "levels" || kind == "gradientmap" || kind == "posterize" || kind == "edges" || kind == "emboss") {
+        // it treats what lies under it: like an adjustment layer that was moved
+        const Img was = img;
+        Run(f, kind);
+        const double room = Reach(fx, ms, box) * s, w = f.W / 2 + room, h = f.H / 2 + room;
+        for (int y = 0; y < img.h; ++y) for (int x = 0; x < img.w; ++x) {
+            const Vec2 q = at.From({ (double)x, (double)y }) - at.mid;
+            const float k = Sat((w - std::fabs(q.x)) * at.z + 0.5) * Sat((h - std::fabs(q.y)) * at.z + 0.5);
+            for (int c = 0; c < 4; ++c) img.At(x, y)[c] = was.At(x, y)[c] + (img.At(x, y)[c] - was.At(x, y)[c]) * k;
+        }
+    } else {
+        // what it changes is worked out where it came from and laid where it went; the Component stays
+        const Img was = img;
+        Warp(img, [&](double x, double y) { return at.To({ x, y }); });
+        const Img there = img;
+        Run(f, kind);
+        static const char* const bends[] = { "wave", "displace", "twirl", "bulge", "ripple", "wipe", "dissolve", "iris", "blinds", "mosaic" };
+        if (std::any_of(std::begin(bends), std::end(bends), [&](const char* k) { return kind == k; })) {   // (it reshapes the whole picture)
+            Warp(img, [&](double x, double y) { return at.From({ x, y }); });
+        } else {
+        for (size_t q = 0; q < img.px.size(); ++q) img.px[q] -= there.px[q];
+        Warp(img, [&](double x, double y) { return at.From({ x, y }); });
+        for (size_t q = 0; q + 3 < img.px.size(); q += 4) {
+            const float a = std::clamp(was.px[q + 3] + img.px[q + 3], 0.f, 1.f);
+            for (int c = 0; c < 3; ++c) img.px[q + c] = std::clamp(was.px[q + c] + img.px[q + c], 0.f, a);
+            img.px[q + 3] = a;
+        }
+        }
+    }
+    if (!before.px.empty()) {
+        const float k = Sat(anim::Evaluate(anim::Read(fx, "opacity"), anim::LocalTime(fx, ms), fx->PropNum("opacity", 100)) / 100);
+        for (size_t q = 0; q < img.px.size(); ++q) img.px[q] = before.px[q] + (img.px[q] - before.px[q]) * k;
+    }
+}
+
+// -------------------------------------------------------------- the whole Component
+
+namespace {
+
+std::string KindOf(const Node* fx) {
+    const std::string k = fx->Prop("effect.kind", "glow");
+    return k == "glow.outer" || k == "glow.inner" ? "glow" : k;
+}
+
+// How far an Effect may reach outside the Component's box (design px), before it is moved.
+double Reach(const Node* fx, double ms, const Rect& b) {
+    const std::string k = KindOf(fx);
+    auto N = [&](const char* p) { return fxp::Num(fx, p, ms); };
+    const double big = std::max(b.W(), b.H());
+    if (k == "blur.box") return N("fx.radius") * std::min(3.0, std::sqrt(N("fx.iterations")) * 1.5);
+    if (k == "blur.gaussian" || k == "blur.fast") return N("fx.blur") * 1.5;
+    if (k == "blur.directional") return N("fx.length") / 2;
+    if (k == "blur.radial") return fxp::Str(fx, "fx.type") == "spin" ? big * 0.3 : big * std::min(1.0, N("fx.amount") / 100);
+    if (k == "blur.radialfast") return big * std::min(1.0, N("fx.amount") / 100);
+    if (k == "glow") return N("fx.radius") * 1.5;
+    if (k == "shadow") return N("fx.distance") + N("fx.size") * 1.5;
+    if (k == "wave") return std::fabs(N("fx.height"));
+    if (k == "displace") return N("fx.amount") * 0.8;
+    if (k == "bulge" || k == "twirl") return big * 0.25;
+    if (k == "ripple") return N("fx.height");
+    if (k == "gen.stroke" || k == "trail") return N("fx.size");
+    if (k == "beam") return std::max(N("fx.thick0"), N("fx.thick1")) + 20;
+    if (k == "lightning") return N("fx.amp") * 1.6 + N("fx.width") * 2;
+    if ((k == "particles" || k == "burst" || k == "sparks") && fx->PropBool("effect.clip", false)) return 0;
+    if (k == "particles" || k == "burst") return N("fx.velocity") * N("fx.life") + std::max(N("fx.rx"), N("fx.ry")) + std::max(N("fx.size0"), N("fx.size1")) + std::fabs(N("fx.gravity")) * N("fx.life") * N("fx.life") / 2;
+    if (k == "sparks") return N("fx.velocity") * N("fx.life") + N("fx.length") + std::fabs(N("fx.gravity")) * N("fx.life") * N("fx.life") / 2;
+    return 0;
+}
+
+D2D1_MATRIX_3X2_F Matrix(const anim::Pose& p) { return D2D1::Matrix3x2F((float)p.a, (float)p.b, (float)p.c, (float)p.d, (float)p.e, (float)p.f); }
+anim::Pose Inverse(const anim::Pose& p) {
+    anim::Pose r;
+    const double det = p.a * p.d - p.b * p.c;
+    if (std::fabs(det) < 1e-9) return r;
+    r.a = p.d / det; r.b = -p.b / det; r.c = -p.c / det; r.d = p.a / det;
+    r.e = -(p.e * r.a + p.f * r.c); r.f = -(p.e * r.b + p.f * r.d);
+    return r;
+}
+
+// Draws with Direct2D into a fresh picture; the drawing works in design px.
+} // namespace
+
+bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw) {
+    IWICBitmap* bmp = nullptr;
+    if (!gfx::Wic() || FAILED(gfx::Wic()->CreateBitmap((UINT)out.w, (UINT)out.h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return false;
+    ID2D1RenderTarget* rt = nullptr;
+    const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+    bool ok = SUCCEEDED(gfx::Factory()->CreateWicBitmapRenderTarget(bmp, props, &rt));
+    if (ok) {
+        {
+            Gfx g(rt);
+            rt->BeginDraw();
+            rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+            rt->SetTransform(D2D1::Matrix3x2F::Translation((float)-origin.x, (float)-origin.y) * D2D1::Matrix3x2F::Scale((float)s, (float)s));
+            draw(g);
+            ok = SUCCEEDED(rt->EndDraw());
+        }
+        rt->Release();
+    }
+    if (ok) {
+        const UINT stride = (UINT)out.w * 4;
+        std::vector<BYTE> raw((size_t)stride * out.h);
+        ok = SUCCEEDED(bmp->CopyPixels(nullptr, stride, (UINT)raw.size(), raw.data()));
+        for (size_t k = 0; ok && k + 3 < raw.size(); k += 4) {
+            out.px[k] = raw[k + 2] / 255.f; out.px[k + 1] = raw[k + 1] / 255.f; out.px[k + 2] = raw[k] / 255.f; out.px[k + 3] = raw[k + 3] / 255.f;
+        }
+    }
+    bmp->Release();
+    return ok;
+}
+
+namespace {
+ID2D1Bitmap* ToBitmap(ID2D1RenderTarget* rt, const Img& i) {
+    std::vector<BYTE> raw((size_t)i.w * i.h * 4);
+    for (size_t k = 0; k + 3 < raw.size(); k += 4) {
+        const float a = std::clamp(i.px[k + 3], 0.f, 1.f);
+        auto b = [&](float v) { return (BYTE)(std::clamp(v, 0.f, a) * 255.f + 0.5f); };
+        raw[k] = b(i.px[k + 2]); raw[k + 1] = b(i.px[k + 1]); raw[k + 2] = b(i.px[k]); raw[k + 3] = (BYTE)(a * 255.f + 0.5f);
+    }
+    ID2D1Bitmap* bmp = nullptr;
+    rt->CreateBitmap(D2D1::SizeU((UINT)i.w, (UINT)i.h), raw.data(), (UINT)i.w * 4,
+                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bmp);
+    return bmp;
+}
+
+} // namespace
+
+std::vector<Vec2> InsidePoints(const Shape* s, const Rect& box) {
+    FZ_TRACE();
+    if (!s || s->points.size() < 3 || box.W() <= 0 || box.H() <= 0) return {};
+    const std::vector<Vec2> line = s->Flatten(1.0);
+    uint64_t key = 1469598103934665603ull;
+    const auto add = [&](double v) { key = (key ^ (uint64_t)(int64_t)std::llround(v * 16)) * 1099511628211ull; };
+    for (const Vec2& q : line) { add(q.x - box.l); add(q.y - box.t); }
+    static std::map<uint64_t, std::vector<Vec2>> known;
+    if (const auto it = known.find(key); it != known.end()) return it->second;
+    const auto in = [&](Vec2 p) {
+        bool odd = false;
+        for (size_t i = 0, j = line.size() - 1; i < line.size(); j = i++)
+            if ((line[i].y > p.y) != (line[j].y > p.y) && p.x < (line[j].x - line[i].x) * (p.y - line[i].y) / (line[j].y - line[i].y) + line[i].x) odd = !odd;
+        return odd;
+    };
+    const auto halton = [](int i, int b) { double f = 1, r = 0; for (; i > 0; i /= b) { f /= b; r += f * (i % b); } return r; };
+    std::vector<Vec2> out;
+    for (double m = std::min(box.W(), box.H()) * 0.22; out.size() < 24 && m > 0.05; m /= 2.5) {   // away from the edge, as far as it is wide enough for that
+        out.clear();
+        for (int i = 1; i < 4000 && out.size() < 64; ++i) {
+            const Vec2 q{ halton(i, 2), halton(i, 3) }, p{ box.l + q.x * box.W(), box.t + q.y * box.H() };
+            if (in(p) && in({ p.x - m, p.y }) && in({ p.x + m, p.y }) && in({ p.x, p.y - m }) && in({ p.x, p.y + m })) out.push_back(q);
+        }
+    }
+    if (known.size() > 400) known.clear();
+    return known[key] = out;
+}
+
+std::vector<const Node*> Active(const Node* comp) {
+    std::vector<const Node*> v;
+    if (!comp || comp->level != Level::Component) return v;
+    for (auto& c : comp->children) if (c->level == Level::Effect && !c->support && c->visible) v.push_back(c.get());
+    std::stable_sort(v.begin(), v.end(), [](const Node* a, const Node* b) { return a->stack < b->stack; });
+    return v;
+}
+
+bool Moves(const Node* comp) {
+    for (const Node* fx : Active(comp)) {
+        const std::string k = KindOf(fx);
+        if (anim::HasOwnKeys(fx)) return true;
+        for (const char* m : { "wave", "displace", "ripple", "noise", "fractal", "gen.stroke", "beam", "lightning", "particles", "burst", "trail", "rain", "sparks", "wipe",
+                               "dissolve", "iris", "blinds", "pulse", "flash", "fade", "spin", "shine", "echo", "time.trails" })
+            if (k == m) return true;
+        if (k == "twirl" && fxp::Num(fx, "fx.turn", 0) > 0) return true;
+        if (k == "huesat" && std::fabs(fxp::Num(fx, "fx.cycle", 0)) > 1e-6) return true;
+    }
+    return false;
+}
+
+Color ScreenTint(const Node* fx, double ms) {
+    const std::string k = KindOf(fx);
+    if (fx->Prop("effect.region") != "unbound" || (k != "flash" && k != "fade")) return Color{ 0, 0, 0, 0 };
+    const double sp = fxp::Num(fx, "effect.speed", ms) / 100, op = fx->PropNum("opacity", 100) / 100;
+    const double a = k == "flash" ? 0.35 * (0.5 + 0.5 * std::cos(2 * kPi * ms * sp / 600)) : 0.25 * (0.5 - 0.5 * std::cos(2 * kPi * ms * sp / 2000));
+    return Color::Hex(fxp::Str(fx, "effect.color"), Color::Rgb(0xFFFFFF)).WithAlpha((float)(a * op));
+}
+
+// The room Effects need round the box.
+double PadOf(const Node*, const std::vector<const Node*>& all, const Rect& bounds, const std::function<anim::Pose(double)>& poseAt, double ms) {
+    double pad = 2;
+    for (const Node* fx : all) {
+        const double reach = Reach(fx, ms, bounds), z = std::max(0.01, fxp::Num(fx, "fx.movescale", ms) / 100), turn = fxp::Num(fx, "fx.moveturn", ms);
+        pad += reach;
+        if (!fxp::Placed(KindOf(fx))) continue;
+        const double big = std::max(bounds.W(), bounds.H()) / 2, small = std::min(bounds.W(), bounds.H()) / 2;
+        pad += std::max(std::fabs(fxp::Num(fx, "fx.movex", ms)), std::fabs(fxp::Num(fx, "fx.movey", ms)));
+        if (std::fabs(z - 1) > 1e-6) pad += (std::min(4.0, std::max(z, 1 / z)) - 1) * (big + reach);
+        if (std::fabs(turn) > 1e-6) pad += (std::hypot(big, small) - small) + reach * 0.42;
+    }
+    if (!poseAt) return pad;
+    const anim::Pose back = Inverse(poseAt(ms));
+    // echoes and trails need room for where it was
+    for (const Node* fx : all) {
+        const std::string k = KindOf(fx);
+        if ((k != "echo" && k != "time.trails") || !poseAt) continue;
+        const int n = (int)fxp::Num(fx, "fx.count", ms);
+        const double step = k == "echo" ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
+        for (int q = 1; q <= n; ++q) {
+            const anim::Pose rel = poseAt(std::max(0.0, ms + step * q)).Then(back);
+            for (Vec2 c : { Vec2{ bounds.l, bounds.t }, Vec2{ bounds.r, bounds.t }, Vec2{ bounds.l, bounds.b }, Vec2{ bounds.r, bounds.b } }) {
+                const Vec2 m = rel.Apply(c);
+                pad = std::max({ pad, bounds.l - m.x, m.x - bounds.r, bounds.t - m.y, m.y - bounds.b });
+            }
+        }
+    }
+    return pad;
+}
+
+namespace {
+// The Effects of `list` on a picture, in order. `move` and `alpha`: what Pulse, Spin, Flash and Fade do to
+// the whole (moves), else they are drawn into the picture.
+void Run(Img& img, const Node* comp, const std::vector<const Node*>& list, const Scene& sc, double ms, double s, Vec2 origin, double pad, bool moves,
+         anim::Pose& move, float& alpha) {
+    const Vec2 mid = sc.bounds.Center();
+    const anim::Pose back = Inverse(sc.poseAt ? sc.poseAt(ms) : anim::Pose{});
+    for (const Node* fx : list) {
+        const std::string k = KindOf(fx);
+        const double sp = k == "pulse" || k == "flash" || k == "fade" || k == "spin" ? fxp::Num(fx, "effect.speed", ms) / 100 : 1;
+        const double op = anim::Evaluate(anim::Read(fx, "opacity"), anim::LocalTime(fx, ms), fx->PropNum("opacity", 100)) / 100 *
+                          (sc.acts && (k == "pulse" || k == "flash" || k == "fade") ? happening::Strength(fx, ms) : 1);
+        const bool unbound = fx->Prop("effect.region") == "unbound";
+        if (k == "posterizetime") continue;
+        if (k == "pulse" || k == "spin") {
+            const double z = k == "pulse" ? 1 + op * fxp::Num(fx, "fx.amount", ms) / 100 * std::sin(2 * kPi * ms * sp / 1000) : 1;
+            const double a = k == "spin" ? (fxp::On(fx, "fx.back") ? -1 : 1) * 2 * kPi * ms * sp / 2000 : 0;
+            const double cs = std::cos(a) * z, sn = std::sin(a) * z;
+            if (moves) {
+                anim::Pose p;
+                p.a = cs; p.b = sn; p.c = -sn; p.d = cs; p.moved = true;
+                p.e = mid.x - (cs * mid.x - sn * mid.y); p.f = mid.y - (sn * mid.x + cs * mid.y);
+                move = move.Then(p);
+            } else {
+                const Vec2 c{ (mid.x - origin.x) * s, (mid.y - origin.y) * s };
+                Warp(img, [&](double x, double y) { return c + Rotate((Vec2{ x, y } - c) / std::max(0.01, z), {}, -a); });
+            }
+        } else if (k == "flash" || k == "fade") {
+            if (unbound) continue;   // the screen's (ScreenTint)
+            const double lo = fxp::Num(fx, "fx.low", ms) / 100, c = 0.5 + 0.5 * std::cos(2 * kPi * ms * sp / (k == "flash" ? 600 : 2000));
+            const float v = (float)(1 - op + op * (lo + (1 - lo) * c));
+            if (moves) alpha *= v; else for (float& q : img.px) q *= v;
+        } else if (k == "echo" || k == "time.trails") {
+            if (!sc.poseAt) continue;
+            const bool echo = k == "echo";
+            const int n = (int)fxp::Num(fx, "fx.count", ms);
+            const double step = echo ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
+            const std::string mode = echo ? fxp::Str(fx, "fx.op") : "back";
+            double a = echo ? fxp::Num(fx, "fx.start", ms) : fxp::Num(fx, "fx.opacity", ms) / 100;
+            const double keep = echo ? fxp::Num(fx, "fx.decay", ms) : 1;
+            const Img src = img;
+            std::vector<std::pair<anim::Pose, double>> copies;
+            for (int q = 1; q <= n; ++q) {
+                a *= keep;
+                if (ms + step * q < 0) break;
+                copies.push_back({ Inverse(sc.poseAt(ms + step * q).Then(back)), echo ? a : a * (1 - (double)(q - 1) / n) / std::max(1.0, n / 4.0) });
+            }
+            if (mode == "back") std::fill(img.px.begin(), img.px.end(), 0.f);
+            for (size_t q = copies.size(); q-- > 0;) {
+                const anim::Pose& r = copies[q].first;
+                const float ca = Sat(copies[q].second * op);
+                if (ca <= 0.002f) continue;
+                for (int y = 0; y < img.h; ++y)
+                    for (int x = 0; x < img.w; ++x) {
+                        const Vec2 o = r.Apply({ x / s + origin.x, y / s + origin.y });
+                        P4 v = Sample(src, (o.x - origin.x) * s, (o.y - origin.y) * s);
+                        if (v.a <= 0) continue;
+                        v = { v.r * ca, v.g * ca, v.b * ca, v.a * ca };
+                        float* d = img.At(x, y);
+                        if (mode == "max") { d[0] = std::max(d[0], v.r); d[1] = std::max(d[1], v.g); d[2] = std::max(d[2], v.b); d[3] = std::max(d[3], v.a); }
+                        else Blend(d, v, mode == "add" || mode == "screen" ? mode : "opaque");
+                    }
+            }
+            if (mode == "back") for (int y = 0; y < img.h; ++y) for (int x = 0; x < img.w; ++x) Blend(img.At(x, y), Get(src, x, y, false), "opaque");
+        } else if (k == "matte") {
+            Node* m = sc.find ? sc.find(fxp::Str(fx, "fx.layer")) : nullptr;
+            if (!m || m == comp || !m->shape || !sc.drawOther) continue;
+            Img mask(img.w, img.h);
+            if (!Paint(mask, s, origin, [&](Gfx& mg) { sc.drawOther(mg, m); })) continue;
+            const std::string t = fxp::Str(fx, "fx.type");
+            const bool luma = t.rfind("luma", 0) == 0, inv = t == "alphainv" || t == "lumainv";
+            for (size_t q = 0; q + 3 < img.px.size(); q += 4) {
+                float v = luma ? (float)(Lum(&mask.px[q]) * mask.px[q + 3]) : mask.px[q + 3];
+                if (inv) v = 1 - v;
+                v = (float)(1 - op + op * v);
+                for (int c = 0; c < 4; ++c) img.px[q + c] *= v;
+            }
+        } else {
+            const std::vector<float> was = fx->PropBool("effect.clip", false) ? img.px : std::vector<float>{};
+            const Shape at = anim::ShapeAt(comp, ms);
+            Apply(img, fx, ms, s, pad, sc.bounds, comp->shape ? &at : nullptr);
+            for (size_t q = 0; q + 3 < was.size(); q += 4) for (int c = 0; c < 4; ++c) img.px[q + c] *= was[q + 3];
+        }
+    }
+}
+} // namespace
+
+bool Compose(Img& out, const Node* comp, const std::vector<const Node*>& list, const Scene& sc, const Rect& box, double scale, double ms) {
+    FZ_TRACE();
+    for (const Node* fx : list) if (KindOf(fx) == "posterizetime") { const double f = 1000 / std::max(0.5, fxp::Num(fx, "fx.fps", ms)); ms = std::floor(ms / f) * f; }
+    out = Img(std::max(2, (int)std::ceil(box.W() * scale)), std::max(2, (int)std::ceil(box.H() * scale)));
+    const Vec2 origin{ box.l, box.t };
+    if (!Paint(out, scale, origin, [&](Gfx& g) { sc.draw(g, 0, ms); })) return false;
+    // Apply() reckons with the same room on every side: the box is laid out that way
+    Scene in = sc;
+    in.bounds = { sc.bounds.l, sc.bounds.t, sc.bounds.r, sc.bounds.b };
+    anim::Pose move;
+    float alpha = 1;
+    Run(out, comp, list, in, ms, scale, origin, sc.bounds.l - box.l, false, move, alpha);
+    return true;
+}
+
+void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
+    FZ_TRACE();
+    std::vector<const Node*> all = Active(comp);
+    double ms = sc.ms;
+    const happening::Acting acting(sc.acts);
+    all.erase(std::remove_if(all.begin(), all.end(), [&](const Node* fx) {
+        if (sc.only && !sc.only(fx)) return true;
+        const std::string k = KindOf(fx);   // (particles look at the moment each one is born)
+        return sc.acts && k != "particles" && k != "burst" && k != "sparks" && !happening::Plays(fx, ms);
+    }), all.end());
+    for (const Node* fx : all) if (KindOf(fx) == "posterizetime") { const double f = 1000 / std::max(0.5, fxp::Num(fx, "fx.fps", ms)); ms = std::floor(ms / f) * f; }
+
+    // Which Effects work on which part of a bar: its fill (unless chosen otherwise), its background, or all of it.
+    struct Pass { int part; std::vector<const Node*> fx; };
+    std::vector<Pass> passes;
+    std::vector<const Node*> whole;
+    if (bar) {
+        passes = { { 1, {} }, { 2, {} } };
+        for (const Node* fx : all) {
+            const std::string on = fx->Prop("effect.on", "bar");
+            if (on == "both") whole.push_back(fx); else passes[on == "background" ? 0 : 1].fx.push_back(fx);
+        }
+    } else passes = { { 0, all } };
+
+    double pad = std::min(PadOf(comp, all, sc.bounds, sc.poseAt, ms), 700.0);
+    const Vec2 origin{ sc.bounds.l - pad, sc.bounds.t - pad };
+    const double w = sc.bounds.W() + 2 * pad, h = sc.bounds.H() + 2 * pad;
+    double s = std::clamp(sc.pxPerUnit, 0.05, 4.0);
+    s = std::min(s, std::sqrt(500000.0 / std::max(1.0, w * h)));   // big things are worked on smaller, so they still play smoothly
+    const int iw = std::max(2, (int)std::ceil(w * s)), ih = std::max(2, (int)std::ceil(h * s));
+
+    anim::Pose move;
+    float alpha = 1;
+    auto run = [&](Img& img, const std::vector<const Node*>& list, bool moves) { Run(img, comp, list, sc, ms, s, origin, pad, moves, move, alpha); };
+
+    Img total;
+    for (Pass& p : passes) {
+        Img img(iw, ih);
+        if (!Paint(img, s, origin, [&](Gfx& pg) { sc.draw(pg, p.part, ms); })) continue;
+        run(img, p.fx, passes.size() == 1);
+        if (total.px.empty()) total = std::move(img);
+        else for (int y = 0; y < ih; ++y) for (int x = 0; x < iw; ++x) Blend(total.At(x, y), Get(img, x, y, false), "opaque");
+    }
+    if (total.px.empty()) return;
+    if (!whole.empty()) run(total, whole, true);
+
+    ID2D1Bitmap* bmp = ToBitmap(g.rt(), total);
+    if (!bmp) return;
+    D2D1_MATRIX_3X2_F old;
+    g.rt()->GetTransform(&old);
+    if (move.moved) g.rt()->SetTransform(Matrix(move) * old);
+    g.rt()->DrawBitmap(bmp, D2D1::RectF((float)origin.x, (float)origin.y, (float)(origin.x + iw / s), (float)(origin.y + ih / s)), std::clamp(sc.opacity * alpha, 0.f, 1.f), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    g.rt()->SetTransform(old);
+    bmp->Release();
+}
+
+} // namespace fz::fxr

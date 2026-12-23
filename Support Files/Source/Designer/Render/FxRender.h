@@ -50,6 +50,10 @@ double PadOf(const Node* comp, const std::vector<const Node*>& list, const Rect&
 Color ScreenTint(const Node* fx, double ms);
 
 // Places spread evenly inside a shape, as shares of `box` (particles are born there; the export sends the same ones).
+// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
+Shape Tintable(const Shape& s);
+// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
+Shape Tintable(const Shape& s);
 std::vector<Vec2> InsidePoints(const Shape* s, const Rect& box);
 
 // One Effect on a picture (the self-test runs every kind through this). `pad` = design px of empty

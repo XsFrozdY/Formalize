@@ -59,7 +59,14 @@ void StorePanel::Card(Gfx& g, const Rect& r, const store::Entry& e, int number) 
     g.Text(L"#" + std::to_wstring(number), { pic.l + 4, pic.t + 2, pic.l + 60, pic.t + 20 }, 11.f, t.text, Align::Left, true);
     double y = pic.b + 6;
     g.Text(Widen(e.name), { r.l + 10, y, r.r - 10, y + 18 }, 13.f, t.text, Align::Left, true);
-    g.Text(L"by " + Widen(e.author) + L" \u2022 " + Widen(e.section), { r.l + 10, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
+    {
+        const std::wstring by = L"by " + Widen(e.author);
+        double x = r.l + 10;
+        g.Text(by, { x, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
+        x += g.TextWidth(by, 11.f) + 4;
+        if (e.verified) x += DrawBadge(g, x, y + 26, 12) + 2;
+        g.Text(L" \u2022 " + Widen(e.section), { x, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
+    }
     g.Text(L"\u2665 " + std::to_wstring(e.likes) + L"   \u2193 " + std::to_wstring(e.downloads) + L"   \u270E " + std::to_wstring(e.comments) +
                L"   views " + std::to_wstring(e.views),
            { r.l + 10, y + 34, r.r - 10, y + 50 }, 11.f, t.muted);

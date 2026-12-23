@@ -260,7 +260,7 @@ const std::vector<PropRow>& OptionRows() {
         { RowKind::Number, "opt.snapW", L"Snap Width", "0;100;1;10;px", "", L"0 = off." },
         { RowKind::Number, "opt.snapH", L"Snap Height", "0;100;1;10;px", "", L"0 = off." },
         { RowKind::Check, "opt.link", L"Link Width / Height", "", "", L"" },
-        { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a grid mark to snap." },
+        { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a mark you can see to be pulled onto it. In between, it goes to the nearest step." },
         { RowKind::Heading, "", L"Editing", "", "", L"" },
         { RowKind::Check, "opt.solo", L"Hide others while editing", "", "", L"" },
         { RowKind::Check, "opt.help", L"Help bubbles", "", "", L"Shown after about half a second." },

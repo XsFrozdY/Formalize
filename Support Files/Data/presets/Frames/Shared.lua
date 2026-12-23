@@ -26,13 +26,12 @@ function bar_list() return { "health", "power", "cast" } end
 -- the player's experience: a slim plate of its own under the frame
 function xp_strip(S, L, x0, y0, x1, y1)
     if S.base ~= "Thin" then L[#L + 1] = glass(S, "XP Plate", S:box(x0, y0, x1, y1), 0.95) end
-    -- the bar across the whole plate, what it says under it: how many of its 20 bars are in and how many are left
+    -- the bar across the whole plate, its numbers and percentage under it
     local n, a, e = S:run(x0 + 8, y0 + 3, x1 - 8, y0 + 12)
     if S.base == "Thin" then n, a, e = rect(x0 + 6, y0 + 4, x1 - 6, y0 + 11), { x0 + 6, y0 + 7.5 }, { x1 - 6, y0 + 7.5 } end
     L[#L + 1] = ubar("xp", "player", n, a, e)
     local t0, t1 = y0 + 13, y1 - 1
-    L[#L + 1] = label("XP Bars Text", x0 + 14, t0, x0 + 112, t1, tok("player", "xp.bars"), 9, "LEFT", WHITE)
-    if x1 - x0 > 240 then L[#L + 1] = label("XP Text", x0 + 112, t0, x1 - 46, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, "RIGHT", SUB) end
+    L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
     L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
 end
 -- bars under each other, what they say in a column beside them (never on them), the spell's icon before the cast bar.
@@ -57,12 +56,12 @@ function lanes(L, S, unit, o, top, bottom, size, make, draw, pw)
         local t0, t1 = xb - pw + 4, xb
         if what == "health" and y1 - y >= 20 then   -- the percentage over the numbers
             local ym = y + (y1 - y) * 0.52
-            L[#L + 1] = label(PCT[what][1], t0, y - 1, t1, ym, tok(unit, PCT[what][2]), size, "RIGHT", BARS[what][3]())
+            L[#L + 1] = label(PCT[what][1], t0, y - 1, t1, ym, tok(unit, PCT[what][2]), size, "RIGHT", BARS[what][5]())
             L[#L + 1] = label(nm, t0, ym, t1, y1 + 1, v, size - 2, "RIGHT")
         else
             local pct = what == "cast" and 24 or 27
             L[#L + 1] = label(nm, t0, y, t1 - pct, y1, v, 9, what == "cast" and "LEFT" or "RIGHT")
-            L[#L + 1] = label(PCT[what][1], t1 - pct, y, t1, y1, tok(unit, PCT[what][2]), 9, "RIGHT", BARS[what][3]())
+            L[#L + 1] = label(PCT[what][1], t1 - pct, y, t1, y1, tok(unit, PCT[what][2]), 9, "RIGHT", BARS[what][5]())
         end
         y = y1 + gap
     end

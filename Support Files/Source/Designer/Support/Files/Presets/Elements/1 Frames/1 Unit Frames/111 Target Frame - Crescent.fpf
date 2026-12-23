@@ -9,7 +9,7 @@
   },
   "tree": [
     {
-      "id": "Wd001520",
+      "id": "Wd001690",
       "level": "widget",
       "name": "Target Frame",
       "visible": true,
@@ -20,7 +20,7 @@
       },
       "children": [
         {
-          "id": "Cp001489",
+          "id": "Cp001658",
           "level": "component",
           "kind": "visual",
           "name": "Name Text",
@@ -61,7 +61,7 @@
           "children": []
         },
         {
-          "id": "Cp001490",
+          "id": "Cp001659",
           "level": "component",
           "kind": "visual",
           "name": "PvP Icon",
@@ -126,7 +126,7 @@
           "children": []
         },
         {
-          "id": "Cp001491",
+          "id": "Cp001660",
           "level": "component",
           "kind": "visual",
           "name": "Level Text",
@@ -166,7 +166,7 @@
           "children": []
         },
         {
-          "id": "Cp001492",
+          "id": "Cp001661",
           "level": "component",
           "kind": "visual",
           "name": "Guild Text",
@@ -207,7 +207,7 @@
           "children": []
         },
         {
-          "id": "Cp001493",
+          "id": "Cp001662",
           "level": "component",
           "kind": "visual",
           "name": "Class Text",
@@ -248,7 +248,7 @@
           "children": []
         },
         {
-          "id": "Cp001494",
+          "id": "Cp001663",
           "level": "component",
           "kind": "visual",
           "name": "Crescent Plate",
@@ -307,7 +307,7 @@
           },
           "children": [
             {
-              "id": "Fx001495",
+              "id": "Fx001664",
               "level": "effect",
               "kind": "effect",
               "name": "Shadow",
@@ -325,7 +325,7 @@
           ]
         },
         {
-          "id": "Cp001496",
+          "id": "Cp001665",
           "level": "component",
           "kind": "action",
           "name": "Health Bar",
@@ -380,7 +380,7 @@
             ],
             "closed": true,
             "fillOn": true,
-            "fill": "#4DFF82",
+            "fill": "#4F9638",
             "strokeOn": false,
             "stroke": "#0C0C0C",
             "strokeWidth": 0,
@@ -458,139 +458,7 @@
           },
           "children": [
             {
-              "id": "Fx001497",
-              "level": "effect",
-              "kind": "support",
-              "name": "Plus",
-              "visible": true,
-              "stack": 0,
-              "props": {},
-              "shape": {
-                "points": [
-                  {
-                    "p": [1100.795, 424.713]
-                  },
-                  {
-                    "p": [1105.915, 424.713]
-                  },
-                  {
-                    "p": [1105.915, 429.513]
-                  },
-                  {
-                    "p": [1110.715, 429.513]
-                  },
-                  {
-                    "p": [1110.715, 434.633]
-                  },
-                  {
-                    "p": [1105.915, 434.633]
-                  },
-                  {
-                    "p": [1105.915, 439.433]
-                  },
-                  {
-                    "p": [1100.795, 439.433]
-                  },
-                  {
-                    "p": [1100.795, 434.633]
-                  },
-                  {
-                    "p": [1095.995, 434.633]
-                  },
-                  {
-                    "p": [1095.995, 429.513]
-                  },
-                  {
-                    "p": [1100.795, 429.513]
-                  }
-                ],
-                "closed": true,
-                "fillOn": true,
-                "fill": "#FFFFFF",
-                "strokeOn": false,
-                "stroke": "#FFFFFF",
-                "strokeWidth": 0,
-                "cap": "rounded"
-              },
-              "children": []
-            },
-            {
-              "id": "Fx001498",
-              "level": "effect",
-              "kind": "effect",
-              "name": "Healing over time",
-              "visible": true,
-              "stack": 0,
-              "props": {
-                "anim.logic": "if~this~hot~~loop~1000~combat",
-                "anim.trigger": "logic",
-                "effect.clip": "1",
-                "effect.color": "#F2FF3C",
-                "effect.kind": "particles",
-                "effect.on": "bar",
-                "fx.area": "shape",
-                "fx.blend": "opaque",
-                "fx.colorb": "#B4F000",
-                "fx.drag": "0",
-                "fx.fadein": "25",
-                "fx.fadeout": "35",
-                "fx.graphic": "Fx001497",
-                "fx.graphictint": "tint",
-                "fx.gravity": "0",
-                "fx.halo": "0",
-                "fx.life": "1.5",
-                "fx.rate": "13.8",
-                "fx.seed": "11",
-                "fx.size0": "13.2",
-                "fx.size1": "8.5",
-                "fx.spread": "30",
-                "fx.tilt": "0",
-                "fx.turnspeed": "0",
-                "fx.vary": "55",
-                "fx.velocity": "14.9"
-              },
-              "children": []
-            },
-            {
-              "id": "Fx001499",
-              "level": "effect",
-              "kind": "effect",
-              "name": "Incoming heal",
-              "visible": true,
-              "stack": 0,
-              "props": {
-                "anim.logic": "if~this~healing~~loop~1000~combat",
-                "anim.trigger": "logic",
-                "effect.clip": "1",
-                "effect.color": "#F2FFC2",
-                "effect.kind": "particles",
-                "effect.on": "bar",
-                "fx.area": "shape",
-                "fx.blend": "add",
-                "fx.colorb": "#A6FF4A",
-                "fx.drag": "0",
-                "fx.fadein": "25",
-                "fx.fadeout": "45",
-                "fx.graphic": "Fx001497",
-                "fx.graphictint": "tint",
-                "fx.gravity": "0",
-                "fx.halo": "30",
-                "fx.life": "0.9",
-                "fx.rate": "11",
-                "fx.seed": "12",
-                "fx.size0": "6.4",
-                "fx.size1": "11.7",
-                "fx.spread": "30",
-                "fx.tilt": "0",
-                "fx.turnspeed": "0",
-                "fx.twinkle": "50",
-                "fx.vary": "55",
-                "fx.velocity": "23.4"
-              },
-              "children": []
-            },
-            {
-              "id": "Fx001500",
+              "id": "Fx001666",
               "level": "effect",
               "kind": "support",
               "name": "Skull",
@@ -744,15 +612,15 @@
                 "closed": true,
                 "fillOn": true,
                 "fill": "#FFFFFF",
-                "strokeOn": false,
-                "stroke": "#FFFFFF",
-                "strokeWidth": 0,
+                "strokeOn": true,
+                "stroke": "#0A0F08",
+                "strokeWidth": 1.7,
                 "cap": "rounded"
               },
               "children": []
             },
             {
-              "id": "Fx001501",
+              "id": "Fx001667",
               "level": "effect",
               "kind": "effect",
               "name": "Disease",
@@ -762,34 +630,34 @@
                 "anim.logic": "if~this~dotdisease~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#C29A3A",
+                "effect.color": "#FFC24A",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#7D5F1C",
+                "fx.colorb": "#F09A1E",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "27",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
               },
               "children": []
             },
             {
-              "id": "Fx001502",
+              "id": "Fx001668",
               "level": "effect",
               "kind": "effect",
               "name": "Bane and Curse",
@@ -799,34 +667,34 @@
                 "anim.logic": "if~this~dotcurse~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#A24BE8",
+                "effect.color": "#D38BFF",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#5E1F94",
+                "fx.colorb": "#B04CFF",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "34",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
               },
               "children": []
             },
             {
-              "id": "Fx001503",
+              "id": "Fx001669",
               "level": "effect",
               "kind": "effect",
               "name": "Poison",
@@ -836,34 +704,34 @@
                 "anim.logic": "if~this~dotpoison~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#5ED62E",
+                "effect.color": "#B4FF3C",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#2C7D12",
+                "fx.colorb": "#7DFF1A",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "41",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
               },
               "children": []
             },
             {
-              "id": "Fx001504",
+              "id": "Fx001670",
               "level": "effect",
               "kind": "effect",
               "name": "Bleed",
@@ -873,34 +741,34 @@
                 "anim.logic": "if~this~dotbleed~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#D0141E",
+                "effect.color": "#E0203A",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#6E070D",
+                "fx.colorb": "#B00A22",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "48",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
               },
               "children": []
             },
             {
-              "id": "Fx001505",
+              "id": "Fx001671",
               "level": "effect",
               "kind": "effect",
               "name": "Spell",
@@ -910,34 +778,34 @@
                 "anim.logic": "if~this~dotspell~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#8AD3D8",
+                "effect.color": "#9BF6FF",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#4A8A90",
+                "fx.colorb": "#4FD8F0",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "55",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
               },
               "children": []
             },
             {
-              "id": "Fx001506",
+              "id": "Fx001672",
               "level": "effect",
               "kind": "effect",
               "name": "Undispellable",
@@ -947,36 +815,204 @@
                 "anim.logic": "if~this~dotother~~loop~1000~combat",
                 "anim.trigger": "logic",
                 "effect.clip": "1",
-                "effect.color": "#FF3030",
+                "effect.color": "#FF5A3C",
                 "effect.kind": "particles",
                 "effect.on": "bar",
                 "fx.area": "shape",
                 "fx.blend": "opaque",
-                "fx.colorb": "#9A1010",
+                "fx.colorb": "#FF3030",
                 "fx.drag": "0",
-                "fx.fadein": "14",
-                "fx.fadeout": "30",
-                "fx.graphic": "Fx001500",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx001666",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
-                "fx.halo": "45",
+                "fx.halo": "0",
                 "fx.life": "1.9",
-                "fx.rate": "4.7",
+                "fx.rate": "3.3",
                 "fx.seed": "62",
-                "fx.size0": "14.1",
-                "fx.size1": "17.9",
+                "fx.size0": "13.2",
+                "fx.size1": "16.2",
                 "fx.spread": "360",
                 "fx.tilt": "34",
                 "fx.turnspeed": "0",
-                "fx.vary": "30",
-                "fx.velocity": "4.7"
+                "fx.vary": "22",
+                "fx.velocity": "4.3"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx001673",
+              "level": "effect",
+              "kind": "support",
+              "name": "Plus",
+              "visible": true,
+              "stack": 0,
+              "props": {},
+              "shape": {
+                "points": [
+                  {
+                    "p": [1100.795, 424.713]
+                  },
+                  {
+                    "p": [1105.915, 424.713]
+                  },
+                  {
+                    "p": [1105.915, 429.513]
+                  },
+                  {
+                    "p": [1110.715, 429.513]
+                  },
+                  {
+                    "p": [1110.715, 434.633]
+                  },
+                  {
+                    "p": [1105.915, 434.633]
+                  },
+                  {
+                    "p": [1105.915, 439.433]
+                  },
+                  {
+                    "p": [1100.795, 439.433]
+                  },
+                  {
+                    "p": [1100.795, 434.633]
+                  },
+                  {
+                    "p": [1095.995, 434.633]
+                  },
+                  {
+                    "p": [1095.995, 429.513]
+                  },
+                  {
+                    "p": [1100.795, 429.513]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFFFFF",
+                "strokeOn": true,
+                "stroke": "#0A0F08",
+                "strokeWidth": 1.7,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx001674",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Healing over time",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~hot~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FFFF6A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#D2FF2A",
+                "fx.drag": "0",
+                "fx.fadein": "25",
+                "fx.fadeout": "30",
+                "fx.graphic": "Fx001673",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.6",
+                "fx.rate": "11",
+                "fx.seed": "11",
+                "fx.size0": "17",
+                "fx.size1": "11.7",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "0",
+                "fx.vary": "40",
+                "fx.velocity": "12.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx001675",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Incoming heal",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~healing~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FFFFFF",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#D2FFC2",
+                "fx.drag": "0",
+                "fx.fadein": "25",
+                "fx.fadeout": "30",
+                "fx.graphic": "Fx001673",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1",
+                "fx.rate": "9.4",
+                "fx.seed": "12",
+                "fx.size0": "10.7",
+                "fx.size1": "18.1",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "0",
+                "fx.vary": "35",
+                "fx.velocity": "19.2"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx001676",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Heal interrupted",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~healbroken~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FF8A5A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#FF1E1E",
+                "fx.drag": "0",
+                "fx.fadein": "5",
+                "fx.fadeout": "40",
+                "fx.graphic": "Fx001673",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "0.9",
+                "fx.rate": "24.8",
+                "fx.seed": "13",
+                "fx.size0": "17",
+                "fx.size1": "17",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "100",
+                "fx.vary": "35",
+                "fx.velocity": "0"
               },
               "children": []
             }
           ]
         },
         {
-          "id": "Cp001507",
+          "id": "Cp001677",
           "level": "component",
           "kind": "action",
           "name": "Resource Bar",
@@ -1029,7 +1065,7 @@
             ],
             "closed": true,
             "fillOn": true,
-            "fill": "#4ABBFF",
+            "fill": "#2F64B4",
             "strokeOn": false,
             "stroke": "#0C0C0C",
             "strokeWidth": 0,
@@ -1107,7 +1143,7 @@
           },
           "children": [
             {
-              "id": "Fx001508",
+              "id": "Fx001678",
               "level": "effect",
               "kind": "effect",
               "name": "Full",
@@ -1125,7 +1161,7 @@
           ]
         },
         {
-          "id": "Cp001509",
+          "id": "Cp001679",
           "level": "component",
           "kind": "action",
           "name": "Cast Bar",
@@ -1257,7 +1293,7 @@
           },
           "children": [
             {
-              "id": "Fx001510",
+              "id": "Fx001680",
               "level": "effect",
               "kind": "effect",
               "name": "Sweep",
@@ -1276,7 +1312,7 @@
           ]
         },
         {
-          "id": "Cp001511",
+          "id": "Cp001681",
           "level": "component",
           "kind": "visual",
           "name": "Health Percent",
@@ -1316,7 +1352,7 @@
           "children": []
         },
         {
-          "id": "Cp001512",
+          "id": "Cp001682",
           "level": "component",
           "kind": "visual",
           "name": "Health Text",
@@ -1356,7 +1392,7 @@
           "children": []
         },
         {
-          "id": "Cp001513",
+          "id": "Cp001683",
           "level": "component",
           "kind": "visual",
           "name": "Resource Percent",
@@ -1396,7 +1432,7 @@
           "children": []
         },
         {
-          "id": "Cp001514",
+          "id": "Cp001684",
           "level": "component",
           "kind": "visual",
           "name": "Resource Text",
@@ -1436,7 +1472,7 @@
           "children": []
         },
         {
-          "id": "Cp001515",
+          "id": "Cp001685",
           "level": "component",
           "kind": "visual",
           "name": "Cast Icon",
@@ -1500,7 +1536,7 @@
           "children": []
         },
         {
-          "id": "Cp001516",
+          "id": "Cp001686",
           "level": "component",
           "kind": "visual",
           "name": "Cast Name Text",
@@ -1540,7 +1576,7 @@
           "children": []
         },
         {
-          "id": "Cp001517",
+          "id": "Cp001687",
           "level": "component",
           "kind": "visual",
           "name": "Cast Time Text",
@@ -1580,7 +1616,7 @@
           "children": []
         },
         {
-          "id": "Cp001518",
+          "id": "Cp001688",
           "level": "component",
           "kind": "visual",
           "name": "Elite Icon",
@@ -1636,7 +1672,7 @@
           },
           "children": [
             {
-              "id": "Fx001519",
+              "id": "Fx001689",
               "level": "effect",
               "kind": "effect",
               "name": "Breathe",

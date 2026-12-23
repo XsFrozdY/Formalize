@@ -25,8 +25,14 @@ namespace fz::store {
 // like    (fields: entry)                                     toggles
 // comment (fields: entry, text)
 // report  (fields: entry or user, reason)
-// bug report: a report with type=bug and an entry (optional: element, element_id, attached = a Formalize
-//             report); it reaches the uploader's Inbox (and the Formalize Manager), shown in the 0.7 report format
+// Reports (about an entry, a user, one comment or one message) reach the Formalize Manager:
+//   entry | user | entry + comment (its number) | message (the number of a message you sent or got)
+// With a type they are a message to an entry's uploader (or to a user), which lands in the Inbox:
+//   type=bug       a bug report (optional: element, element_id, attached = a Formalize report)
+//   type=request   a feature request; the Formalize Manager sees both, in case the Designer has to change first
+//   type=message   a few words, also an answer (answers = the message's number)
+//   type=cant      (message) the uploader can't: the Designer doesn't have what a request needs
+// verify  (fields: text)                                     asks for the Verified badge (Store/Badge.h)
 // appeal  (fields: entry or user, text)
 // profile (fields: name, age, country, languages, note)      your About page, all optional
 // view, download (fields: entry, or several "e1,e2")        counted once per GitHub login

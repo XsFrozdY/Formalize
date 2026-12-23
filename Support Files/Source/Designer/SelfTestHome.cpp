@@ -127,6 +127,14 @@ void AddHomeSteps() {
             Draw(w.canvas); Draw(w.props); Draw(w.props); Draw(w.toolbar); Draw(w.top);
             tutorial::Tick();
             auto same = [&] { const auto n = tutorial::Now(); return tutorial::Running() && n.step == now.step && n.card == now.card; };
+            if (title == "Structure" || title == "Presets and Store") {   // a canvas that isn't asked for takes no clicks
+                const auto count = [] { int k = 0; app().doc.Walk([&](Node*) { ++k; }); return k; };
+                const int had = count();
+                app().SetTool(ToolId::Draw);
+                const Rect a = tutorial::Area();
+                Click(w.canvas, W(a.l + 40, a.t + 40)); Click(w.canvas, W(a.l + 140, a.t + 90));
+                if (!tutorial::Locked() || count() != had || app().ActiveTool()->Busy()) wrong += title + " (the canvas isn't locked); ";
+            }
             if (tutorial::IsTask()) {
                 ++tasks;
                 const bool did = Do(title, now.card);
@@ -145,7 +153,20 @@ void AddHomeSteps() {
         app().hist.MarkSaved(); app().New();
         tutorial::Start();
         int skips = 0;
-        while (tutorial::Running() && ++skips < 200) { tutorial::Tick(); tutorial::Skip(); }
+        std::string left;   // what Skip leaves undone
+        while (tutorial::Running() && ++skips < 200) {
+            tutorial::Tick();
+            const auto now = tutorial::Now();
+            if (now.step == 2 && now.card == 0) { const Rect a = tutorial::Area(); Click(w.canvas, W(a.l + 60, a.t + 60)); }   // one point, then Skip
+            tutorial::Skip();
+            Node* n = Last(Level::Component);
+            const Shape* sh = n ? n->shape.get() : nullptr;
+            if (now.step == 2 && now.card == 0 && !(sh && !sh->closed && sh->points.size() == 2)) left += "the Stroke, ";
+            if (now.step == 2 && now.card == 4 && !(sh && sh->closed && sh->points.size() >= 3)) left += "the Region, ";
+            if (now.step == 3 && now.card == 0 && !(sh && n->action && !sh->barPath.empty())) left += "the path, ";
+            if (now.step == 6 && now.card == 0 && !Last(Level::Component, "text")) left += "the text, ";
+        }
+        Check(left.empty(), "Tutorial: Skip draws the Stroke, closes the Region, sets the path and writes the text itself", "left out: " + left);
         app().hist.MarkSaved(); app().New();
         tutorial::Start();
         int jumps = 0;
@@ -155,6 +176,16 @@ void AddHomeSteps() {
         while (tutorial::Running() && ++jumps < 50) tutorial::SkipStep();
         app().hist.MarkSaved(); app().New();
         tutorial::Start();
+        tutorial::SkipStep(); tutorial::SkipStep();   // Draw: the marked area
+        const auto size = [] { RECT r{}; GetWindowRect(tutorial::CircleWindow(), &r); return r; };
+        const RECT far_ = size();
+        const bool began = IsWindowVisible(tutorial::CircleWindow());
+        for (const ULONGLONG until = GetTickCount64() + 800; GetTickCount64() < until;) { Sleep(20); tutorial::Tick(); }
+        const RECT near_ = size();
+        const Rect area = tutorial::Area();
+        const double wide = std::hypot(area.W(), area.H()) * w.canvas.zoom;
+        Check(began && far_.right - far_.left > near_.right - near_.left + 300 && near_.right - near_.left >= wide, "Tutorial: a big circle closes in round what a card is about",
+              std::to_string(far_.right - far_.left) + " -> " + std::to_string(near_.right - near_.left) + " px, " + std::to_string((int)wide) + " needed");
         tutorial::End();
         Check(skips == cards && jumps == (int)titles.size() - 1 && waits && !tutorial::Running(), "Tutorial: Skip, Skip Step, Wait and End Tutorial",
               std::to_string(skips) + " skips, " + std::to_string(jumps) + " steps" + (waits ? "" : ", no wait"));
@@ -298,6 +329,7 @@ void AddHomeSteps() {
         std::string text, log, err;
         paths::ReadFile(one, text);
         paths::WriteFileAtomic(one, text + "-- new\n");
+        const TestKey key;   // (the store signs its updates)
         const bool made = update::Make(next, repo, log);
         bool broken = true;
         net::TestServer srv([&](const std::string&, const std::string& path, const std::string&, int& status, std::string& reply, std::vector<std::pair<std::string, std::string>>&) {

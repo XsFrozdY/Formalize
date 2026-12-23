@@ -161,11 +161,9 @@ function enliven(layers)
                 put("Breathe", "fade", {}, { ["fx.low"] = "55", ["effect.speed"] = "40" })
             elseif role == "" and name:find(" Plate$") then put("In Combat", "fade", { ["anim.trigger"] = "during", ["anim.event"] = "combat" }, { ["fx.low"] = "78", ["effect.speed"] = "50" }) end
         end
-        if what == "health" and (unit == "player" or unit == "target") then health_particles(L)
-        elseif what == "power" and unit == "player" then gain_particles(L, "powergain", "#E8FBFF", "#4ABBFF")
-        elseif what == "xp" and unit == "player" then gain_particles(L, "xpgain", "#FFE9FF", "#E04AFF")
-        elseif src == "aura.time" and L.props["aura.debuffs"] == "1" then debuff_particles(L) end
-        L.props["aura.debuffs"] = nil
+        if what == "health" and unit then health_particles(L)
+        elseif what == "power" and unit == "player" then gain_particles(L, "powergain", "#FFFFFF", "#8CEBFF")
+        elseif what == "xp" and unit == "player" then gain_particles(L, "xpgain", "#FFFFFF", "#FFB4FF") end
     end
     return out
 end

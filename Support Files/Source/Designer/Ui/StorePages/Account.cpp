@@ -12,7 +12,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
     for (auto& e : index_) if (e.login == me) received += e.likes;
     const int inbox = (int)me_.Get("inbox").size(), mentions = (int)me_.Get("mentions").size();
     // the left menu; a red star marks what's new since you last looked
-    static const char* kTabs[] = { "Settings", "About", "Account", "Inbox", "Sent", "Outbox", "Your Likes", "Others' Likes", "Your Comments", "Mentions" };
+    static const char* kTabs[] = { "Settings", "About", "Account", "Inbox", "Sent", "Outbox", "Your Likes", "Others' Likes", "Your Comments", "Mentions", "Verified Badge" };
     double y = r.t;
     for (const char* tab : kTabs) {
         std::string tb = tab;
@@ -29,10 +29,9 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
     g.Line({ r.l + 212, r.t }, { r.l + 212, r.t + 600 }, t.border);
     Rect b{ r.l + 228, r.t, r.r, r.b };
     double by = b.t;
-    auto msgList = [&](const Json& list, const wchar_t* empty) {
+    auto msgList = [&](const Json& list, const wchar_t* empty, bool inbox) {
         // Inbox, Sent and Outbox carry reports and requests between users; they are not a private chat
-        g.Text(L"This is not a private chat: it carries bug reports, requests and similar messages between users, and the store's files are public.",
-               { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
+        g.Text(kPublic, { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
         by += 40;
         if (list.size() == 0) { g.Text(empty, { b.l, by, b.r, by + 22 }, 12.f, t.muted); by += 26; }
         for (size_t i = list.size(); i-- > 0;) {
@@ -60,7 +59,9 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
                 g.Text(att, ar.Inset(6, 5), 11.f, t.text, Align::Left, false, false, true);
                 by = ar.b + 4;
             }
-            by += 6;
+            if (!m.Get("state").Str().empty()) { g.Text(L"\u23F3 It " + Widen(m.Get("state").Str()) + L". Formalize's author knows about it.", { b.l + 8, by, b.r, by + 18 }, 11.f, t.accent); by += 20; }
+            if (m.Get("id").AsInt() > 0) { MessageButtons(g, { b.l + 8, by, b.r, by + 24 }, m, inbox); by += 30; }
+            by += 10;
         }
     };
     auto entryLine = [&](const std::string& id, const std::wstring& extra) {
@@ -145,12 +146,12 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
         by += 44;
     } else if (tab == "Inbox") {
         SetSeen("inbox", inbox);
-        msgList(me_.Get("inbox"), L"Nothing in your Inbox.");
+        msgList(me_.Get("inbox"), L"Nothing in your Inbox.", true);
     } else if (tab == "Sent") {
-        msgList(me_.Get("sent"), L"Nothing sent yet.");
+        msgList(me_.Get("sent"), L"Nothing sent yet.", false);
     } else if (tab == "Outbox") {
-        g.Text(L"This is not a private chat: what you send waits here until the store has it.", { b.l, by, b.r, by + 20 }, 11.f, t.warn);
-        by += 26;
+        g.Text(std::wstring(kPublic) + L" What you send waits here until the store has it.", { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
+        by += 40;
         auto box = store::Outbox();
         if (box.empty()) { g.Text(L"Your Outbox is empty.", { b.l, by, b.r, by + 20 }, 12.f, t.muted); by += 24; }
         for (auto& o : box) {
@@ -176,6 +177,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
         for (size_t i = list.size(); i-- > 0;) entryLine(list[i].Get("entry").Str(), L"   \u2022 by " + Widen(list[i].Get("by").Str()) + L", " + When(list[i].Get("time").Str()));
         if (list.size() == 0) { g.Text(L"Nobody has mentioned you yet.", { b.l, by, b.r, by + 20 }, 12.f, t.muted); by += 24; }
     }
+    else if (tab == "Verified Badge") by += PaintBadge(g, { b.l, by, b.r, b.b });
     contentH_ = std::max(y, by) - r.t + scroll_ + 20;
 }
 
@@ -183,10 +185,11 @@ void StorePanel::LoadAccount() {
     FZ_TRACE();
     std::string me = store::SignedInAs();
     if (me.empty()) return;
-    auto mine = std::make_shared<Json>(), bans = std::make_shared<Json>(), renames = std::make_shared<Json>();
+    auto mine = std::make_shared<Json>(), bans = std::make_shared<Json>(), renames = std::make_shared<Json>(), badges = std::make_shared<Json>();
     auto banned = std::make_shared<std::vector<std::string>>();
-    store::pages::Run([me, mine, bans, banned, renames] {
+    store::pages::Run([me, mine, bans, banned, renames, badges] {
         std::string err;
+        store::FetchJson("store/verified.json", *badges, err);
         store::FetchJson("store/renames.json", *renames, err);
         store::FetchJson("store/users/" + me + ".json", *mine, err);
         store::FetchJson("store/bans.json", *bans, err);
@@ -197,7 +200,8 @@ void StorePanel::LoadAccount() {
             Json m;
             if (store::FetchJson("store/entries/" + kv.first + "/meta.json", m, err) && m.Get("login").Str() == me) banned->push_back(kv.first);
         }
-    }, [this, mine, bans, banned, renames] {
+    }, [this, mine, bans, banned, renames, badges] {
+        badges_ = badges->IsObject() ? *badges : Json::Object();
         renames_ = renames->IsObject() ? *renames : Json::Object();
         me_ = mine->IsObject() ? *mine : Json::Object();
         bans_ = bans->IsObject() ? *bans : Json::Object();

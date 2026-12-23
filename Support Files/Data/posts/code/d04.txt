@@ -2304,7 +2304,7 @@
 @@ 1|1
 +-- The built-in preset generator (checklist 1.10 / 1.15): writes the Element menu catalogue as Formalize
 +-- projects (.fpf). Run by the Designer:  "Formalize Designer.exe" --make-presets <Elements folder>
-+-- It replaces sUIte's presets/tools/make_elements.py (the catalogue is the same, built the way a user
++-- It replaces an earlier tool (the catalogue is the same, built the way a user
 +-- builds it in the Designer):
 +--   - one shape per Component; a closed path is a Region (filled), an open path a Stroke;
 +--   - a bar is an Action Component: its Region plus the two ends of its Pathing line (START = 0 %,
@@ -3876,7 +3876,7 @@
 +end
 +
 +end
-+---------------------------------------------------------------------- the four families (sUIte's make_full_uis.py)
++---------------------------------------------------------------------- the four families
 +-- Each family has one shape language for its plates (Blade: chamfered cuts, Arc: bowed tops and round corners,
 +-- Skewed: parallelograms, Circled: pills and rings) and one accent colour. These are the family pieces the Element
 +-- menu offers: the complete-UI unit frames, row templates, quest trackers, buff and debuff bars, meters, threat,
@@ -4502,7 +4502,7 @@
 +    end
 +end
 +
-+---------------------------------------------------------------------- the four complete UIs (sUIte make_full_uis.py)
++---------------------------------------------------------------------- the four complete UIs
 +-- One package per family in Presets\Store\<Family> UI: design.fpf (one UI, a Window per pack holding its
 +-- frames), info.txt; the Designer draws thumbnail.png after the generator has run.
 +function bottom_at(layers, x, yb) local l, t, r, b = bounds(layers); return moved(layers, x - l, yb - b) end

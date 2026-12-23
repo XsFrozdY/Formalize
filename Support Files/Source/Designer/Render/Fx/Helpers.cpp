@@ -106,15 +106,25 @@ Fx::Moved Fx::Where() const {
     m.on = std::fabs(m.by.x) + std::fabs(m.by.y) > 1e-6 || std::fabs(m.z - 1) > 1e-6 || std::fabs(m.turn) > 1e-6;
     return m;
 }
-Img Graphic(const Node* fx) {
+Shape Tintable(const Shape& s) {
+    Shape w = s;
+    w.gradient.type = GradientType::None;
+    w.fill = Color::Rgb(0xFFFFFF, s.fill.a);
+    if (0.3f * s.stroke.r + 0.59f * s.stroke.g + 0.11f * s.stroke.b > 0.25f) w.stroke = Color::Rgb(0xFFFFFF, s.stroke.a);
+    return w;
+}
+Img Graphic(const Node* fx, bool tinted) {
     const std::string id = fxp::Str(fx, "fx.graphic");
     if (id.empty() || !fx->parent) return {};
     for (auto& c : fx->parent->children) {
         if (c->id != id || !c->support || !c->shape || c->shape->points.size() < 2) continue;
-        const Rect b = c->shape->Bounds();
+        Rect b = c->shape->Bounds();
+        const double line = c->shape->strokeOn ? c->shape->strokeWidth / 2 : 0;   // (its outline belongs to it)
+        b = { b.l - line, b.t - line, b.r + line, b.b + line };
+        const Shape drawn = tinted ? Tintable(*c->shape) : *c->shape;
         const double z = 64 / std::max({ 1.0, b.W(), b.H() });
         Img g(std::max(2, (int)std::ceil(b.W() * z) + 2), std::max(2, (int)std::ceil(b.H() * z) + 2));
-        const Shape* s = c->shape.get();
+        const Shape* s = &drawn;
         if (Paint(g, z, { b.l - 1 / z, b.t - 1 / z }, [s](Gfx& pg) { DrawShape(pg, *s, 1.f); })) return g;
     }
     return {};
@@ -126,7 +136,7 @@ void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, co
             const Vec2 q = Rotate({ (double)x, (double)y }, p, -turn) - p;
             const P4 v = Sample(g, q.x * z + g.w / 2.0, q.y * z + g.h / 2.0);
             const float a = Sat(alpha);
-            if (v.a > 0) Blend(i.At(x, y), tint ? P4{ tint->r * v.a * a, tint->g * v.a * a, tint->b * v.a * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a }, mode);
+            if (v.a > 0) Blend(i.At(x, y), tint ? P4{ tint->r * v.r * a, tint->g * v.g * a, tint->b * v.b * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a }, mode);
         }
 }
 void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode) {

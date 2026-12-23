@@ -28,6 +28,7 @@
 - **/flz proclaim**: proc highlights: settings (test, check, toast)
 - **/flz cooldowns**: every character's profession cooldowns
 - **/flz raid**: group tools: ready check, roles, markers, pull timer
+- **/flz lfg**: the Group Finder: who looks for a group, and which groups need people
 - **/flz pull**: pull timer: /flz pull [seconds] (0 cancels)
 - **/flz recipes**: recipe search: /flz recipes [text]
 - **/flz shop**: shopping list: /flz shop [add [count] | clear]

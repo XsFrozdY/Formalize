@@ -9,11 +9,11 @@ ringsz = { Health = { 110, 12 }, Resource = { 110, 10 }, Threat = { 90, 9 } }
 MOST = { "Straight", "Plume", "Facet", "Crest", "Slant", "Chevron" }
 ALLK = { "Straight", "Plume", "Halo", "Facet", "Crest", "Slant", "Chevron", "Ring and Straight", "Ring", "Half Ring" }
 plan = {
-    player = { { "Health", HEALTH, "health", ALLK }, { "Resource", MANA, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } },
-        { "XP", XP, "xp", { "Straight", "Halo", "Facet", "Crest" } }, { "Reputation", REP, "reputation", { "Straight", "Crest" } } },
-    target = { { "Health", HEALTH, "health", ALLK }, { "Resource", MANA, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } } },
-    focus = { { "Health", HEALTH, "health", MOST }, { "Resource", MANA, "power", MOST }, { "Cast", CAST, "cast", MOST } },
-    pet = { { "Health", HEALTH, "health", MOST }, { "Resource", MANA, "power", MOST } },
+    player = { { "Health", HEALTH_BAR, "health", ALLK }, { "Resource", MANA_BAR, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } },
+        { "XP", XP_BAR, "xp", { "Straight", "Halo", "Facet", "Crest" } }, { "Reputation", REP, "reputation", { "Straight", "Crest" } } },
+    target = { { "Health", HEALTH_BAR, "health", ALLK }, { "Resource", MANA_BAR, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } } },
+    focus = { { "Health", HEALTH_BAR, "health", MOST }, { "Resource", MANA_BAR, "power", MOST }, { "Cast", CAST, "cast", MOST } },
+    pet = { { "Health", HEALTH_BAR, "health", MOST }, { "Resource", MANA_BAR, "power", MOST } },
 }
 for ui, unit in ipairs({ "player", "target", "focus", "pet" }) do
     local k = 0

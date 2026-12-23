@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <wincrypt.h>
 #include "Store/Client.h"
+#include "Store/Fetch.h"
 #include "Data/UploadRules.h"
 #include "Store/Signing.h"
 #include <cstring>
@@ -52,7 +53,7 @@ net::Request Api(const std::string& method, const std::string& path, const std::
     r.headers.push_back({ "Accept", "application/vnd.github+json" });
     r.headers.push_back({ "X-GitHub-Api-Version", "2022-11-28" });
     if (!body.empty()) r.headers.push_back({ "Content-Type", "application/json" });
-    std::string t = TokenForTest();
+    std::string t = Token();
     if (!t.empty()) r.headers.push_back({ "Authorization", "Bearer " + t });
     r.retries = 1;
     r.firstWaitMs = 200;
@@ -87,26 +88,49 @@ bool Unprotect(const std::string& blob, std::string& out) {
     return true;
 }
 
-// The token file holds "login\ntoken", protected.
-bool LoadSignIn(std::string& login, std::string& token) {
+// The token file holds "login\ntoken\nrefresh token\nwhen the token ends (unix seconds)", protected; the last
+// two only when GitHub gave a sign-in that ends (it is renewed on its own, see Token()).
+struct SignIn { std::string login, token, renew; long long ends = 0; };
+std::mutex g_signIn;
+
+bool SaveSignIn(const SignIn& s) {
+    FZ_TRACE();
+    std::string blob;
+    if (!Protect(s.login + "\n" + s.token + (s.renew.empty() ? "" : "\n" + s.renew + "\n" + std::to_string(s.ends)), blob)) return false;
+    paths::EnsureDir(paths::Support(L"Settings"));
+    return paths::WriteFileAtomic(TokenFile(), blob);
+}
+
+bool LoadSignIn(SignIn& s) {
     FZ_TRACE();
     std::string plain;
     if (!Unprotect(Read(TokenFile()), plain)) return false;
-    size_t nl = plain.find('\n');
-    if (nl == std::string::npos) return false;
-    login = plain.substr(0, nl);
-    token = plain.substr(nl + 1);
-    return !login.empty() && !token.empty();
+    const std::vector<std::string> p = Split(plain, '\n');
+    if (p.size() < 2) return false;
+    s.login = p[0];
+    s.token = p[1];
+    if (p.size() > 3) { s.renew = p[2]; s.ends = std::atoll(p[3].c_str()); }
+    return !s.login.empty() && !s.token.empty();
+}
+
+void ReadToken(const Json& j, SignIn& s) {
+    FZ_TRACE();
+    s.token = j.Get("access_token").Str();
+    s.renew = j.Get("refresh_token").Str();
+    s.ends = s.renew.empty() ? 0 : (long long)std::time(nullptr) + (long long)j.Get("expires_in").AsNumber(28800);
 }
 } // namespace
+
+namespace { bool g_loaded = false; }
+void ReadConfigAgain() { FZ_TRACE(); g_loaded = false; GetConfig(); }
 
 const Config& GetConfig() {
     FZ_TRACE();
     if (g_test) return *g_test;
     static Config c;
-    static bool loaded = false;
-    if (!loaded) {
-        loaded = true;
+    if (!g_loaded) {
+        g_loaded = true;
+        c = Config();
         Json j;
         if (Json::Parse(Read(paths::Support(L"Data\\store.json")), j) && j.IsObject()) {
             auto take = [&](const char* k, std::string& v) { if (j.Get(k).IsString() && !j.Get(k).Str().empty()) v = j.Get(k).Str(); };
@@ -173,7 +197,7 @@ bool UpdatePolicy(const std::string& version) {
     return true;
 }
 
-bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel) {
+bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel, std::vector<std::string>* verified) {
     FZ_TRACE();
     out.clear();
     net::Response r = net::Get(FileUrl("store/index.json"), cancel);
@@ -181,6 +205,7 @@ bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* 
     Json j;
     if (!Json::Parse(r.body, j) || j.Get("format").Str() != "formalize-store-index-1") { error = "The store's index isn't readable."; return false; }
     UpdatePolicy(j.Get("policy_version").Str());
+    if (verified) { verified->clear(); for (auto& l : j.Get("verified").Items()) verified->push_back(l.Str()); }
     for (auto& e : j.Get("entries").Items()) {
         Entry x;
         x.id = e.Get("id").Str(); x.name = e.Get("name").Str(); x.author = e.Get("author").Str(); x.section = e.Get("section").Str(); x.login = e.Get("login").Str();
@@ -189,6 +214,7 @@ bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* 
         x.version = e.Get("version").AsInt(1); x.likes = e.Get("likes").AsInt(); x.comments = e.Get("comments").AsInt();
         x.bytes = (long long)e.Get("bytes").AsNumber(); x.downloads = (long long)e.Get("downloads").AsNumber(); x.views = (long long)e.Get("views").AsNumber();
         if (x.author.empty()) x.author = x.login;
+        x.verified = e.Get("verified").AsBool(false);
         x.storeMade = e.Get("store_made").AsBool(false);
         for (auto& f : e.Get("made_from").Items()) x.madeFrom.push_back(f.Str());
         for (auto& c : e.Get("components").Items()) {
@@ -209,14 +235,9 @@ bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* 
 bool Download(const Entry& e, std::string& error, std::function<void(const net::Progress&)> progress, std::atomic<bool>* cancel) {
     FZ_TRACE();
     for (char c : e.id) if (!std::isalnum((unsigned char)c) && c != '-') { error = "a bad entry name"; return false; }
-    net::Request r;
-    r.url = FileUrl(e.package);
-    r.cancel = cancel;
-    r.onProgress = std::move(progress);
-    r.maxBytes = 64ll * 1024 * 1024;
-    net::Response res = net::Send(r);
-    if (!res.Ok()) { error = "The download failed: " + res.error; return false; }
-    upload::Bytes zip(res.body.begin(), res.body.end());
+    std::string got, whyNot;
+    if (!GetFile(FileUrl(e.package), e.bytes, 64ll * 1024 * 1024, got, whyNot, progress, cancel)) { error = "The download failed: " + whyNot; return false; }
+    upload::Bytes zip(got.begin(), got.end());
     if (upload::Sha512Hex(zip) != e.sha512) { error = "The download isn't the package the store lists; it was not installed."; return false; }
     const upload::Policy* pol = upload::LocalPolicy();
     if (!pol) { error = "The local checks aren't available."; return false; }
@@ -329,14 +350,14 @@ bool RemoveInstalled(const std::string& id) {
 
 // ------------------------------------------------------------------ signing in
 
-bool StartLogin(DeviceCode& out, std::string& error) {
+bool StartLogin(DeviceCode& out, std::string& error, const std::string& scope) {
     FZ_TRACE();
     const Config& c = GetConfig();
     if (c.clientId.empty()) { error = "Signing in to the store isn't set up yet (no GitHub app in store.json)."; return false; }
     net::Request r;
     r.method = "POST";
     r.url = c.webBase + "/login/device/code";
-    r.body = "client_id=" + UrlEncode(c.clientId) + "&scope=" + UrlEncode("public_repo gist");
+    r.body = "client_id=" + UrlEncode(c.clientId) + "&scope=" + UrlEncode(scope);
     r.headers = { { "Accept", "application/json" }, { "Content-Type", "application/x-www-form-urlencoded" } };
     net::Response res = net::Send(r);
     Json j;
@@ -363,25 +384,47 @@ bool PollLogin(const DeviceCode& dc, std::string& login, std::string& error) {
     std::string e = j.Get("error").Str();
     if (e == "authorization_pending" || e == "slow_down") { error = "pending"; return false; }
     if (!e.empty()) { error = e == "expired_token" ? "The code ran out; start again." : e == "access_denied" ? "Signing in was cancelled on GitHub." : e; return false; }
-    std::string token = j.Get("access_token").Str();
-    if (token.empty()) { error = "GitHub gave no sign-in."; return false; }
+    SignIn s;
+    ReadToken(j, s);
+    if (s.token.empty()) { error = "GitHub gave no sign-in."; return false; }
     // who is it (only the login name is kept)
     net::Request u;
     u.url = c.apiBase + "/user";
-    u.headers = { { "Accept", "application/vnd.github+json" }, { "Authorization", "Bearer " + token } };
+    u.headers = { { "Accept", "application/vnd.github+json" }, { "Authorization", "Bearer " + s.token } };
     net::Response ur = net::Send(u);
     Json uj;
     if (!ur.Ok() || !Json::Parse(ur.body, uj) || uj.Get("login").Str().empty()) { error = "GitHub didn't say who you are."; return false; }
-    login = uj.Get("login").Str();
-    std::string blob;
-    if (!Protect(login + "\n" + token, blob)) { error = "Windows couldn't protect the sign-in."; return false; }
-    paths::EnsureDir(paths::Support(L"Settings"));
-    paths::WriteFileAtomic(TokenFile(), blob);
+    s.login = uj.Get("login").Str();
+    std::lock_guard<std::mutex> l(g_signIn);
+    if (!SaveSignIn(s)) { error = "Windows couldn't protect the sign-in."; return false; }
+    login = s.login;
     return true;
 }
 
-std::string SignedInAs() { FZ_TRACE(); std::string l, t; return LoadSignIn(l, t) ? l : ""; }
-std::string TokenForTest() { FZ_TRACE(); std::string l, t; return LoadSignIn(l, t) ? t : ""; }
+std::string SignedInAs() { FZ_TRACE(); SignIn s; return LoadSignIn(s) ? s.login : ""; }
+
+std::string Token() {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_signIn);   // (a refresh token works once: never two renewals at a time)
+    SignIn s;
+    if (!LoadSignIn(s)) return "";
+    if (s.renew.empty() || (long long)std::time(nullptr) < s.ends - 300) return s.token;
+    const Config& c = GetConfig();
+    net::Request r;
+    r.method = "POST";
+    r.url = c.webBase + "/login/oauth/access_token";
+    r.body = "client_id=" + UrlEncode(c.clientId) + "&grant_type=refresh_token&refresh_token=" + UrlEncode(s.renew);
+    r.headers = { { "Accept", "application/json" }, { "Content-Type", "application/x-www-form-urlencoded" } };
+    r.retries = 1;
+    const net::Response res = net::Send(r);
+    Json j;
+    if (!res.Ok() || !Json::Parse(res.body, j)) return s.token;   // GitHub isn't there: try again next time
+    if (!j.Get("error").Str().empty()) { DeleteFileW(TokenFile().c_str()); return ""; }   // over: sign in again
+    ReadToken(j, s);
+    if (s.token.empty()) return "";
+    SaveSignIn(s);
+    return s.token;
+}
 void SignOut() { FZ_TRACE(); DeleteFileW(TokenFile().c_str()); }
 
 // ------------------------------------------------------------------ the outbox

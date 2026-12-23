@@ -21,6 +21,9 @@ State g_now;
 Rect g_area;
 ULONGLONG g_until = 0;
 HWND g_ring = nullptr;
+HWND g_circle = nullptr;          // the big circle that closes in round what a card is about
+ULONGLONG g_closing = 0;          // since when it does
+constexpr double kClose = 620, kRest = 700;   // ms: closing in, then staying before it fades
 int g_beat = 0;
 
 const Card* Current() {
@@ -29,6 +32,7 @@ const Card* Current() {
     auto& s = g_steps[(size_t)g_now.step];
     return g_now.card < (int)s.cards.size() ? &s.cards[(size_t)g_now.card] : nullptr;
 }
+void Circle();
 bool Task() { FZ_TRACE(); const Card* c = Current(); return c && c->done && !g_now.good; }
 
 // ------------------------------------------------------------------ the window
@@ -121,6 +125,7 @@ protected:
     LRESULT Message(UINT m, WPARAM w, LPARAM, bool& handled) override {
         FZ_TRACE();
         if (m == WM_TIMER && w == 1) { Tick(); handled = true; }
+        if (m == WM_TIMER && w == 2) { Circle(); handled = true; }
         if (m == WM_CLOSE) { End(); handled = true; }
         return 0;
     }
@@ -183,6 +188,38 @@ void MoveRing() {
     SetLayeredWindowAttributes(g_ring, 0, (BYTE)(165 + 90 * std::sin(++g_beat * 0.22)), LWA_ALPHA);
 }
 
+// The big circle: starts far out and closes in round the ring, rests there and fades away.
+void MoveCircle() {
+    FZ_TRACE();
+    if (!g_circle) return;
+    Rect r;
+    const double t = (double)(GetTickCount64() - g_closing);
+    if (!g_closing || t > kClose + kRest || !Target(r) || g_now.good || IsIconic(g_win->hwnd())) {
+        if (g_closing && g_guide && g_guide->hwnd()) KillTimer(g_guide->hwnd(), 2);
+        g_closing = 0;
+        ShowWindow(g_circle, SW_HIDE);
+        return;
+    }
+    const double k = std::clamp(t / kClose, 0.0, 1.0), slow = 1 - std::pow(1 - k, 3);
+    const double end = std::hypot(r.W(), r.H()) / 2 + 14, from = end + std::max(420.0, end * 0.6), radius = from + (end - from) * slow;
+    const int line = (int)std::lround(4 + 4 * (1 - slow)), d = (int)std::lround(radius * 2);
+    HRGN ring = CreateEllipticRgn(0, 0, d + 1, d + 1), hole = CreateEllipticRgn(line, line, d - line + 1, d - line + 1);
+    CombineRgn(ring, ring, hole, RGN_DIFF);
+    DeleteObject(hole);
+    SetWindowRgn(g_circle, ring, TRUE);
+    SetWindowPos(g_circle, HWND_TOP, (int)std::lround(r.Center().x - radius), (int)std::lround(r.Center().y - radius), d, d, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetLayeredWindowAttributes(g_circle, 0, (BYTE)std::clamp(t <= kClose ? 90 + 165 * k : 255 * (1 - (t - kClose) / kRest), 0.0, 255.0), LWA_ALPHA);
+    if (g_guide && g_guide->hwnd()) SetWindowPos(g_guide->hwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// What was begun with a tool is finished: a line that is being drawn stands as it is, a single point is taken back.
+void Settle() {
+    FZ_TRACE();
+    Tool* t = app().ActiveTool();
+    if (t && t->Busy()) t->Key(g_win->canvas, VK_RETURN, 0, true);
+    for (int i = 0; i < 8 && t && t->Busy(); ++i) if (!t->Undo()) break;
+}
+
 void Enter() {
     FZ_TRACE();
     g_now.good = g_now.waiting = false;
@@ -196,7 +233,10 @@ void Enter() {
     app().Refresh();
     if (g_guide && g_guide->hwnd()) g_guide->Fit();
     MoveRing();
+    Point();
 }
+
+void Circle() { FZ_TRACE(); MoveCircle(); }
 
 void Next() {
     FZ_TRACE();
@@ -234,6 +274,7 @@ void Start() {
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.lpszClassName = L"FormalizeTutorialRing";
         RegisterClassW(&wc);
+        g_circle = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, g_win->hwnd(), nullptr, wc.hInstance, nullptr);
         g_ring = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, g_win->hwnd(), nullptr, wc.hInstance, nullptr);
     }
     if (!g_guide) {
@@ -258,8 +299,10 @@ void Start() {
 void End() {
     FZ_TRACE();
     if (!Running()) return;
-    if (g_guide) { KillTimer(g_guide->hwnd(), 1); ShowWindow(g_guide->hwnd(), SW_HIDE); }
+    if (g_guide) { KillTimer(g_guide->hwnd(), 1); KillTimer(g_guide->hwnd(), 2); ShowWindow(g_guide->hwnd(), SW_HIDE); }
     if (g_ring) ShowWindow(g_ring, SW_HIDE);
+    if (g_circle) ShowWindow(g_circle, SW_HIDE);
+    g_closing = 0;
     g_steps.clear();
     g_now = {};
     g_until = 0;
@@ -269,6 +312,7 @@ void End() {
 
 bool IsTask() { FZ_TRACE(); return Task(); }
 bool TargetShown() { FZ_TRACE(); Rect r; const Card* c = Current(); return !c || c->at.empty() || Target(r); }
+HWND CircleWindow() { FZ_TRACE(); return g_circle; }
 HWND GuideWindow() { FZ_TRACE(); return g_guide ? g_guide->hwnd() : nullptr; }
 
 void Okay() {
@@ -278,11 +322,33 @@ void Okay() {
     Next();
 }
 
-void Skip() { FZ_TRACE(); if (Running()) Next(); }
+// Skip does what the task asked for, so whatever comes next has it to work with.
+static void DoIt() {
+    FZ_TRACE();
+    const Card* c = Current();
+    if (!Task() || !c) return;
+    Settle();
+    if (c->skip) c->skip();
+}
+
+void Skip() { FZ_TRACE(); if (Running()) { DoIt(); Next(); } }
+
+bool Locked() { FZ_TRACE(); const Card* c = Current(); return Running() && c && (g_now.good || !c->canvas); }
+bool Allows(const ToolInput& in) { FZ_TRACE(); const Card* c = Current(); return !Running() || !c || (!Locked() && c->canvas(in)); }
+void Point() {
+    FZ_TRACE();
+    if (!Running() || !g_guide || !g_guide->hwnd()) return;
+    if (Locked()) app().SetStatus(L"Tutorial: the canvas is locked until a task needs it.");
+    g_closing = GetTickCount64();
+    SetTimer(g_guide->hwnd(), 2, 15, nullptr);
+    MoveCircle();
+}
 
 void SkipStep() {
     FZ_TRACE();
     if (!Running()) return;
+    // everything this step still had to do
+    for (; g_now.card < (int)g_steps[(size_t)g_now.step].cards.size(); ++g_now.card) { DoIt(); g_now.good = false; }
     ++g_now.step;
     g_now.card = 0;
     Enter();
@@ -311,6 +377,7 @@ void Tick() {
         else { g_now.good = true; g_guide->Fit(); }
     }
     MoveRing();
+    if (g_closing) MoveCircle();
 }
 
 } // namespace fz::tutorial

@@ -31,7 +31,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.STORE_HOST_REPO || 'XsFrozdY/Formalize_Store_Host' }}
-          token: ${{ secrets.STORE_HOST_TOKEN }}
+          # a key that opens only the Host (made by the store's setup)
+          ssh-key: ${{ secrets.STORE_HOST_KEY }}
           path: host
 
       - name: The checker (signed Designer release)

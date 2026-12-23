@@ -8,6 +8,8 @@
 #include "Store/Meta.h"
 #include "Store/Package.h"
 #include "Store/Client.h"
+#include "Store/Signing.h"
+#include "Upload/manifest.h"
 #include "Store/Pages.h"
 #include "Ui/StorePanel.h"
 #include "Ui/MainWindow.h"
@@ -32,6 +34,34 @@
 #include <atomic>
 
 namespace fz::selftest::kit {
+
+TestKey::TestKey() {
+    FZ_TRACE();
+    upload::SigningKey k;
+    std::string err;
+    upload::GenerateSigningKey(k, err);
+    secret = upload::SigningKeyJson(k);
+    publicHex = upload::Hex(k.publicKey);
+    const std::wstring file = paths::Support(L"Data\\store_sign.pub");
+    had = paths::ReadFile(file, before);
+    paths::WriteFileAtomic(file, publicHex + "\n");
+    SetEnvironmentVariableW(L"FZ_STORE_SIGN_KEY", Widen(secret).c_str());
+}
+
+TestKey::~TestKey() {
+    FZ_TRACE();
+    const std::wstring file = paths::Support(L"Data\\store_sign.pub");
+    if (had) paths::WriteFileAtomic(file, before); else DeleteFileW(file.c_str());
+    SetEnvironmentVariableW(L"FZ_STORE_SIGN_KEY", nullptr);
+}
+
+std::string TestKey::Signature(const std::string& entry, const std::string& sha) const {
+    FZ_TRACE();
+    upload::SigningKey k;
+    std::string err;
+    upload::ParseSigningKey(secret, k, err);
+    return "{\"format\":\"formalize-store-signature-1\",\"key\":\"" + publicHex + "\",\"package\":\"" + store::sign::SignHex(k.seed, k.publicKey, store::sign::EntryMessage(entry, sha)) + "\"}";
+}
 
 void AddStoreSteps() {
     FZ_TRACE();
@@ -493,6 +523,7 @@ void AddStoreSteps() {
         DeleteFileW(paths::Support(L"Outbox\\outbox.json").c_str());
         int polls = 0, gistCalls = 0;
         std::string pkgSha = upload::Sha512Hex(pkg);
+        const TestKey key;
         net::TestServer gh([&](const std::string& method, const std::string& path, const std::string& body, int& status, std::string& reply,
                                std::vector<std::pair<std::string, std::string>>& headers) {
             status = 200;
@@ -516,6 +547,7 @@ void AddStoreSteps() {
                         "{\"id\":\"e42\",\"name\":\"Swapped\",\"sha512\":\"" + pkgSha + "\",\"package\":\"store/entries/e42/package.zip\"},"
                         "{\"id\":\"e43\",\"name\":\"Escape\",\"sha512\":\"x\",\"package\":\"../../secrets\"}]}";
             else if (path == "/T/store/main/store/entries/e41/package.zip") reply.assign(pkg.begin(), pkg.end());
+            else if (path == "/T/store/main/store/entries/e41/signature.json") reply = key.Signature("e41", pkgSha);
             else if (path == "/T/store/main/store/entries/e42/package.zip") { reply.assign(pkg.begin(), pkg.end()); reply[reply.size() / 2] ^= 1; }
             else { status = 404; reply = "{}"; }
         });
@@ -615,6 +647,7 @@ void AddStoreSteps() {
         std::string readBefore;
         paths::ReadFile(paths::Support(L"Settings\\store_read.json"), readBefore);
         DeleteFileW(paths::Support(L"Settings\\store_read.json").c_str());
+        const TestKey key;
         net::TestServer srv([&](const std::string&, const std::string& path, const std::string&, int& status, std::string& reply,
                                 std::vector<std::pair<std::string, std::string>>&) {
             status = 200;
@@ -627,6 +660,7 @@ void AddStoreSteps() {
                         std::to_string(pkg.size()) + ",\"package\":\"store/entries/e3/package.zip\",\"preview\":\"store/entries/e3/thumbnail.png\",\"sha512\":\"" + pkgSha + "\"}]}";
             else if (path.size() > 14 && path.compare(path.size() - 14, 14, "/thumbnail.png") == 0) reply = thumb;
             else if (path == b + "store/entries/e3/meta.json") reply = R"({"id":"e3","likes":["bob"],"comments":[{"login":"bob","time":"2026-12-22T09:00:00Z","text":"Great **work**! <script>x</script>"}]})";
+            else if (path == b + "store/entries/e3/signature.json") reply = key.Signature("e3", upload::Sha512Hex(pkg));
             else if (path == b + "store/entries/e3/package.zip") reply.assign(pkg.begin(), pkg.end());
             else if (path == b + "posts/index.json")
                 reply = R"({"posts":[{"id":"n1","tree":"News","part":"Designer","title":"The store is open","time":"2026-12-20T12:00:00Z","file":"posts/n1.md","hash":"h1"},

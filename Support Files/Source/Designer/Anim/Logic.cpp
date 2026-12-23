@@ -17,7 +17,7 @@ const char* Triggers() {
     return "combat=In combat,casting=Casting,channeling=Channeling,running=Running,exists=There is one,dead=Dead,lowhealth=Low health,fullhealth=Full health,"
            "lowpower=Low resource,fullpower=Full resource,buff=Has buff,debuff=Has debuff,friendly=Friendly,hostile=Hostile,isplayer=Is a player,"
            "resting=Resting,mounted=Mounted,flying=Flying,swimming=Swimming,stealthed=Stealthed,grouped=In a group,pvp=Flagged for PvP,proc=A proc is lit up,command=Command is on,"
-           "hot=Healing over time,healing=Incoming heal,dotdisease=Damaging Disease,dotcurse=Damaging Bane / Curse,dotpoison=Damaging Poison,dotbleed=Damaging Bleed,"
+           "hot=Healing over time,healing=Incoming heal,healbroken=Incoming heal interrupted,dotdisease=Damaging Disease,dotcurse=Damaging Bane / Curse,dotpoison=Damaging Poison,dotbleed=Damaging Bleed,"
            "dotspell=Damaging Spell,dotother=Damage that can't be dispelled,powergain=Gains resource,xpgain=Gains experience";
 }
 const char* Durations() {

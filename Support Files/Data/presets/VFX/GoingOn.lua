@@ -9,16 +9,16 @@ end
 function vfx_going_on()
     local F = "9 VFX/7 What is Going On/"
     local function a_bar(source, color) return bar("Bar", rect(100, 100, 300, 122), { 100, 111 }, { 300, 111 }, source, color) end
-    local hp = a_bar("uf.player.health", HEALTH)
+    local hp = a_bar("uf.player.health", HEALTH_BAR)
     health_particles(hp)
     add_fx(F .. "01 Healing and Damage over Time (all)", some(hp))
-    for i, n in ipairs({ "Healing over time", "Incoming heal", "Disease", "Bane and Curse", "Poison", "Bleed", "Spell", "Undispellable" }) do
+    for i, n in ipairs({ "Healing over time", "Incoming heal", "Heal interrupted", "Disease", "Bane and Curse", "Poison", "Bleed", "Spell", "Undispellable" }) do
         add_fx((F .. "%02d %s"):format(i + 1, n), some(hp, { [n] = true }))
     end
-    local power, xp = a_bar("uf.player.power", MANA), a_bar("uf.player.xp", XP)
-    gain_particles(power, "powergain", "#E8FBFF", "#4ABBFF")
-    gain_particles(xp, "xpgain", "#FFE9FF", "#E04AFF")
-    add_fx(F .. "10 Resource gained", some(power))
-    add_fx(F .. "11 XP gained", some(xp))
-    add_fx(F .. "12 Flash that grows as health falls", { { "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" } } })
+    local power, xp = a_bar("uf.player.power", MANA_BAR), a_bar("uf.player.xp", XP_BAR)
+    gain_particles(power, "powergain", "#FFFFFF", "#8CEBFF")
+    gain_particles(xp, "xpgain", "#FFFFFF", "#FFB4FF")
+    add_fx(F .. "11 Resource gained", some(power))
+    add_fx(F .. "12 XP gained", some(xp))
+    add_fx(F .. "13 Flash that grows as health falls", { { "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" } } })
 end

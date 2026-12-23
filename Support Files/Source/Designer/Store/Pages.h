@@ -43,6 +43,7 @@ bool FetchPostFile(const Post& p, const std::string& file, size_t most, std::str
 // again when its hash changes.
 bool IsNew(const Post& p);
 void MarkRead(const Post& p);
+void MarkRead(const std::vector<Post>& posts);   // all of them at once; what was read keeps its time
 std::wstring ReadAgo(const Post& p, long long nowUnix);   // "Read just now", "Read 3 days ago", "" (unread)
 bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::string& part = "");
 

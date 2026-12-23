@@ -16,7 +16,7 @@ Mode g_mode = Mode::Fight;
 struct When { const char* what; double from, to; };   // seconds of a round
 constexpr When kPlayer[] = {
     { "combat", 2, 34 }, { "target", 2, 36 }, { "exists", 0, 40 }, { "casting", 4, 6.5 }, { "casting", 12, 14.5 }, { "casting", 20, 22 }, { "channeling", 28, 31 },
-    { "hot", 8, 20 }, { "hot", 26, 34 }, { "healing", 7, 9.5 }, { "healing", 18, 20.5 }, { "healing", 26, 28.5 },
+    { "hot", 8, 20 }, { "hot", 26, 34 }, { "healing", 7, 9.5 }, { "healing", 18, 20.5 }, { "healing", 26, 28.5 }, { "healing", 30, 31.5 }, { "healbroken", 31.5, 32 },
     { "dotpoison", 4, 13 }, { "dotdisease", 9, 18 }, { "dotbleed", 6, 16 }, { "dotcurse", 14, 23 }, { "dotspell", 19, 27 }, { "dotother", 23, 30 },
     { "debuff", 4, 30 }, { "buff", 0, 40 }, { "powergain", 3, 4.2 }, { "powergain", 11, 12.2 }, { "powergain", 19, 20.2 }, { "powergain", 27, 28.2 }, { "powergain", 33, 34.2 },
     { "xpgain", 35.5, 36.7 }, { "levelup", 37, 38.5 }, { "proc", 15, 20 }, { "resting", 36, 40 }, { "running", 0, 3 }, { "running", 35, 40 },
@@ -71,7 +71,7 @@ double Share(const std::string& what, const std::string& unit, double ms) {
 
 bool Is(const std::string& trigger, const std::string& whom, double ms) {
     FZ_TRACE();
-    if (g_mode == Mode::Everything) return true;
+    if (g_mode == Mode::Everything) return trigger != "healbroken";   // (a heal is on its way or interrupted, never both)
     if (g_mode == Mode::Quiet) return false;
     const bool me = whom == "player" || whom.empty();
     if (trigger == "lowhealth") return Share("health", whom, ms) < 0.35;
@@ -87,7 +87,7 @@ bool Is(const std::string& trigger, const std::string& whom, double ms) {
 bool Plays(const Node* fx, double ms) {
     FZ_TRACE();
     const anim::Trigger t = anim::TriggerOf(fx);
-    if (t.mode == "always" || g_mode == Mode::Everything) return true;
+    if (t.mode == "always" || (g_mode == Mode::Everything && t.mode != "logic")) return true;
     if (g_mode == Mode::Quiet) return t.mode == "stopon" || t.mode == "stopduring";
     const std::string unit = UnitOf(fx);
     if (t.mode == "logic") {

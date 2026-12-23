@@ -210,6 +210,21 @@ void MarkRead(const Post& p) {
     paths::WriteFileAtomic(ReadFile(), j.Dump(true));
 }
 
+void MarkRead(const std::vector<Post>& posts) {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json j = LoadRead();
+    for (auto& p : posts) {
+        if (j.Get(p.id).IsObject() && j.Get(p.id).Get("hash").Str() == p.hash) continue;
+        Json r = Json::Object();
+        r.Set("hash", p.hash);
+        r.Set("at", (double)std::time(nullptr));
+        j.Set(p.id, r);
+    }
+    paths::EnsureDir(paths::Support(L"Settings"));
+    paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+}
+
 std::wstring ReadAgo(const Post& p, long long now) {
     FZ_TRACE();
     std::lock_guard<std::mutex> l(g_readLock);

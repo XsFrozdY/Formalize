@@ -1273,7 +1273,7 @@
      end
  end
  
-+---------------------------------------------------------------------- the data catalogues (sUIte make_sources.py)
++---------------------------------------------------------------------- the data catalogues
 +-- Support Files\Data\text_sources.txt, bar_sources.txt, settings_sections.txt, setting_keys.txt, frame_types.txt:
 +-- sUIte's lists first, then what Formalize added (Update 1). Line: Menu/Path/Label|id|extra.
 +CAT_UNITS = {
@@ -2573,7 +2573,7 @@
 +    return s;
 +}
 +
-+// The custom-code lists, read from the addon's own sandbox (as sUIte's make_policy.py did).
++// The custom-code lists, read from the addon's own sandbox.
 +void Sandbox(const std::string& src, ::fz::Json& code, std::string& log) {
 +    FZ_TRACE();
 +    auto block = [&](const std::string& name) {

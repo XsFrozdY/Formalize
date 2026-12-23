@@ -35,12 +35,12 @@ function cat_unit_texts(u)
         { s .. " Threat %", "threat", "100%" },
     }
     if uid == "player" then
-        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player XP Bars (of 20)", "xp.bars", "5 bars in, 15 to go" }, { "Player Rested XP", "xp.rested", "+15000" },
+        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player Rested XP", "xp.rested", "+15000" },
             { "Player Rested XP %", "xp.rested.percent", "15%" }, { "Player XP # % and Rested # %", "xp.full", "27.4K / 100K (27.4%)  Rested 15K (15%)" },
             { "Player Gold", "money", "12g 34s 56c" }, { "Player Combo Points", "combo", "3" } })
     end
     if uid == "pet" then   -- Addition.md: the pet's owner and XP
-        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" }, { "Pet XP Bars (of 20)", "xp.bars", "8 bars in, 12 to go" } })
+        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" } })
     end
     local out = {}
     for _, r in ipairs(rows) do out[#out + 1] = { p .. r[1], ("uf.%s.%s"):format(uid, r[2]), r[3] } end

@@ -67,5 +67,6 @@ WINDOW_SKINS = {
     { "Friend Request", "Add Friend", 330, 260 },
     { "Group Invite", "Group Invite", 306, 240 },
     { "Recipes and Materials", "Recipes and Materials", 620, 520 },
+    { "Formalize Group Finder", "Group Finder", 780, 560 },
     { "Action Bar Setup", "Action Bar Setup", 420, 214 },
 }

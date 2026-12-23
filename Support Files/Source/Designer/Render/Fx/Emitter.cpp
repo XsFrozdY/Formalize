@@ -15,7 +15,6 @@ void Fx::Emit(bool burst, bool sparks) {
     const double op = sparks ? 1 : N("fx.opacity") / 100;
     const std::string pk = sparks ? "" : T("fx.kind"), mode = T("fx.blend");
     const int seed = (int)N("fx.seed");
-    const Img own = Graphic(fx);
     const Moved to = Where();
     const anim::Making make = anim::MakingOf(fx);   // only between its start and end
     const double at = make.loop && ms > make.from ? make.from + std::fmod(ms - make.from, make.to - make.from) : ms;
@@ -24,6 +23,7 @@ void Fx::Emit(bool burst, bool sparks) {
     const double in = sparks ? 0 : N("fx.fadein") / 100, out = sparks ? 0.4 : std::max(0.001, N("fx.fadeout") / 100);
     const double twinkle = sparks ? 0 : N("fx.twinkle") / 100, halo = sparks ? 0 : N("fx.halo") / 100;
     const bool tinted = !sparks && T("fx.graphictint") == "tint";
+    const Img own = Graphic(fx, tinted);
     const std::vector<Vec2> inside = !sparks && T("fx.area") == "shape" ? InsidePoints(outline, box) : std::vector<Vec2>{};
     // in Preview only what is born while its trigger is true; what lives then lives on
     std::map<int64_t, bool> plays;

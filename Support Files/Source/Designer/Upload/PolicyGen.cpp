@@ -127,7 +127,7 @@ Spec Of(const std::string& type, std::set<std::string> scopes, std::set<std::str
     return s;
 }
 
-// The custom-code lists, read from the addon's own sandbox (as sUIte's make_policy.py did).
+// The custom-code lists, read from the addon's own sandbox.
 void Sandbox(const std::string& src, ::fz::Json& code, std::string& log) {
     FZ_TRACE();
     auto block = [&](const std::string& name) {

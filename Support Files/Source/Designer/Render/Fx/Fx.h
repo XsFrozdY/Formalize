@@ -103,7 +103,8 @@ template <class F> void Warp(Img& i, F from, bool edge = false) {
 void Capsule(Img& i, Vec2 a, Vec2 b, double r0, double r1, double soft, Color c0, Color c1, double alpha, const std::string& mode);
 bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw);
 // A Support Effect's own shape as a picture, for the Effects that can use it (fx.graphic).
-Img Graphic(const Node* fx);
+// tinted: white, ready to take a colour; a dark outline stays dark (as in the game: colour times picture)
+Img Graphic(const Node* fx, bool tinted = false);
 // It keeps its own colours, or takes `tint`. r = half its width.
 void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint = nullptr);
 void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode);

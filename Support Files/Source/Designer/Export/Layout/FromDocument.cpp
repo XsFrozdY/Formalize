@@ -7,6 +7,7 @@
 #include "Export/Layout/Model.h"
 #include "Core/Trace.h"
 #include "Doc/LookFx.h"
+#include "Render/FxRender.h"
 #include "Data/EffectParams.h"
 #include "Anim/Trigger.h"
 #include "Core/Text.h"
@@ -305,11 +306,7 @@ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
                 for (const auto& s : it.fx.steps) baked += s.svg.size();
                 for (auto& p : it.fx.particles) {
                     if (p.graphic && p.tint) {   // white, so the game can colour it
-                        fz::Shape white = *p.graphic->shape;
-                        white.gradient.type = fz::GradientType::None;
-                        white.fill = fz::Color::Rgb(0xFFFFFF, white.fill.a);
-                        white.stroke = fz::Color::Rgb(0xFFFFFF, white.stroke.a);
-                        it.fxGraphics.push_back(FromShape(white));
+                        it.fxGraphics.push_back(FromShape(fz::fxr::Tintable(*p.graphic->shape)));
                     } else it.fxGraphics.push_back(p.graphic ? FromShape(*p.graphic->shape) : Shape{});
                     p.graphic = nullptr;
                 }

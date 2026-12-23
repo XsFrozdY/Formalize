@@ -538,14 +538,6 @@ local UNIT_TOKENS = {
         end
         return "%s / %s (%.1f%%)", Short(cur), Short(max), cur / max * 100
     end },
-    -- the 20 "bars" of a level: how many are done, and how many are left
-    ["xp.bars"] = { events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UNIT_PET_EXPERIENCE" }, fn = function(u)
-        local cur, max = XPOf(u)
-        cur, max = Num(cur), Num(max)
-        if not cur or not max or max <= 0 then return "" end
-        local n = math.floor(cur / max * 20 + 1e-6)
-        return n == 1 and "%d bar in, %d to go" or "%d bars in, %d to go", n, 20 - n
-    end },
     ["xp.rested.percent"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
         local max, r = Num(UnitXPMax("player")), Num(B.Rested())
         if not r or r <= 0 or not max or max <= 0 then return "" end

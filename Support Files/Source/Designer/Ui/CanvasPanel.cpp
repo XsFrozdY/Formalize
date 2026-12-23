@@ -1,4 +1,5 @@
 #include "Ui/CanvasPanel.h"
+#include "Ui/Tutorial.h"
 #include "Export/Layout/Model.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
@@ -92,18 +93,25 @@ void CanvasPanel::CenterOn(const Rect& w) {
     Invalidate();
 }
 
+// How far apart the grid's marks are drawn: far enough to be read, the steps doubled as often as it takes.
+double CanvasPanel::Marks(double step) const {
+    while (step * zoom < 9) step *= 2;
+    return step;
+}
+
 Vec2 CanvasPanel::Snap(Vec2 w, int mods) const {
     FZ_TRACE();
     const Options& o = app().opt;
     if (!o.snapOn || HasMod(mods, Mods::Shift)) return w;
-    double sw = o.snapW, sh = o.snapLink ? o.snapW : o.snapH;
-    Vec2 out = w;
-    double tol = PxToWorld(o.snapTolerance);
-    if (sw > 0 && sh > 0) {
-        Vec2 g{ std::round(w.x / sw) * sw, std::round(w.y / sh) * sh };
-        if (Dist(g, w) <= tol) out = g;
-    }
-    return out;
+    // Each direction on its own: always onto the nearest step. A mark that is drawn pulls a little harder than the
+    // steps between the marks (far zoomed out only every second, fourth, ... step has one: DrawGrid).
+    const double tol = PxToWorld(o.snapTolerance);
+    const auto to = [&](double v, double step) {
+        if (step <= 0) return v;   // 0 = off
+        const double mark = std::round(v / Marks(step)) * Marks(step);
+        return std::fabs(mark - v) <= tol ? mark : std::round(v / step) * step;
+    };
+    return { to(w.x, o.snapW), to(w.y, o.snapLink ? o.snapW : o.snapH) };
 }
 
 // --------------------------------------------------------------- hit tests
@@ -207,6 +215,8 @@ void CanvasPanel::MouseDown(Vec2 p, int b, int mods) {
         return;
     }
     if (Previewing()) { if (b == 0) app().SelectNone(); app().SetStatus(L"This is Preview, as in game. Click Code (or pick a tool) to edit."); return; }
+    blocked_ = !tutorial::Allows(Input(p, b, mods));
+    if (blocked_) { tutorial::Point(); return; }
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Down(*this, Input(p, b, mods)); });
 }
@@ -219,7 +229,7 @@ void CanvasPanel::MouseMove(Vec2 p, int mods) {
         Invalidate();
         return;
     }
-    if (Previewing()) { pointerLabel.clear(); return; }
+    if (Previewing() || blocked_ || (tutorial::Locked() && !app().ActiveTool()->Busy())) { pointerLabel.clear(); return; }
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Move(*this, Input(p, 0, mods)); });
     pointerLabel = t->PointerLabel();
@@ -230,6 +240,7 @@ void CanvasPanel::MouseMove(Vec2 p, int mods) {
 void CanvasPanel::MouseUp(Vec2 p, int b, int mods) {
     FZ_TRACE();
     if (panning_) { panning_ = false; return; }
+    if (blocked_) { blocked_ = false; return; }
     if (Previewing()) return;
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Up(*this, Input(p, b, mods)); });
@@ -237,7 +248,7 @@ void CanvasPanel::MouseUp(Vec2 p, int b, int mods) {
 
 void CanvasPanel::DoubleClick(Vec2 p, int mods) {
     FZ_TRACE();
-    if (Previewing()) return;
+    if (Previewing() || !tutorial::Allows(Input(p, 0, mods))) return;
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->DoubleClick(*this, Input(p, 0, mods)); });
 }
@@ -251,7 +262,7 @@ void CanvasPanel::MouseWheel(Vec2 p, int delta, int mods) {
 bool CanvasPanel::Key(UINT vk, int mods, bool down) {
     FZ_TRACE();
     if (vk == VK_SPACE && !app().ActiveTool()->Busy()) { spacePan_ = down; return true; }
-    if (Previewing()) return false;
+    if (Previewing() || (tutorial::Locked() && !app().ActiveTool()->Busy())) return false;
     Tool* t = app().ActiveTool();
     bool used = false;
     app().Guard(ToolName(app().tool), [&] { used = t->Key(*this, vk, mods, down); });
@@ -262,6 +273,7 @@ HCURSOR CanvasPanel::Cursor(Vec2 p) {
     FZ_TRACE();
     if (panning_) return cursors::Get(CursorKind::PanGrab);
     if (spacePan_ || app().tool == ToolId::Navigate || Previewing()) return cursors::Get(CursorKind::Pan);
+    if (tutorial::Locked() && !app().ActiveTool()->Busy()) return LoadCursorW(nullptr, IDC_NO);
     return cursors::Get(app().ActiveTool()->Cursor(*this, Input(p, 0, CurrentMods())));
 }
 
@@ -378,9 +390,7 @@ void CanvasPanel::DrawGrid(Gfx& g, const Rect& view) {
     FZ_TRACE();
     const Options& o = app().opt;
     double sw = o.snapW > 0 ? o.snapW : 10, sh = o.snapLink ? sw : (o.snapH > 0 ? o.snapH : 10);
-    // Only draw marks that are far enough apart to read; step up by powers of two.
-    while (sw * zoom < 9) sw *= 2;
-    while (sh * zoom < 9) sh *= 2;
+    sw = Marks(sw); sh = Marks(sh);
     Vec2 a = ToWorld({ view.l, view.t }), b = ToWorld({ view.r, view.b });
     double x0 = std::floor(a.x / sw) * sw, y0 = std::floor(a.y / sh) * sh;
     Color c = T().grid;

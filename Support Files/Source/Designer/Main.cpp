@@ -108,7 +108,7 @@ int WriteThumbnail(const std::wstring& file, const std::wstring& png, int w, int
     // (for checking: FZ_ACT = fight / everything / quiet, FZ_AT = ms, what Preview shows at that moment)
     wchar_t v[32];
     if (GetEnvironmentVariableW(L"FZ_ACT", v, 32)) happening::Set(happening::Of(Narrow(v)));
-    if (GetEnvironmentVariableW(L"FZ_AT", v, 32)) { const double at = _wtof(v); app().playMs = [at] { return at; }; }
+    if (GetEnvironmentVariableW(L"FZ_AT", v, 32)) { const double at = _wtof(v); win.canvas.previewTime = [at](double& ms) { ms = at; return true; }; }
     return presets::WriteThumbnail(png, w, h) ? 0 : 1;
 }
 

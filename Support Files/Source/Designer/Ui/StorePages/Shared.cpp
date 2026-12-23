@@ -27,6 +27,19 @@ std::wstring Bytes(double b) {
     return s;
 }
 
+const wchar_t* const kPublic = L"This isn't a messaging app. What you write here is a public file of the store: anyone can fetch it and read it, at any time.";
+
+double DrawBadge(Gfx& g, double x, double middle, double size) {
+    FZ_TRACE();
+    const double r = size / 2;
+    const Vec2 c{ x + r, middle };
+    g.FillCircle(c, r, Color::Rgb(0x2F8FE6));
+    const Color white{ 1, 1, 1, 1 };
+    g.Line({ c.x - r * 0.45, c.y + r * 0.02 }, { c.x - r * 0.10, c.y + r * 0.40 }, white, (float)(size * 0.14));
+    g.Line({ c.x - r * 0.10, c.y + r * 0.40 }, { c.x + r * 0.50, c.y - r * 0.36 }, white, (float)(size * 0.14));
+    return size;
+}
+
 Color Fade(Color c, float a) { FZ_TRACE(); c.a *= a; return c; }
 
 std::wstring Lower(std::wstring s) { FZ_TRACE(); for (auto& ch : s) ch = (wchar_t)towlower(ch); return s; }

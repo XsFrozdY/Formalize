@@ -8,7 +8,7 @@
 #include <vector>
 #include <windows.h>
 
-namespace fz { class MainWindow; }
+namespace fz { class MainWindow; struct ToolInput; }
 
 namespace fz::tutorial {
 
@@ -19,6 +19,8 @@ struct Card {
     std::function<bool()> done;
     std::wstring good;
     std::function<void()> begin;    // brings about what the card needs (also after a Skip)
+    std::function<bool(const ToolInput&)> canvas;   // which clicks the canvas takes meanwhile; none: it is locked
+    std::function<void()> skip;     // Skip does the task itself (draws the shape, closes it, sets the path, ...)
 };
 struct Step { std::wstring title; std::vector<Card> cards; };
 std::vector<Step> Steps();          // TutorialSteps.cpp
@@ -38,9 +40,13 @@ void Okay();
 void Skip();                        // the next button or task
 void SkipStep();
 void Wait(int seconds);             // 0 = the choice of how long
+bool Locked();                      // the canvas takes no clicks for the tools now
+bool Allows(const ToolInput& in);   // this click may go to the tool (always, when no tutorial runs)
+void Point();                       // the circle closes in on what the card is about, once more
 bool IsTask();                      // the card waits for something to be done
 bool TargetShown();                 // what the card points at can be seen (or it points at nothing)
 HWND GuideWindow();
+HWND CircleWindow();
 void Tick();                        // looks whether the task is done, moves the ring
 
 } // namespace fz::tutorial

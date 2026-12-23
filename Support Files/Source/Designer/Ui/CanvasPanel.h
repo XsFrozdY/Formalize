@@ -46,6 +46,8 @@ public:
 
     // Snaps to a "+" within the tolerance (Shift = off).
     Vec2 Snap(Vec2 world, int mods) const;
+    double Marks(double step) const;                // the grid's marks: how far apart they are drawn
+    bool blocked_ = false;                          // this click is not for the tool (the tutorial's lock)
 
     // Hit testing, topmost first.
     Node* ComponentAt(Vec2 world, bool includeHidden = false) const;

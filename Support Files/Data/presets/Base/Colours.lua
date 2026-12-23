@@ -18,6 +18,8 @@ INK = rgb("#0C0C0C")
 BG, RAISED, WELL, EDGE = rgb("#1E1E1E"), rgb("#2C2C2C"), rgb("#121212"), rgb("#3C3C3C")
 GOLD, ENERGY = rgb("#FFD24A"), rgb("#FFE14A")
 HEALTH, MANA, XP, CAST = rgb("#4DFF82"), rgb("#4ABBFF"), rgb("#E04AFF"), rgb("#4AFFFF")
+-- the bars themselves are deeper than the words beside them: what plays on them stands out
+HEALTH_BAR, MANA_BAR, XP_BAR = rgb("#4F9638"), rgb("#2F64B4"), rgb("#8C2FB0")
 RESTED, REP, THREAT = rgb("#7048FF"), rgb("#4DFFC8"), rgb("#FF5A4A")
 WHITE, SUB, LEVEL, DIM = rgb("#FFFFFF"), rgb("#B4B4B4"), rgb("#FFD24A"), rgb("#8A8A8A")
 

@@ -19,7 +19,16 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     } else g.Text(L"No preview", pic, 12.f, t.muted, Align::Center);
     double x = pic.r + 20, y = pic.t;
     g.Text(Widen(e->name), { x, y, r.r, y + 28 }, 20.f, t.text, Align::Left, true);
-    g.Text(L"by " + Widen(e->author) + L" \u2022 " + Widen(e->section) + L" \u2022 version " + std::to_wstring(e->version), { x, y + 30, r.r, y + 48 }, 12.f, t.muted);
+    {
+        const std::wstring by = L"by " + Widen(e->author);
+        const std::string who = e->login;
+        double bx = x + g.TextWidth(by, 12.f) + 5;
+        const Rect name{ x, y + 30, bx, y + 48 };
+        g.Text(by, { x, y + 30, r.r, y + 48 }, 12.f, ui.Hot(name) ? t.accent : t.muted);
+        ui.Add(name, "by:" + who).click = [this, who] { OpenUser(who); };
+        if (e->verified) bx += DrawBadge(g, bx, y + 39, 14) + 4;
+        g.Text(L" \u2022 " + Widen(e->section) + L" \u2022 version " + std::to_wstring(e->version), { bx, y + 30, r.r, y + 48 }, 12.f, t.muted);
+    }
     g.Text(L"\u2665 " + std::to_wstring(e->likes) + L" likes   \u2193 " + std::to_wstring(e->downloads) + L" downloads   \u270E " + std::to_wstring(e->comments) +
                L" comments   " + std::to_wstring(e->views) + L" views   " + Bytes((double)e->bytes),
            { x, y + 50, r.r, y + 68 }, 12.f, t.muted);
@@ -44,9 +53,16 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     lh.tip = me.empty() ? L"Log in to like entries." : L"Likes and unlikes this entry.";
     // reports
     ui.Button(g, { x, y + 170, x + 220, y + 196 }, L"Report a bug / missing feature", [this] {
-        std::wstring why = dialogs::AskText(hwnd(), L"Report a bug", L"What's wrong or missing?", L"");
+        std::wstring why = AskPublic(L"Report a bug", L"What's wrong or missing?");
         if (!why.empty()) ReportEntry(why, true);
     }, false, !me.empty());
+    // to the uploader: a feature request (Formalize's author sees it too, in case the Designer can't do it yet), a few words
+    if (me != e->login) {
+        const std::string who = e->login;
+        ui.Button(g, { x + 230, y + 134, x + 450, y + 162 }, L"Ask for a feature", [this, id, who] { Write(id, who, "request"); }, false, !me.empty(),
+                  L"Goes to the uploader's Inbox. Formalize's author sees it too, in case the Designer can't do it yet.");
+        ui.Button(g, { x + 230, y + 170, x + 450, y + 196 }, L"Write to the uploader", [this, id, who] { Write(id, who, "message"); }, false, !me.empty(), kPublic);
+    }
     Rect rb{ x, y + 204, x + 220, y + 230 };
     Color tri = reported_ ? t.danger : Fade(t.warn, 0.55f);
     g.FillRound(rb, 4, t.panel2);
@@ -54,7 +70,7 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     Hit& rh = ui.Add(rb, "report");
     rh.enabled = !me.empty() && !reported_;
     rh.click = [this] {
-        std::wstring why = dialogs::AskText(hwnd(), L"Report this entry", L"Why are you reporting it? (needed)", L"");
+        std::wstring why = AskPublic(L"Report this entry", L"Why are you reporting it? (needed)");
         if (!why.empty()) ReportEntry(why, false);
     };
     // only the uploader can delete their own upload
@@ -106,13 +122,24 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     y += store::safetext::Draw(&g, description_, r.l, y, r.W(), t.text, t.accent, &links_) + 10;
     g.Text(L"Comments", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
     ui.Button(g, { r.r - 140, y, r.r, y + 24 }, L"Add a comment", [this] {
-        std::wstring s = dialogs::AskText(hwnd(), L"Comment", L"Your comment:", L"");
+        std::wstring s = AskPublic(L"Comment", L"Your comment:");
         if (!s.empty()) AddComment(s);
     }, false, !me.empty());
     y += 30;
     if (comments_.empty()) { g.Text(L"No comments yet.", { r.l, y, r.r, y + 20 }, 12.f, t.muted); y += 24; }
     for (auto& cm : comments_) {
-        g.Text(Widen(cm.login) + L"  \u2022  " + When(cm.time), { r.l, y, r.r, y + 18 }, 11.f, t.muted, Align::Left, true);
+        g.Text(Widen(cm.login) + L"  \u2022  " + When(cm.time), { r.l, y, r.r - 90, y + 18 }, 11.f, t.muted, Align::Left, true);
+        if (cm.number > 0 && !me.empty() && cm.login != me) {
+            const int n = cm.number;
+            const Rect flag{ r.r - 80, y, r.r, y + 18 };
+            g.Text(L"\u2691 Report", flag, 11.f, ui.Hot(flag) ? t.danger : t.muted, Align::Right);
+            Hit& f = ui.Add(flag, "flag:" + std::to_string(n));
+            f.tip = L"Reports this comment to Formalize's author.";
+            f.click = [this, id, n] {
+                const std::wstring why = AskPublic(L"Report this comment", L"What is wrong with it? (needed)");
+                if (!why.empty()) Flag(id, "comment", std::to_string(n), why);
+            };
+        }
         y += 20;
         y += store::safetext::Draw(&g, cm.text, r.l + 8, y, r.W() - 8, t.text, t.accent, &links_) + 8;
     }
@@ -121,10 +148,15 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
 
 void StorePanel::OpenEntry(const std::string& id) {
     FZ_TRACE();
-    entryId_ = id;
-    reported_ = false;
     // a signed-in user's view is counted once (it waits in the outbox with others; see store::SendDue)
     if (!store::SignedInAs().empty()) { store::OutboxItem v; v.kind = "view"; v.fields["entry"] = id; store::Queue(v); }
+    LoadEntry(id);
+}
+
+void StorePanel::LoadEntry(const std::string& id) {
+    FZ_TRACE();
+    entryId_ = id;
+    reported_ = false;
     likedBy_.clear();
     comments_.clear();
     const store::Entry* e = Find(id);
@@ -147,7 +179,7 @@ void StorePanel::OpenEntry(const std::string& id) {
         likedBy_.clear();
         for (auto& l : j.Get("likes").Items()) likedBy_.push_back(l.Str());
         comments_.clear();
-        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()) });
+        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()), c.Get("issue").AsInt() });
         Invalidate();
     });
 }

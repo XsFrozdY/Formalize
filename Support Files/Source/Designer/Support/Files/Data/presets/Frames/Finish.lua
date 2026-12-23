@@ -38,9 +38,9 @@ function finish(S, L, unit, o)
             local _, y0, _, y1 = box_of(q.obj.nodes)
             if not o.raid and y1 - y0 >= 5 and not q.upright then out[#out + 1] = gloss(q) end
             if S.animated and q.name == "Health Bar" and unit == "player" and not o.small then fx(q, "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" }) end
-            if S.animated and not o.raid and q.name == "Health Bar" and (unit == "player" or unit == "target") then health_particles(q) end
-            if S.animated and q.name == "Resource Bar" and unit == "player" then fx(q, "Full Resource", "pulse", { ["effect.speed"] = "70", ["fx.amount"] = "3", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "fullpower" }) gain_particles(q, "powergain", "#E8FBFF", "#4ABBFF") end
-            if S.animated and q.name == "XP Bar" then fx(q, "Level Up", "flash", { ["effect.speed"] = "220", ["fx.low"] = "20", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "levelup" }) gain_particles(q, "xpgain", "#FFE9FF", "#E04AFF") end
+            if S.animated and q.name == "Health Bar" then health_particles(q) end
+            if S.animated and q.name == "Resource Bar" and unit == "player" then fx(q, "Full Resource", "pulse", { ["effect.speed"] = "70", ["fx.amount"] = "3", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "fullpower" }) gain_particles(q, "powergain", "#FFFFFF", "#8CEBFF") end
+            if S.animated and q.name == "XP Bar" then fx(q, "Level Up", "flash", { ["effect.speed"] = "220", ["fx.low"] = "20", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "levelup" }) gain_particles(q, "xpgain", "#FFFFFF", "#FFB4FF") end
         else
             if q.props.role == "restedicon" then q.props["restedicon.look"] = S.animated and "animated" or "still" end
             if q.props.role == "portrait" then q.props["portrait.mode"] = S.animated and "3d" or "2d" end

@@ -26,6 +26,12 @@ void StorePanel::PaintHome(Gfx& g, Rect r) {
         }
         y += 6;
     }
+    // every red star off at once, here and under My Account
+    const int stars = Stars();
+    const Rect clear{ tree.l, y + 6, tree.r, y + 34 };
+    ui.Button(g, clear, L"Clear all stars", [this] { ClearStars(); }, false, stars > 0,
+              stars > 0 ? L"Marks every post as read and takes the red stars off your account's lists (" + std::to_wstring(stars) + L" now)." : L"There is no red star anywhere.");
+    y = clear.b + 6;
     g.Line({ tree.r + 10, body_.t }, { tree.r + 10, body_.b }, t.border);
     // the posts of the chosen branch, or the one that is open
     const Rect side{ tree.r + 26, r.t, r.r, r.b };
@@ -33,6 +39,32 @@ void StorePanel::PaintHome(Gfx& g, Rect r) {
     const auto open = std::find_if(posts_.begin(), posts_.end(), [&](const store::pages::Post& p) { return p.id == postId_; });
     h = open != posts_.end() ? PaintPost(g, side, *open) : PaintPosts(g, side);
     contentH_ = std::max(y - tree.t, h) + 32;
+}
+
+int StorePanel::Stars() const {
+    FZ_TRACE();
+    int n = 0;
+    for (auto& p : posts_) n += store::pages::IsNew(p);
+    const std::string me = store::SignedInAs();
+    if (me.empty()) return n;
+    int received = 0;
+    for (auto& e : index_) if (e.login == me) received += e.likes;
+    return n + ((int)me_.Get("inbox").size() > Seen("inbox")) + ((int)me_.Get("mentions").size() > Seen("mentions")) + (received > Seen("others_likes"));
+}
+
+void StorePanel::ClearStars() {
+    FZ_TRACE();
+    const int n = Stars();
+    store::pages::MarkRead(posts_);
+    const std::string me = store::SignedInAs();
+    if (!me.empty()) {
+        int received = 0;
+        for (auto& e : index_) if (e.login == me) received += e.likes;
+        if (me_.Get("inbox").IsArray()) { SetSeen("inbox", (int)me_.Get("inbox").size()); SetSeen("mentions", (int)me_.Get("mentions").size()); }
+        SetSeen("others_likes", received);
+    }
+    status_ = "Cleared " + std::to_string(n) + (n == 1 ? " star." : " stars.");
+    Invalidate();
 }
 
 int StorePanel::Seen(const std::string& list) {

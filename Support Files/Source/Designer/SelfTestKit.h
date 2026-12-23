@@ -105,6 +105,14 @@ int RunToFile(const std::wstring& exe, const std::wstring& args, const std::wstr
 // each exit code in order (-1 could not start, -2 timed out). The title shows "label n of m".
 struct RunJob { std::wstring args, outFile; };
 std::vector<int> RunManyToFiles(const std::wstring& exe, const std::vector<RunJob>& jobs, const std::wstring& label);
+// A store with a key of its own while it lives (the real store's public key comes back afterwards).
+struct TestKey {
+    TestKey();
+    ~TestKey();
+    std::string Signature(const std::string& entry, const std::string& packageSha) const;   // an entry's signature.json
+    std::string secret, publicHex, before;
+    bool had = false;
+};
 void AddProjectSteps();   // SelfTestProject.cpp
 void AddOptionsSteps();   // SelfTestOptions.cpp
 void AddTreeSteps();      // SelfTestTree.cpp
@@ -117,6 +125,7 @@ void AddUploadSteps();    // SelfTestUpload.cpp
 void AddTimelineSteps();  // SelfTestTimeline.cpp
 void AddLiveSteps();      // SelfTestLive.cpp
 void AddStoreSteps();     // SelfTestStore.cpp
+void AddTalkSteps();      // SelfTestTalk.cpp
 void AddAdditionSteps();  // SelfTestAddition.cpp
 void AddProofSteps();     // SelfTestProof.cpp
 void AddFxGameSteps();    // SelfTestFxGame.cpp

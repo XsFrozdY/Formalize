@@ -10,9 +10,12 @@
 //   keys.json                      Designer ID -> public key and GitHub login (linked)
 //   users/<login>.json             About page: profile, likes and comments given, mentions, inbox, sent
 //   bans.json                      which logins / entries are banned and whether that can be appealed
+//   verified.json                  who has the Verified badge, and what it takes to ask for one (Store/Badge.h)
 //   renames.json                   name changes the Formalize Manager asked for: { logins: {}, entries: {} }
 // Private admin folder (Admin\ in the private Formalize_Store_Host repository):
 //   bans.json                      logins / ids / entries: { reason, until ("" = for good), appeal }
+//   trusted.json                   { ids: [ Designer IDs ] }: their uploads carry the badge, and native plugins
+//                                  don't wait for a review (every other check still runs)
 //   malicious.txt                  known-malicious SHA-512s: an exact match is a perma-ban
 //   nonces.txt                     used nonces (no replays)
 //   review.jsonl                   pulled entries and reports for the Formalize Manager

@@ -4,7 +4,7 @@ local R = Formalize.Render
 ---------------------------------------------------------------------------
 -- Bar segments: the 20 "bars" of a level. The exporter draws their marks as one picture of the bar's own
 -- shape (marks = { svg, pad }): white lines, every fifth thicker and golden, never in the bar's own colour.
--- They lie above everything else the bar shows, so "I'm 8 bars in" is counted at a glance.
+-- They lie above everything else the bar shows.
 -- Only XP bars (the player's and the pet's) have them, and only 20 or none (Addition.md): the
 -- layer's choice (none written: 20) unless the player has switched the setting xp.segments.
 -- Designs exported before the marks were pictures get plain lines along the bar.

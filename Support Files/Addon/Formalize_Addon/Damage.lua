@@ -128,6 +128,29 @@ function D.On(unit)
     return now
 end
 
+-- What gives resource back for as long as it lasts: drinks, Innervate, Evocation, Mana Tide, Bloodrage. The game's
+-- own names of these spells, so it holds in every language. (A potion is a gain at once: Logic.lua, Anim.lua.)
+local RESTORES = { 430, 431, 432, 1133, 1135, 1137, 22734, 29166, 12051, 16191, 16190, 29131, 2687 }
+local restores
+function D.Restores(unit)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return false end
+    if not restores then
+        restores = {}
+        for _, id in ipairs(RESTORES) do
+            restores[id] = true
+            local ok, n = pcall(GetSpellInfo or function() end, id)
+            if ok and type(n) == "string" then restores[n] = true end
+        end
+    end
+    for i = 1, 40 do
+        local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        if not ok or type(d) ~= "table" then return false end
+        local name, id = Plain(d.name), Plain(d.spellId)
+        if (id and restores[id]) or (name and restores[name]) then return true end
+    end
+    return false
+end
+
 -- A debuff's colours on its bar: its kind of damage, else its type, else "none".
 function D.Look(kind, dtype) return kind or BY_TYPE[tostring(Plain(dtype) or "")] or "none" end
 

@@ -82,6 +82,7 @@ const SkinDefault kSkinDefaults[] = {
     {L"Friend Request", L"AddFriendFrame"},
     {L"Group Invite", L"LFGListInviteDialog;LFGInvitePopup"},
     {L"Recipes and Materials", L"FormalizeRecipes"},
+    {L"Formalize Group Finder", L"FormalizeGroupFinder"},
     {L"Action Bar Setup", L"FormalizeBarLayout"},
 };
 

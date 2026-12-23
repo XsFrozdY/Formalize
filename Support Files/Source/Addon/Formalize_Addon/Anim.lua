@@ -605,7 +605,7 @@ local function Moment(event, sec)
         local mine = {}
         A.moments = A.moments or {}
         A.moments[event] = mine
-        C_Timer.After(sec, function() if A.moments[event] == mine then A.End(event) end end)
+        C_Timer.After(sec, function() if A.moments[event] == mine and not (event == "powergain" and A.restoring) then A.End(event) end end)
     else A.End(event) end
 end
 local lastPower, lastXP, lastLevel
@@ -639,6 +639,11 @@ watch:SetScript("OnEvent", function(_, ev, unit, a2, a3)
         if C_Timer and C_Timer.After then C_Timer.After(3, function() A.End("levelup") end) else A.End("levelup") end
     elseif ev == "UNIT_HEALTH" then if unit == "player" then Health() end
     elseif ev == "UNIT_POWER_UPDATE" then if unit == "player" then Power() Gains("power") end
+    elseif ev == "UNIT_AURA" then   -- drinking, Innervate and the like: a gain for as long as it lasts
+        if unit == "player" and S.Damage and S.Damage.Restores then
+            local on = S.Damage.Restores("player")
+            if on ~= (A.restoring or false) then A.restoring = on A.State("powergain", on) end
+        end
     elseif ev == "PLAYER_XP_UPDATE" then Gains("xp")
     elseif ev == "PLAYER_UPDATE_RESTING" then A.State("resting", IsResting and IsResting() and true or false)
     elseif ev == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
@@ -654,7 +659,7 @@ watch:SetScript("OnEvent", function(_, ev, unit, a2, a3)
     end
 end)
 for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "PLAYER_LEVEL_UP", "UNIT_HEALTH", "UNIT_POWER_UPDATE", "PLAYER_XP_UPDATE",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "PLAYER_LEVEL_UP", "UNIT_HEALTH", "UNIT_POWER_UPDATE", "UNIT_AURA", "PLAYER_XP_UPDATE",
     "PLAYER_UPDATE_RESTING", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "PLAYER_ENTERING_WORLD" }) do
     pcall(watch.RegisterEvent, watch, ev)
 end

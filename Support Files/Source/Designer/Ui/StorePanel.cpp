@@ -46,12 +46,14 @@ void StorePanel::Reload() {
     auto entries = std::make_shared<std::vector<store::Entry>>();
     auto posts = std::make_shared<std::vector<store::pages::Post>>();
     auto err = std::make_shared<std::string>();
-    store::pages::Run([entries, posts, err] {
+    auto badge = std::make_shared<std::vector<std::string>>();
+    store::pages::Run([entries, posts, err, badge] {
         std::string e2;
         store::pages::FetchPosts(*posts, e2);   // (without the store: the posts this Designer came with)
-        store::FetchIndex(*entries, *err);
-    }, [this, entries, posts, err] {
+        store::FetchIndex(*entries, *err, nullptr, badge.get());
+    }, [this, entries, posts, err, badge] {
         index_ = *entries;
+        verified_ = *badge;
         posts_ = *posts;
         status_ = err->empty() ? std::to_string(index_.size()) + " entries" : *err;
         for (auto& e : index_) FetchPreview(e);
@@ -134,6 +136,7 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
     FZ_TRACE();
     const Theme& t = T();
     g.FillRect(c, t.bg);
+    Remember();
     links_.clear();
     Rect body{ c.l, c.t + kTop, c.r, c.b - 22 };
     g.PushClip(body);
@@ -160,7 +163,79 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
     g.FillRect({ c.l, c.b - 22, c.r, c.b }, t.status);
     g.Text(Widen(status_) + (store::pages::Busy() ? L"   \u2022 working\u2026" : L""), { c.l + 10, c.b - 22, c.r - 10, c.b }, 11.f, t.muted);
     if (loggingIn_) PaintLogin(g, c);
+    wheel_.Paint(g);
+    // a place walked back to: down to where it was left, once enough of it is there
+    if (wantScroll_ >= 0) {
+        const double most = std::max(0.0, contentH_ - (c.H() - kTop - 22)), to = std::min(wantScroll_, most);
+        if (most >= wantScroll_ || !store::pages::Busy()) wantScroll_ = -1;
+        if (std::fabs(to - scroll_) > 0.5) { scroll_ = to; Invalidate(); }
+    }
 }
+
+// ------------------------------------------------------------------ back and forward
+
+bool StorePanel::Where::Same(const Where& o) const {
+    FZ_TRACE();
+    return page == o.page && entry == o.entry && user == o.user && tree == o.tree && part == o.part && post == o.post && tab == o.tab;
+}
+
+StorePanel::Where StorePanel::Here() const {
+    FZ_TRACE();
+    Where w;
+    w.page = page_;
+    w.scroll = scroll_;
+    if (page_ == Page::Entry) w.entry = entryId_;
+    if (page_ == Page::User) w.user = user_;
+    if (page_ == Page::Account) w.tab = accountTab_;
+    if (page_ == Page::Home) { w.tree = tree_; w.part = part_; w.post = postId_; }
+    return w;
+}
+
+void StorePanel::Remember() {
+    FZ_TRACE();
+    const Where w = Here();
+    if (at_ >= 0 && trail_[(size_t)at_].Same(w)) { if (wantScroll_ < 0) trail_[(size_t)at_].scroll = w.scroll; return; }
+    trail_.resize((size_t)(at_ + 1));   // somewhere new: what was ahead is gone
+    trail_.push_back(w);
+    if (trail_.size() > 100) trail_.erase(trail_.begin());
+    at_ = (int)trail_.size() - 1;
+}
+
+bool StorePanel::Step(int by) {
+    FZ_TRACE();
+    if (loggingIn_) return false;
+    Remember();
+    const int to = at_ + by;
+    if (to < 0 || to >= (int)trail_.size()) return false;
+    if (Editing()) EndEdit(true);
+    at_ = to;
+    const Where w = trail_[(size_t)to];   // (a copy: opening a page may add to the trail)
+    switch (w.page) {
+    case Page::Entry: LoadEntry(w.entry); break;
+    case Page::User: OpenUser(w.user); break;
+    case Page::Account: accountTab_ = w.tab; Go(w.page); break;
+    case Page::Home:
+        tree_ = w.tree; part_ = w.part;
+        Go(w.page);
+        if (w.post.empty()) ClosePost(); else OpenPost(w.post);
+        break;
+    default: Go(w.page); break;
+    }
+    trail_[(size_t)to].scroll = w.scroll;
+    wantScroll_ = w.scroll;
+    Invalidate();
+    return true;
+}
+
+void StorePanel::Scroll(double by) {
+    FZ_TRACE();
+    const double most = std::max(0.0, contentH_ - (Client().H() - kTop - 22));
+    scroll_ = std::clamp(scroll_ + by, 0.0, most);
+    wantScroll_ = -1;
+    Invalidate();
+}
+
+bool StorePanel::Verified(const std::string& login) const { FZ_TRACE(); return std::find(verified_.begin(), verified_.end(), login) != verified_.end(); }
 
 void StorePanel::PaintTop(Gfx& g, const Rect& r) {
     FZ_TRACE();
@@ -168,6 +243,14 @@ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
     g.FillRect(r, t.toolbar);
     g.Line({ r.l, r.b - 0.5 }, { r.r, r.b - 0.5 }, t.border);
     double x = r.l + 10;
+    // back and forward, also on Mouse Button 4 and 5
+    for (int by : { -1, 1 }) {
+        const Rect b{ x, r.t + 8, x + 28, r.b - 8 };
+        const bool can = by < 0 ? at_ > 0 : at_ + 1 < (int)trail_.size();
+        ui.Button(g, b, by < 0 ? L"\u2190" : L"\u2192", [this, by] { Step(by); }, false, can, by < 0 ? L"Back (Mouse Button 4, or Alt and the left arrow)" : L"Forward (Mouse Button 5, or Alt and the right arrow)");
+        x += 32;
+    }
+    x += 6;
     auto tab = [&](const wchar_t* label, Page p, bool on) {
         double w = g.TextWidth(label, 13.f, true) + 26;
         Rect b{ x, r.t + 8, x + w, r.b - 8 };
@@ -204,16 +287,17 @@ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
 
 void StorePanel::MouseWheel(Vec2, int delta, int) {
     FZ_TRACE();
-    Rect c = Client();
-    double maxScroll = std::max(0.0, contentH_ - (c.H() - kTop - 22));
-    scroll_ = std::clamp(scroll_ - delta / 120.0 * 60, 0.0, maxScroll);
-    Invalidate();
+    Scroll(-delta / 120.0 * 60);
 }
 
-LRESULT StorePanel::Message(UINT m, WPARAM, LPARAM, bool& handled) {
+LRESULT StorePanel::Message(UINT m, WPARAM wp, LPARAM lp, bool& handled) {
     FZ_TRACE();
+    if (!loggingIn_ && wheel_.Handle(*this, m, wp, lp, [this](double by) { Scroll(by); })) { handled = true; return 0; }
+    if (m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK) { Step(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? -1 : 1); handled = true; return TRUE; }
+    if (m == WM_XBUTTONUP) { handled = true; return TRUE; }
+    if (m == WM_SYSKEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT)) { Step(wp == VK_LEFT ? -1 : 1); handled = true; return 0; }
     if (m == kWmStore) { store::pages::Pump(); Invalidate(); handled = true; return 0; }
-    if (m == WM_CLOSE) { ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time
+    if (m == WM_CLOSE) { wheel_.Stop(*this); ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time
     handled = false;
     return 0;
 }

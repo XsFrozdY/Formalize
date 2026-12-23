@@ -27,20 +27,24 @@ void StorePanel::PaintUsers(Gfx& g, Rect r) {
         bool hot = ui.Hot(row);
         g.FillRound(row, 4, hot ? t.panel2 : t.panel);
         g.Text(Widen(u.login), { row.l + 10, row.t, row.l + 300, row.b }, 13.f, t.text, Align::Left, true);
+        if (Verified(u.login)) DrawBadge(g, std::min(row.l + 284, row.l + 16 + g.TextWidth(Widen(u.login), 13.f, true)), row.Center().y, 14);
         g.Text(std::to_wstring(u.entries) + L" entries   \u2665 " + std::to_wstring(u.likes) + L"   \u270E " + std::to_wstring(u.comments),
                { row.l + 300, row.t, row.r - 10, row.b }, 12.f, t.muted);
         std::string login = u.login;
-        ui.Add(row, "user:" + login).click = [this, login] {
-            user_ = login;
-            other_ = Json::Object();
-            auto j = std::make_shared<Json>();
-            store::pages::Run([j, login] { std::string e; store::FetchJson("store/users/" + login + ".json", *j, e); },
-                              [this, j, login] { if (user_ == login && j->IsObject()) other_ = *j; Invalidate(); });
-            Go(Page::User);
-        };
+        ui.Add(row, "user:" + login).click = [this, login] { OpenUser(login); };
         y += 34;
     }
     contentH_ = y - r.t + scroll_ + 20;
+}
+
+void StorePanel::OpenUser(const std::string& login) {
+    FZ_TRACE();
+    user_ = login;
+    other_ = Json::Object();
+    auto j = std::make_shared<Json>();
+    store::pages::Run([j, login] { std::string e; store::FetchJson("store/users/" + login + ".json", *j, e); },
+                      [this, j, login] { if (user_ == login && j->IsObject()) other_ = *j; Invalidate(); });
+    Go(Page::User);
 }
 
 void StorePanel::PaintUser(Gfx& g, Rect r) {
@@ -48,6 +52,21 @@ void StorePanel::PaintUser(Gfx& g, Rect r) {
     const Theme& t = T();
     ui.Button(g, { r.l, r.t, r.l + 80, r.t + 26 }, L"\u2190 Users", [this] { Go(Page::Users); });
     g.Text(Widen(user_), { r.l + 96, r.t, r.r, r.t + 26 }, 18.f, t.text, Align::Left, true);
+    if (Verified(user_)) {
+        const double bx = r.l + 104 + g.TextWidth(Widen(user_), 18.f, true);
+        DrawBadge(g, bx, r.t + 13, 18);
+        g.Text(L"Verified", { bx + 24, r.t, bx + 100, r.t + 26 }, 12.f, t.muted);
+    }
+    const std::string me = store::SignedInAs();
+    if (me != user_) {
+        const std::string who = user_;
+        ui.Button(g, { r.r - 290, r.t, r.r - 150, r.t + 26 }, L"Write a message", [this, who] { Write("", who, "message"); }, false, !me.empty(),
+                  me.empty() ? L"Log in to write to other users." : kPublic);
+        ui.Button(g, { r.r - 140, r.t, r.r, r.t + 26 }, L"Report this user", [this, who] {
+            const std::wstring why = AskPublic(L"Report this user", L"Why are you reporting " + Widen(who) + L"? (needed)");
+            if (!why.empty()) Flag("", "user", who, why);
+        }, false, !me.empty(), me.empty() ? L"Log in to report." : L"");
+    }
     double y = r.t + 40;
     int likes = 0, comments = 0;
     for (auto& e : index_) if (e.login == user_) { likes += e.likes; comments += e.comments; }

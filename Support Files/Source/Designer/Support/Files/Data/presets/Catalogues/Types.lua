@@ -76,6 +76,7 @@ CAT_NEW_FRAMES = {
     { "Windows/Friend Request", "Friend Request" },
     { "Windows/Group Invite", "Group Invite" },
     { "Windows/Recipes and Materials", "Recipes and Materials" },
+    { "Windows/Formalize Group Finder", "Formalize Group Finder" },
     { "Windows/Action Bar Setup", "Action Bar Setup" },
 }
 

@@ -36,10 +36,11 @@ function support(L, name)
     L.fx[#L.fx + 1] = { name = name, support = true, props = {} }
     return L
 end
+-- Its dark edge keeps it apart from any bar, whatever that bar's colour is.
 -- (its shape stands at the top left of its Component, wherever that is when it is written)
 function support_layer(L, name)
     local x0, y0 = box_of(L.obj.nodes)
-    return { obj = { closed = true, filled = true, fill = rgb("#FFFFFF"), stroke = rgb("#FFFFFF"), width = 0, cap = 0, nodes = sized(PICTURE[name](), x0, y0, 16) } }
+    return { obj = { closed = true, filled = true, fill = rgb("#FFFFFF"), stroke = rgb("#0A0F08"), width = name == "Sparkle" and 0.8 or 1.7, cap = 0, nodes = sized(PICTURE[name](), x0, y0, 16) } }
 end
 -- how wide the bar itself is across, how long it is, and whether it bends (a ring): from its area and its outline
 local function across(L)
@@ -73,35 +74,31 @@ local function during(event) return { ["anim.trigger"] = "during", ["anim.event"
 local function n1(v) return num(math.floor(v * 10 + 0.5) / 10) end
 local function per(long, each) return n1(math.max(1.5, long / 100 * each)) end   -- a rate for so many on every 100 px
 
-DOTS = { { "Disease", "dotdisease", "#C29A3A", "#7D5F1C" }, { "Bane and Curse", "dotcurse", "#A24BE8", "#5E1F94" }, { "Poison", "dotpoison", "#5ED62E", "#2C7D12" },
-    { "Bleed", "dotbleed", "#D0141E", "#6E070D" }, { "Spell", "dotspell", "#8AD3D8", "#4A8A90" }, { "Undispellable", "dotother", "#FF3030", "#9A1010" } }
+DOTS = { { "Disease", "dotdisease", "#FFC24A", "#F09A1E" }, { "Bane and Curse", "dotcurse", "#D38BFF", "#B04CFF" }, { "Poison", "dotpoison", "#B4FF3C", "#7DFF1A" },
+    { "Bleed", "dotbleed", "#E0203A", "#B00A22" }, { "Spell", "dotspell", "#9BF6FF", "#4FD8F0" }, { "Undispellable", "dotother", "#FF5A3C", "#FF3030" } }
 
--- A health bar: plus signs while healing works over time or is on its way, skulls in the colour of every damage over time.
+-- A health bar: plus signs while healing works over time or is on its way (they turn into red crosses when that
+-- heal is interrupted), skulls in the colour of every damage over time. Only health bars have these.
 function health_particles(L)
     local w, long = across(L)
-    local k = math.max(6, math.min(w, 26))
-    emit_on(L, "Healing over time", "Plus", rule("hot"), { ["fx.rate"] = per(long, 5), ["fx.life"] = "1.5", ["fx.velocity"] = n1(k * 0.7), ["fx.size0"] = n1(k * 0.62), ["fx.size1"] = n1(k * 0.4),
-        ["effect.color"] = "#F2FF3C", ["fx.colorb"] = "#B4F000", ["fx.halo"] = "0", ["fx.fadeout"] = "35", ["fx.blend"] = "opaque", ["fx.seed"] = "11" })
-    emit_on(L, "Incoming heal", "Plus", rule("healing"), { ["fx.rate"] = per(long, 4), ["fx.life"] = "0.9", ["fx.velocity"] = n1(k * 1.1), ["fx.size0"] = n1(k * 0.3), ["fx.size1"] = n1(k * 0.55),
-        ["effect.color"] = "#F2FFC2", ["fx.colorb"] = "#A6FF4A", ["fx.twinkle"] = "50", ["fx.halo"] = "30", ["fx.blend"] = "add", ["fx.seed"] = "12" })
+    local k = math.max(7, math.min(w, 26))
+    -- (the skulls first: what heals lies on top of them)
     for i, d in ipairs(DOTS) do
-        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 1.7), ["fx.life"] = "1.9", ["fx.velocity"] = n1(k * 0.22), ["fx.spread"] = "360", ["fx.size0"] = n1(k * 0.66), ["fx.size1"] = n1(k * 0.84),
-            ["fx.fadein"] = "14", ["fx.fadeout"] = "30", ["fx.vary"] = "30", ["fx.tilt"] = "34", ["effect.color"] = d[3], ["fx.colorb"] = d[4], ["fx.halo"] = "45", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
+        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 1.2), ["fx.life"] = "1.9", ["fx.velocity"] = n1(k * 0.2), ["fx.spread"] = "360", ["fx.size0"] = n1(k * 0.62), ["fx.size1"] = n1(k * 0.76),
+            ["fx.fadein"] = "12", ["fx.fadeout"] = "25", ["fx.vary"] = "22", ["fx.tilt"] = "34", ["effect.color"] = d[3], ["fx.colorb"] = d[4], ["fx.halo"] = "0", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
     end
+    emit_on(L, "Healing over time", "Plus", rule("hot"), { ["fx.rate"] = per(long, 4), ["fx.life"] = "1.6", ["fx.velocity"] = n1(k * 0.6), ["fx.size0"] = n1(k * 0.8), ["fx.size1"] = n1(k * 0.55),
+        ["effect.color"] = "#FFFF6A", ["fx.colorb"] = "#D2FF2A", ["fx.halo"] = "0", ["fx.vary"] = "40", ["fx.fadeout"] = "30", ["fx.blend"] = "opaque", ["fx.seed"] = "11" })
+    emit_on(L, "Incoming heal", "Plus", rule("healing"), { ["fx.rate"] = per(long, 3.4), ["fx.life"] = "1", ["fx.velocity"] = n1(k * 0.9), ["fx.size0"] = n1(k * 0.5), ["fx.size1"] = n1(k * 0.85),
+        ["effect.color"] = "#FFFFFF", ["fx.colorb"] = "#D2FFC2", ["fx.halo"] = "0", ["fx.vary"] = "35", ["fx.fadeout"] = "30", ["fx.blend"] = "opaque", ["fx.seed"] = "12" })
+    emit_on(L, "Heal interrupted", "Plus", rule("healbroken"), { ["fx.rate"] = per(long, 9), ["fx.life"] = "0.9", ["fx.velocity"] = "0", ["fx.size0"] = n1(k * 0.8), ["fx.size1"] = n1(k * 0.8),
+        ["effect.color"] = "#FF8A5A", ["fx.colorb"] = "#FF1E1E", ["fx.turnspeed"] = "100", ["fx.fadein"] = "5", ["fx.halo"] = "0", ["fx.vary"] = "35", ["fx.fadeout"] = "40", ["fx.blend"] = "opaque", ["fx.seed"] = "13" })
 end
--- A resource bar: sparkles that run with it while it fills. An XP bar does the same for the second of a gain.
+-- A resource bar: sparkles that run with it while it fills (a drink, a potion, Innervate, energy coming back). An XP bar does the same for the second of a gain.
 function gain_particles(L, event, light, deep)
     local w, long = across(L)
     local k = math.max(6, math.min(w, 24))
     local each = event == "xpgain" and 14 or 17
     emit_on(L, event == "xpgain" and "XP gained" or "Resource gained", "Sparkle", during(event), { ["fx.rate"] = per(long, each), ["fx.life"] = "0.9", ["fx.velocity"] = n1(k * 2.4), ["fx.dir"] = "90", ["fx.spread"] = "24",
-        ["fx.size0"] = n1(k * 1.05), ["fx.size1"] = n1(k * 0.5), ["fx.vary"] = "75", ["fx.twinkle"] = "45", ["fx.halo"] = "60", ["fx.tilt"] = "20", ["effect.color"] = light, ["fx.colorb"] = deep, ["fx.blend"] = "add", ["fx.seed"] = "31" })
-end
--- A row of a debuff list: the skulls of its own kind of damage. One that only weakens has none.
-function debuff_particles(L)
-    local w, long = across(L)
-    for i, d in ipairs(DOTS) do
-        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 3.6), ["fx.life"] = "1.7", ["fx.velocity"] = n1(w * 0.22), ["fx.spread"] = "360", ["fx.size0"] = n1(w * 0.6), ["fx.size1"] = n1(w * 0.74), ["fx.vary"] = "35", ["fx.tilt"] = "34",
-            ["effect.color"] = d[3], ["fx.colorb"] = d[3], ["fx.halo"] = "35", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
-    end
+        ["fx.size0"] = n1(k * 1.45), ["fx.size1"] = n1(k * 0.8), ["fx.vary"] = "60", ["fx.twinkle"] = "25", ["fx.halo"] = "40", ["fx.tilt"] = "20", ["effect.color"] = light, ["fx.colorb"] = deep, ["fx.blend"] = "opaque", ["fx.seed"] = "31" })
 end

@@ -76,7 +76,18 @@ local ASK = {
     pvp = { ev = { "UNIT_FACTION", "PLAYER_FLAGS_CHANGED" }, fn = function(u) return Call(UnitIsPVP, u) end },
     hot = { ev = { "UNIT_AURA" }, fn = function(u) return S.Damage ~= nil and S.Damage.On(u).hot end },
     healing = { ev = { "UNIT_HEAL_PREDICTION" }, fn = function(u) return (tonumber((Call(UnitGetIncomingHeals, u))) or 0) > 0 end },
-    powergain = { ev = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }, fn = function(u, _, q)
+    -- the heal that was on its way is gone, and at that same moment somebody's cast was broken off
+    healbroken = { ev = { "UNIT_HEAL_PREDICTION" }, anycast = true, fn = function(u, _, q)
+        local t, now = GetTime and GetTime() or 0, tonumber((Call(UnitGetIncomingHeals, u))) or 0
+        if (q.heal or 0) > 0 and now <= 0 then q.lost = t end
+        q.heal = now
+        if q.lost and L.broke and math.abs(q.lost - L.broke) <= 0.4 and t - q.lost < 1 and q.said ~= q.lost then
+            q.said, q.gain = q.lost, t
+            if C_Timer and C_Timer.After then C_Timer.After(L.BROKEN + 0.02, function() L.Again(q) end) end
+        end
+        return q.gain ~= nil and t - q.gain < L.BROKEN end },
+    powergain = { ev = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_AURA" }, fn = function(u, _, q)
+        if S.Damage and S.Damage.Restores(u) then return true end
         local now, most = tonumber((Call(UnitPower, u))), tonumber((Call(UnitPowerMax, u)))
         return L.Gained(q, now, tostring((Call(UnitGUID, u))) .. tostring((Call(UnitPowerType, u))), most and most * 0.03) end },
     xpgain = { ev = { "PLAYER_XP_UPDATE" }, fn = function(_, _, q)
@@ -91,6 +102,7 @@ end
 -- Whether a number of a question went up in the last second. who: of whom it is (another one: start over);
 -- least: smaller steps don't count (mana that ticks back); level: a new one counts as a gain too.
 L.GAIN = 1.2
+L.BROKEN = 0.5
 function L.Gained(q, now, who, least, level)
     local t = GetTime and GetTime() or 0
     if now then
@@ -149,6 +161,7 @@ local function Question(whom, trigger, text)
     q = { whom = whom, ask = ask, text = text, now = false }
     L.questions[key] = q
     for _, e in ipairs(ask.ev or {}) do On(e, q) end
+    if ask.anycast then On("UNIT_SPELLCAST_INTERRUPTED", q) end
     for _, e in ipairs(WHO[whom] or {}) do On(e, q) end
     On("PLAYER_ENTERING_WORLD", q)
     if ask.poll or whom == "mouseover" or whom == "targettarget" then
@@ -248,9 +261,11 @@ function L.Again(q)
 end
 watch:SetScript("OnEvent", function(_, event, unit)
     if S.Damage and (event == "UNIT_AURA" or event:sub(1, 5) ~= "UNIT_") then S.Damage.Forget(event == "UNIT_AURA" and type(unit) == "string" and unit or nil) end
+    local broke = event == "UNIT_SPELLCAST_INTERRUPTED"
+    if broke then L.broke = GetTime and GetTime() or 0 end
     for _, q in ipairs(byEvent[event] or {}) do
         -- another unit's event changes nothing for this one ("party" and the like ask all of them)
-        if type(unit) ~= "string" or event:sub(1, 5) ~= "UNIT_" or q.whom == unit or MANY[q.whom] or q.whom == "targettarget" or event == "UNIT_PET" then Look(q) end
+        if type(unit) ~= "string" or event:sub(1, 5) ~= "UNIT_" or q.whom == unit or (broke and q.ask.anycast) or MANY[q.whom] or q.whom == "targettarget" or event == "UNIT_PET" then Look(q) end
     end
     if changed then FollowAll() end
 end)

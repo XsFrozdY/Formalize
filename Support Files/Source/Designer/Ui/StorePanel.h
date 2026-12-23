@@ -7,6 +7,8 @@
 #include "Store/Pages.h"
 #include "Store/CodeLog.h"
 #include "Store/SafeText.h"
+#include "Store/Badge.h"
+#include "Ui/AutoScroll.h"
 #include "Ui/Panel.h"
 #include <map>
 #include <memory>
@@ -27,6 +29,19 @@ public:
     void Go(Page p);
     Page Current() const { return page_; }
 
+    // Back and forward through what was open (Mouse Button 4 and 5, Alt+Left and Alt+Right). Every place is
+    // remembered as it is drawn, so whatever leads somewhere can be walked back.
+    struct Where { Page page = Page::Generated; std::string entry, user, tree, part, post, tab; double scroll = 0; bool Same(const Where& o) const; };
+    bool Step(int by);                // -1 back, 1 forward; false when there is nothing there
+    Where Here() const;
+    std::vector<Where> trail_;
+    int at_ = -1;
+    // The red stars: how many there are, and taking them all off (Home).
+    int Stars() const;
+    void ClearStars();
+    void Scroll(double by);
+    AutoScroll wheel_;                // Mouse 3
+
     // state the pages draw (also read by the self-test)
     std::vector<store::Entry> index_;
     std::vector<store::pages::Post> posts_;
@@ -46,7 +61,7 @@ public:
     void OpenCodeFile(int i);
     void ClosePost();
     std::vector<std::string> likedBy_;
-    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; };
+    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; int number = 0; };
     std::vector<Comment> comments_;
     std::vector<store::safetext::Block> description_;
     bool reported_ = false;
@@ -58,7 +73,10 @@ public:
     // account pages
     std::string accountTab_ = "About";
     Json me_ = Json::Object(), bans_ = Json::Object(), other_ = Json::Object();   // my users file, public bans, the shown user's file
-    std::vector<std::string> myBannedEntries_;
+    std::vector<std::string> myBannedEntries_, verified_;   // verified_: the logins with the badge
+    Json badges_ = Json::Object();                        // store/verified.json, for the badge's page
+    bool Verified(const std::string& login) const;
+    void AskBadge(const std::wstring& why);
     Json renames_ = Json::Object();                       // the Formalize Manager's name changes
     std::map<std::string, std::wstring> renameDraft_;
     void SendRename(const std::string& entry, const std::wstring& name);
@@ -74,6 +92,12 @@ public:
 
     // actions (buttons call these; the self-test too)
     void OpenEntry(const std::string& id);
+    void OpenUser(const std::string& login);
+    // Messages, reports and requests. All of them are public files of the store; every box that asks for
+    // words says so first.
+    std::wstring AskPublic(const std::wstring& title, const std::wstring& prompt);
+    void Write(const std::string& entry, const std::string& login, const char* type, int answers = 0);
+    void Flag(const std::string& entry, const char* what, const std::string& number, const std::wstring& reason);   // a comment, a message, a user
     void Install(const std::string& id);
     void UpdateItems(bool all);
     void DeleteItems(bool all);
@@ -98,6 +122,10 @@ protected:
 private:
     Page page_ = Page::Generated;
     double scroll_ = 0, contentH_ = 0;
+    double wantScroll_ = -1;                                    // where a place walked back to was left
+    void LoadEntry(const std::string& id);
+
+    void Remember();
     HWND owner_ = nullptr;
     std::vector<store::safetext::LinkHit> links_;
     // previews: PNG bytes by entry id, and their bitmaps for the current render target
@@ -120,6 +148,8 @@ private:
     void PaintGenerated(Gfx& g, Rect r);
     void PaintUsers(Gfx& g, Rect r);
     void PaintUser(Gfx& g, Rect r);
+    double PaintBadge(Gfx& g, const Rect& r);                   // the Verified badge's page (Ui/StorePages/Badge.cpp)
+    void MessageButtons(Gfx& g, const Rect& r, const Json& m, bool inbox);
     void PaintEntry(Gfx& g, Rect r);
     void PaintMyStuff(Gfx& g, Rect r);
     void PaintAccount(Gfx& g, Rect r);

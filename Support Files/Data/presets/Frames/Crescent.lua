@@ -40,7 +40,7 @@ function crescent(S, unit, o)
     L[#L + 1] = label("Resource Text", 0, m + 17, x, m + 31, (power_texts(unit)), 10, "RIGHT")
     if o.xp then
         L[#L + 1] = label("XP Percent", 0, m + 35, x, m + 49, tok("player", "xp.percent"), 10, "RIGHT", XP)
-        L[#L + 1] = label("XP Bars Text", 0, m + 49, x, m + 62, tok("player", "xp.bars"), 9, "RIGHT", WHITE)
+        L[#L + 1] = label("XP Text", 0, m + 49, x, m + 62, "{uf.player.xp} {uf.player.xp.rested}", 9, "RIGHT")
     end
     local b = y + 16 + 290 + 18
     L[#L + 1] = spell_icon(W - 126, b, 16, unit)

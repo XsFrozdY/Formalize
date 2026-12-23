@@ -1,4 +1,4 @@
-"I'm three bars in" means something again: the XP bar shows its 20 marks clearly, with a golden one every fifth.
+Your XP bar shows its 20 marks clearly, with a golden one every fifth. The numbers and the percentage tell you the rest.
 
 The red flash when your health is low now hugs the shape of your frame instead of being a plain box. And the cast time ticks smoothly.
 

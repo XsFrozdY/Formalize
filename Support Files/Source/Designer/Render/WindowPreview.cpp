@@ -71,6 +71,7 @@ const std::map<std::string, Look>& Looks() {
         { "In-game Tests", { K::List, { L"Passed  \u2022  Player Frame shows your health", L"Passed  \u2022  Action bars fire in combat", L"Passed  \u2022  Mini map turns", L"Waiting  \u2022  Join a group for the party test" }, { L"Run all", L"Copy the report" } } },
         { "Forever Bugs", { K::List, { L"No errors in this session", L"Earlier  \u2022  2 warnings" }, { L"Copy", L"Clear" } } },
         { "Design Chooser", { K::List, { L"Halo Animated", L"Plume Static", L"Healer Animated", L"Minimal Static" }, { L"Use this design" } } },
+        { "Formalize Group Finder", { K::Split, { L"Everywhere  12", L"The Deadmines  4", L"Wailing Caverns  3", L"Scarlet Monastery  3", L"Uldaman  2" }, { L"The Deadmines  -  needs Healer", L"Wailing Caverns  -  needs Tank, Damage", L"Uldaman  -  Healer", L"", L"LF1M The Deadmines, need healer" } } },
         { "Alt Overview", { K::List, { L"Aileena Falanaar  \u2022  60 Druid  \u2022  1 284g", L"Nightpaw  \u2022  42 Hunter  \u2022  96g", L"Mirelle Ashford  \u2022  18 Mage  \u2022  4g" }, {} } },
         { "AddOn List", { K::Options, {}, { L"Formalize Addon", L"All characters", L"Load out of date AddOns" } } },
         { "Key Bindings", { K::List, { L"Move forward  \u2022  W", L"Jump  \u2022  Space", L"Action Button 1  \u2022  1", L"Action Button 2  \u2022  2", L"Open all bags  \u2022  B", L"World map  \u2022  M" }, { L"Unbind", L"Default", L"Okay" } } },

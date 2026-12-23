@@ -62,25 +62,45 @@ void AddToolSteps() {
               std::string(zoomed ? "" : "no zoom ") + (middle ? "" : "no middle pan ") + (nav ? "" : "no Navigate pan ") + (reset ? "" : "no reset"));
     });
 
-    // 1.2 Snapping: "+" marks within 3 screen px, Shift = free, separate width/height with link, 0 = off, on/off.
+    // 1.2 Snapping: always onto the nearest step, each direction on its own; visible marks pull within the tolerance;
+    // Shift = free, separate width/height with link, 0 = off, on/off. Then with a real drag.
     st.push_back([&] {
         Options& o = app().opt;
         Options keep = o;
         o.snapOn = true; o.snapW = 100; o.snapH = 100; o.snapLink = true; o.snapTolerance = 3;   // marks far apart at any zoom
         double px = 1.0 / c.zoom;                       // one screen pixel in world units
         bool closeBy = Near(c.Snap({ 100 + 2 * px, 200 - 2 * px }, 0), { 100, 200 }, 1e-6);
-        Vec2 far0{ 100 + 4.5 * px, 200 };
-        bool farAway = Near(c.Snap(far0, 0), far0, 1e-6);
+        bool farAway = Near(c.Snap({ 140, 260 }, 0), { 100, 300 }, 1e-6) && Near(c.Snap({ 100 + 20 * px, 249 }, 0), { 100, 200 }, 1e-6);
         bool shift = Near(c.Snap({ 100 + 2 * px, 200 }, (int)Mods::Shift), { 100 + 2 * px, 200 }, 1e-6);
         o.snapLink = false; o.snapH = 250;
         bool sepY = Near(c.Snap({ 100, 250 + 2 * px }, 0), { 100, 250 }, 1e-6);
-        bool notOnY = std::fabs(c.Snap({ 100, 125 + 2 * px }, 0).y - (125 + 2 * px)) < 1e-6;
+        bool notOnY = std::fabs(c.Snap({ 100, 200 }, 0).y - 250) < 1e-6;   // (the height's own steps)
         o.snapW = 0;
         bool zeroOff = std::fabs(c.Snap({ 100 + 2 * px, 250 }, 0).x - (100 + 2 * px)) < 1e-6;
         o.snapW = 100; o.snapOn = false;
         bool off = Near(c.Snap({ 100 + 2 * px, 200 }, 0), { 100 + 2 * px, 200 }, 1e-6);
         o = keep;
-        Check(closeBy && farAway && shift, "Snap: to a \"+\" within 3 px, not further, Shift turns it off",
+        // with the real mouse: what is drawn and what is dragged lands on the grid, wherever the pointer was
+        o.snapOn = true; o.snapW = 30; o.snapLink = true;
+        app().SelectNone();
+        app().SetTool(ToolId::Draw);
+        Click(c, W(1507, 893)); Click(c, W(1571, 931));
+        app().ActiveTool()->Key(c, VK_RETURN, 0, true);
+        Node* line = app().Primary();
+        const auto on = [&](Vec2 p) { return Near({ std::round(p.x / 30) * 30, std::round(p.y / 30) * 30 }, p, 1e-6); };
+        const bool drawn = line && line->shape && line->shape->points.size() == 2 && on(line->shape->points[0].p) && on(line->shape->points[1].p);
+        bool dragged = false;
+        if (drawn) {
+            app().SetTool(ToolId::Select);
+            const Vec2 m = (line->shape->points[0].p + line->shape->points[1].p) * 0.5, was = line->shape->points[0].p;
+            Drag(c, W(m.x, m.y), W(m.x + 47, m.y - 38));
+            line = app().Primary();
+            dragged = line && line->shape && on(line->shape->points[0].p) && Dist(line->shape->points[0].p, was) > 20;
+        }
+        if (line) app().DeleteSelection();
+        o = keep;
+        Check(drawn && dragged, "Snap: what is drawn or dragged with the mouse lands on the grid", std::string(drawn ? "" : "drawn ") + (dragged ? "" : "dragged"));
+        Check(closeBy && farAway && shift, "Snap: from anywhere to the nearest step, Shift turns it off",
               std::string(closeBy ? "" : "near ") + (farAway ? "" : "far ") + (shift ? "" : "shift"));
         Check(sepY && notOnY && zeroOff && off, "Snap: separate width and height, 0 = off, Grid Snap off",
               std::string(sepY ? "" : "sepY ") + (notOnY ? "" : "notOnY ") + (zeroOff ? "" : "zeroOff ") + (off ? "" : "off"));

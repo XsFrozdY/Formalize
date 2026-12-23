@@ -19,8 +19,8 @@ function FRAME.Thin(S, unit, W, H, o)
         local nm, v = bar_text(what, unit)
         local xa = what == "cast" and 6 + fs + 8 or 6
         if what == "cast" then L[#L + 1] = spell_icon(6, y - fs - 4, fs + 4 + h, unit) end
-        L[#L + 1] = label(nm, xa, y - fs - 4, W - 60, y - 1, v, fs, "LEFT", what == "health" and WHITE or BARS[what][3]())
-        L[#L + 1] = label(PCT[what][1], W - 60, y - fs - 4, W - 6, y - 1, tok(unit, PCT[what][2]), fs, "RIGHT", BARS[what][3]())
+        L[#L + 1] = label(nm, xa, y - fs - 4, W - 60, y - 1, v, fs, "LEFT", what == "health" and WHITE or BARS[what][5]())
+        L[#L + 1] = label(PCT[what][1], W - 60, y - fs - 4, W - 6, y - 1, tok(unit, PCT[what][2]), fs, "RIGHT", BARS[what][5]())
         L[#L + 1] = ubar(what, unit, rect(xa, y, W - 6, y + h), { xa, y + h / 2 }, { W - 6, y + h / 2 })
         y = y + h + 14
     end

@@ -5,6 +5,7 @@
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Doc/Document.h"
+#include "Store/Badge.h"
 #include "Store/Meta.h"
 #include "Store/Protocol.h"
 #include "Store/Signing.h"
@@ -69,12 +70,14 @@ long long Seconds(const std::string& t) {
 
 struct State {
     fs::path store, admin;
-    Json parts, keys, bans, index, renames;   // renames: the Formalize Manager's forced name changes
+    Json parts, keys, bans, index, renames, verified;   // renames: the Formalize Manager's forced name changes
+    std::set<std::string> trusted;                      // Designer IDs whose uploads carry the badge
     std::set<std::string> nonces, malicious, removed;   // removed: content the Formalize Manager took out
     std::string now;
     long long nowS = 0;
     bool storeChanged = false, adminChanged = false;
     std::string newNonces, review, log;
+    bool trusting = false;   // this upload comes from a trusted Designer
     int approving = 0;   // the Formalize Manager approves this quarantined issue: its native plugins may go in
     upload::Bytes signSeed, signPub;   // the store's signing key (FZ_STORE_SIGN_KEY), when set up
     bool canSign = false;
@@ -198,7 +201,7 @@ std::string CheckPackage(const State& s, const upload::Policy& policy, const std
             upload::Bytes b;
             upload::ExtractZipEntry(raw, e, b, nr);
             if (ends(".fdpi") || ends(".fbpi") || ends(".dll")) {
-                if (!s.approving) {
+                if (!s.approving && !s.trusting) {
                     review = true;
                     why = "\n- NATIVE_PLUGIN: " + e.name + " (native plugins wait in quarantine for review)";
                     return "native plugins are never approved automatically; it was sent for review";
@@ -394,6 +397,110 @@ void Review(State& s, int number, const std::string& login, const std::string& w
     s.adminChanged = true;
 }
 
+// What the badge's list is checked against.
+badge::Facts FactsOf(const State& s, const Json& user) {
+    FZ_TRACE();
+    const std::string login = user.Get("login").Str();
+    badge::Facts f;
+    f.banned = Banned(s, "logins", login) != nullptr;
+    f.renaming = s.renames.Get("logins").Get(login).IsObject();
+    f.about = !user.Get("profile").Get("name").Str().empty() && !user.Get("profile").Get("note").Str().empty();
+    std::error_code ec;
+    for (auto& d : fs::directory_iterator(s.store / "entries", ec)) {
+        const Json m = ReadJson(d.path() / "meta.json", Json::Object());
+        if (m.Get("login").Str() != login) continue;
+        const std::string id = m.Get("id").Str();
+        if (Banned(s, "entries", id)) { f.banned = true; continue; }
+        if (s.renames.Get("entries").Get(id).IsObject()) f.renaming = true;
+        if (m.Get("store_made").AsBool(false)) continue;   // (put together from others' parts)
+        ++f.uploads;
+        for (auto& l : m.Get("likes").Items()) if (l.Str() != login) ++f.likes;
+        const long long at = Seconds(m.Get("created").Str());
+        if (at > 0) f.days = std::max(f.days, (int)((s.nowS - at) / 86400));
+    }
+    return f;
+}
+
+// Bug reports, feature requests and plain messages: into the receiver's Inbox and the sender's Sent. These
+// files are public (the Designer says so wherever something is written).
+Outcome SendMessage(State& s, const Issue& is, const Action& a, const Json& m) {
+    FZ_TRACE();
+    Outcome o;
+    o.number = is.number;
+    auto F = [&](const char* k) { auto it = a.fields.find(k); return it == a.fields.end() ? std::string() : it->second; };
+    auto reject = [&](const std::string& why) { o.comment = "Not accepted: " + why; o.label = "rejected"; return o; };
+    const std::string type = F("type"), id = F("entry"), text = OneLine(F("reason"), 1000);
+    const std::string kind = type == "bug" ? "bug report" : type == "request" ? "feature request" : "message";
+    const std::string to = m.IsObject() ? m.Get("login").Str() : F("user");
+    if (!id.empty() && !m.IsObject()) return reject("there is no entry " + upload::Quote(id));
+    std::error_code ec;
+    if (!SafeLogin(to) || (!m.IsObject() && !fs::exists(s.store / "users" / fs::u8path(to + ".json"), ec))) return reject("there is no such user in the store");
+    if (text.size() < 3) return reject("there is nothing in it");
+    Json msg = Json::Object();
+    msg.Set("id", is.number);
+    msg.Set("kind", kind);
+    msg.Set("from", is.login);
+    msg.Set("to", to);
+    msg.Set("entry", id);
+    msg.Set("text", text);
+    msg.Set("element", OneLine(F("element"), 200));
+    msg.Set("element_id", OneLine(F("element_id"), 8));
+    std::string att = F("attached");   // an attached Formalize report keeps its lines (plain text, at most 4000 characters)
+    for (char& c : att) if ((unsigned char)c < 32 && c != '\n') c = ' ';
+    if (att.size() > 4000 || !upload::ValidUtf8(att)) att.clear();
+    msg.Set("attached", att);
+    msg.Set("name", m.IsObject() ? m.Get("name").Str() : "");
+    msg.Set("time", s.now);
+    if (!F("answers").empty() && F("answers").size() < 12) msg.Set("answers", std::atoi(F("answers").c_str()));
+    Json owner = User(s, to);
+    Append(owner, "inbox", msg);
+    SaveUser(s, owner);
+    Json me = User(s, is.login);
+    Append(me, "sent", msg);
+    SaveUser(s, me);
+    // the Formalize Manager gets reports and requests, not what people write each other
+    if (type != "message") Review(s, is.number, is.login, kind + (id.empty() ? " user " + to : " entry " + id), text);
+    o.accepted = true; o.label = "accepted"; o.comment = m.IsObject() ? "Sent to the uploader." : "Sent.";
+    return o;
+}
+
+// About one message of your own Inbox or Sent: a report, or "the Designer can't do this yet" on a request.
+Outcome AboutMessage(State& s, const Issue& is, const Action& a) {
+    FZ_TRACE();
+    Outcome o;
+    o.number = is.number;
+    auto F = [&](const char* k) { auto it = a.fields.find(k); return it == a.fields.end() ? std::string() : it->second; };
+    auto reject = [&](const std::string& why) { o.comment = "Not accepted: " + why; o.label = "rejected"; return o; };
+    Json me = User(s, is.login);
+    const std::string number = F("message"), why = OneLine(F("reason"), 1000);
+    const bool cant = F("type") == "cant";
+    Json msg;
+    for (const char* list : { "inbox", "sent" })
+        for (auto& x : me.Get(list).Items()) if (std::to_string(x.Get("id").AsInt()) == number && (!cant || std::string(list) == "inbox")) msg = x;
+    if (!msg.IsObject()) return reject("that message isn't one of yours");
+    const std::string from = msg.Get("from").Str(), entry = msg.Get("entry").Str(), quote = "\"" + msg.Get("text").Str() + "\"";
+    const std::string at = entry.empty() ? " user " + from : " entry " + entry;
+    if (!cant) {
+        if (why.size() < 3) return reject("a report needs a reason");
+        Review(s, is.number, is.login, "report message " + number + " of " + from + at, quote + "\n" + why);
+        o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
+        return o;
+    }
+    if (msg.Get("kind").Str() != "feature request") return reject("only a feature request can wait for the Designer");
+    if (!msg.Get("state").Str().empty()) return reject("this request is already waiting for the Designer");
+    // both sides see that it waits for the Designer
+    auto mark = [&](Json u, const char* list) {
+        for (auto& kv : u.Members())
+            if (kv.first == list) for (auto& x : kv.second.Items()) if (std::to_string(x.Get("id").AsInt()) == number) x.Set("state", "waits for the Designer");
+        SaveUser(s, u);
+    };
+    mark(me, "inbox");
+    mark(User(s, from), "sent");
+    Review(s, is.number, is.login, "designer request " + number + " of " + from + at, quote + "\n" + why);
+    o.accepted = true; o.label = "accepted"; o.comment = "Sent to Formalize's author. You get a message once the Designer can do it.";
+    return o;
+}
+
 Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     FZ_TRACE();
     Outcome o;
@@ -478,6 +585,21 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         o.accepted = true; o.label = "accepted"; o.comment = "Your About page was updated.";
         return o;
     }
+    if (a.kind == "verify") {
+        if (badge::Has(s.verified, is.login)) return reject("you already have the Verified badge");
+        const Json u = User(s, is.login);
+        if (u.Get("badge").Get("state").Str() == "asked") return reject("your request for the badge is still waiting");
+        const auto list = badge::Check(FactsOf(s, u), s.verified);
+        if (!badge::AllMet(list)) return reject("not everything on the badge's list is there yet:\n" + badge::InWords(list));
+        Review(s, is.number, is.login, "verified badge user " + is.login, badge::InWords(list) + "\n" + OneLine(F("text"), 1000));
+        Json n = u, b = Json::Object();
+        b.Set("state", "asked");
+        b.Set("time", s.now);
+        n.Set("badge", b);
+        SaveUser(s, n);
+        o.accepted = true; o.label = "review"; o.comment = "Your request for the Verified badge was sent to the store's author.";
+        return o;
+    }
     if (a.kind == "appeal") {
         const Json* b = !F("entry").empty() ? Banned(s, "entries", F("entry")) : bl ? bl : bi;
         if (!b) return reject("there is no ban to appeal");
@@ -499,6 +621,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         }
         if (Banned(s, "entries", id)) return reject("this entry is banned", "banned");
         Checked c;
+        s.trusting = s.trusted.count(a.designerId) > 0;   // (the request is signed by it: nobody else can say so)
         bool malicious = false, review = false;
         std::string why;
         std::string bad = CheckPackage(s, policy, is.packageBase64, F("sha512"), c, malicious, review, why);
@@ -583,6 +706,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         for (auto& e : madeFrom) from.Push(e);
         m.Set("made_from", from);
         m.Set("issue", is.number);
+        m.Set("verified", s.trusting);
         if (a.kind == "update") FreeParts(s, id);
         ClaimParts(s, is.login, id, c);
         WritePackage(s, id, c);
@@ -642,38 +766,25 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     }
     std::string id = F("entry");
     Json m = id.empty() ? Json() : Meta(s, id);
+    if (a.kind == "report" && (F("type") == "bug" || F("type") == "request" || F("type") == "message")) return SendMessage(s, is, a, m);
+    if (a.kind == "report" && !F("message").empty()) return AboutMessage(s, is, a);
+    if (a.kind == "report" && !F("comment").empty()) {
+        if (!m.IsObject()) return reject("there is no entry " + upload::Quote(id));
+        if (OneLine(F("reason"), 1000).size() < 3) return reject("a report needs a reason");
+        for (auto& c : m.Get("comments").Items()) {
+            if (std::to_string(c.Get("issue").AsInt()) != F("comment")) continue;
+            Review(s, is.number, is.login, "report comment " + F("comment") + " of " + c.Get("login").Str() + " on entry " + id,
+                   "\"" + OneLine(c.Get("text").Str(), 600) + "\"\n" + OneLine(F("reason"), 1000));
+            o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
+            return o;
+        }
+        return reject("that comment isn't there (any more)");
+    }
     if (a.kind == "report") {
         if (!m.IsObject() && F("user").empty()) return reject("nothing to report");
         if (OneLine(F("reason"), 1000).size() < 3) return reject("a report needs a reason");
-        Review(s, is.number, is.login, (F("type") == "bug" ? "bug report " : "report ") + (id.empty() ? "user " + OneLine(F("user"), 40) : "entry " + id),
-               OneLine(F("reason"), 1000));
-        if (F("type") == "bug" && m.IsObject()) {
-            // a bug report or missing feature goes to the uploader's Inbox (not a private chat)
-            Json msg = Json::Object();
-            msg.Set("kind", "bug report");
-            msg.Set("from", is.login);
-            msg.Set("to", m.Get("login").Str());
-            msg.Set("entry", id);
-            msg.Set("text", OneLine(F("reason"), 1000));
-            msg.Set("element", OneLine(F("element"), 200));
-            msg.Set("element_id", OneLine(F("element_id"), 8));
-            {
-                // an attached Formalize report keeps its lines (plain text, at most 4000 characters)
-                std::string att = F("attached");
-                for (char& c : att) if ((unsigned char)c < 32 && c != '\n') c = ' ';
-                if (att.size() > 4000 || !upload::ValidUtf8(att)) att.clear();
-                msg.Set("attached", att);
-            }
-            msg.Set("name", m.Get("name").Str());
-            msg.Set("time", s.now);
-            Json owner = User(s, m.Get("login").Str());
-            Append(owner, "inbox", msg);
-            SaveUser(s, owner);
-            Json me = User(s, is.login);
-            Append(me, "sent", msg);
-            SaveUser(s, me);
-        }
-        o.accepted = true; o.label = "accepted"; o.comment = F("type") == "bug" ? "Sent to the uploader." : "Reported. Thank you.";
+        Review(s, is.number, is.login, "report " + (id.empty() ? "user " + OneLine(F("user"), 40) : "entry " + id), OneLine(F("reason"), 1000));
+        o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
         return o;
     }
     if (!m.IsObject()) return reject("there is no entry " + upload::Quote(id));
@@ -765,6 +876,7 @@ void RebuildIndex(State& s) {
                                "components", "frames", "store_made", "made_from" })
             e.Set(k, m.Get(k));
         e.Set("views", (int)m.Get("viewers").size());
+        e.Set("verified", m.Get("verified").AsBool(false) || badge::Has(s.verified, m.Get("login").Str()));
         std::string display = User(s, m.Get("login").Str()).Get("display").Str();
         e.Set("author", display.empty() ? m.Get("login").Str() : display);
         e.Set("downloads", (int)m.Get("downloaders").size());
@@ -780,6 +892,9 @@ void RebuildIndex(State& s) {
     idx.Set("updated", s.now);
     // the live scan policy's version: a Designer that has another fetches store/policy.json
     idx.Set("policy_version", ReadJson(s.store / "policy.json", Json::Object()).Get("policy_version").Str());
+    Json have = Json::Array();
+    for (auto& kv : s.verified.Get("logins").Members()) have.Push(kv.first);
+    idx.Set("verified", have);
     idx.Set("entries", list);
     WriteText(s.store / "index.json", idx.Dump(true) + "\n");
 }
@@ -858,6 +973,9 @@ void LoadState(State& s, const std::string& storeDir, const std::string& adminDi
     s.keys = ReadJson(s.store / "keys.json", Json::Object());
     s.bans = ReadJson(s.admin / "bans.json", Json::Object());
     s.renames = ReadJson(s.store / "renames.json", Json::Object());
+    s.verified = ReadJson(s.store / "verified.json", Json::Object());
+    const Json trusted = ReadJson(s.admin / "trusted.json", Json::Object());
+    for (auto& id : trusted.Get("ids").Items()) s.trusted.insert(id.Str());
     for (const std::string& l : Split(ReadText(s.admin / "nonces.txt"), '\n')) if (!l.empty()) s.nonces.insert(l);
     for (std::string l : Split(ReadText(s.admin / "malicious.txt"), '\n')) {
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();

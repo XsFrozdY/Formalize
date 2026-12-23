@@ -318,7 +318,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
         return row
     end
     -- Every objective bar has the same size (barW x barH, worked out once above) and place (under
-    -- its name, at the objective indent); the texts on it are clipped to it, so neither a long
+    -- its name, at the objective indent); its numbers end the name's line, never on the bar, and neither a long
     -- objective name nor long numbers can change it.
     state.barW, state.barH = barW, barH
     local function Bar(row)
@@ -330,20 +330,21 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
                 bar = Rr.KitBar(row, layout, kit, barW, barH, row:GetFrameLevel() + 1, 1)
             end
             local over = CreateFrame("Frame", nil, bar.frame)
-            over:SetAllPoints(bar.frame)
+            over:SetSize(barW, lineH)
+            over:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, 0)
             over:SetFrameLevel(bar.frame:GetFrameLevel() + 12)
-            local fsz = math.max(7, math.min(size, math.floor(barH * 0.85 + 0.5)))
+            local fsz = math.max(7, size - 1)
             bar.pct = over:CreateFontString(nil, "OVERLAY")
             Rr.KitFont(bar.pct, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
-            bar.pct:SetPoint("RIGHT", bar.frame, "RIGHT", -4, 0)
+            bar.pct:SetPoint("RIGHT", over, "RIGHT", 0, 0)
             bar.pct:SetJustifyH("RIGHT")
-            bar.pct:SetSize(math.min(math.floor(fsz * 3), math.max(1, math.floor(barW / 2))), barH)
+            bar.pct:SetSize(math.min(math.floor(fsz * 3), math.max(1, math.floor(barW / 2))), lineH)
             bar.nums = over:CreateFontString(nil, "OVERLAY")
             Rr.KitFont(bar.nums, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
-            bar.nums:SetPoint("LEFT", bar.frame, "LEFT", 4, 0)
             bar.nums:SetPoint("RIGHT", bar.pct, "LEFT", -2, 0)
-            bar.nums:SetHeight(barH)
-            bar.nums:SetJustifyH("LEFT")
+            bar.nums:SetHeight(lineH)
+            bar.nums:SetJustifyH("RIGHT")
+            bar.fsz = fsz
             for _, fs in ipairs({ bar.nums, bar.pct }) do
                 if fs.SetWordWrap then fs:SetWordWrap(false) end
                 if fs.SetMaxLines then fs:SetMaxLines(1) end
@@ -351,12 +352,12 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             row.bar = bar
         end
         bar.frame:ClearAllPoints()
-        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH)
+        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH - 3)   -- (clear of the name's tails)
         bar.frame:SetSize(barW, barH)
         return bar
     end
 
-    local function Height(line) return line.kind == "objbar" and (lineH + barH + 2) or lineH end
+    local function Height(line) return line.kind == "objbar" and (lineH + barH + 5) or lineH end
 
     render = function()
         local lines = state.lines
@@ -382,7 +383,6 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             row:SetSize(math.max(1, w - 6), lh)
             row.fs:ClearAllPoints()
             row.fs:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + (line.indent or 0), 0)
-            row.fs:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, 0)
             row.fs:SetSize(math.max(1, w - 6 - 4 - (line.indent or 0)), lineH)   -- one clipped line
             row.fs:SetText(line.kind == "objbar" and line.name or line.text)
             row.fs:SetTextColor(line.r, line.g, line.b, 1)
@@ -392,6 +392,11 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
                 Rr.SetClone(bar, frac)
                 if line.done then Rr.TintClone(bar, 0.25, 0.75, 0.3, 0.8) else Rr.TintClone(bar, ar, ag, ab, 0.8) end
                 bar.nums:SetText(line.need and (line.have .. "/" .. line.need) or "")
+                -- the objective's name gives way to them
+                local most = math.floor((w - 10 - objIndent) * 0.55)
+                local digits = line.need and #(line.have .. "/" .. line.need) or 0
+                bar.nums:SetWidth(math.max(1, math.min(most, math.ceil(digits * bar.fsz * 0.62) + 2)))
+                row.fs:SetWidth(math.max(1, w - 10 - (line.indent or 0) - bar.pct:GetWidth() - bar.nums:GetWidth() - 6))
                 bar.pct:SetText(string.format("%d%%", math.floor(math.min(1, math.max(0, frac)) * 100 + 0.5)))
                 bar.frame:Show()
             elseif row.bar then

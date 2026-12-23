@@ -317,10 +317,11 @@ struct Store {
     std::wstring addon;
     std::map<std::string, Art> art;
     std::map<std::string, std::pair<float, float>> natural;
+    std::map<std::string, std::string> latest;   // each file's picture made last: shown until the wanted colour or size is ready
     unsigned turn = 0;
     ULONGLONG until = 0;               // new pictures are made until then
     bool missing = false;
-    void Clear() { for (auto& a : art) SafeRelease(a.second.bmp); art.clear(); natural.clear(); }
+    void Clear() { for (auto& a : art) SafeRelease(a.second.bmp); art.clear(); natural.clear(); latest.clear(); }
 } g_store;
 
 // The picture for an item at this scale; masks and colours are worked into it.
@@ -335,7 +336,15 @@ Art* ArtOf(ID2D1RenderTarget* rt, const Item& i, double pxPerUnit) {
     const std::string key = file + "|" + std::to_string(step) + "|" + std::to_string(tr * 1024 + tg * 32 + tb);
     auto it = st.art.find(key);
     if (it != st.art.end()) { it->second.used = st.turn; return it->second.bmp ? &it->second : nullptr; }
-    if (st.until && GetTickCount64() > st.until) { st.missing = true; return nullptr; }
+    if (st.until && GetTickCount64() > st.until) {
+        // no time left in this picture: the same file in another colour or size, so nothing blinks or stays away
+        st.missing = true;
+        const auto other = st.latest.find(file);
+        const auto had = other == st.latest.end() ? st.art.end() : st.art.find(other->second);
+        if (had == st.art.end() || !had->second.bmp) return nullptr;
+        had->second.used = st.turn;
+        return &had->second;
+    }
     Art made;
     Pixels px;
     std::string text;
@@ -370,6 +379,7 @@ Art* ArtOf(ID2D1RenderTarget* rt, const Item& i, double pxPerUnit) {
     }
     made.used = st.turn;
     Art& kept = st.art[key] = made;
+    if (kept.bmp) st.latest[file] = key;
     return kept.bmp ? &kept : nullptr;
 }
 

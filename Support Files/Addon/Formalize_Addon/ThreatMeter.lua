@@ -68,8 +68,10 @@ local function SetRow(e, r, t)
     r.entry = t
     r.box:SetShown(t ~= nil)
     if not t then return end
-    r.fill:SetWidth(math.max(1, (e.w - 4) * math.max(0, math.min(100, t.pct)) / 100))
-    r.fill:SetColorTexture(t.rgb[1], t.rgb[2], t.rgb[3], 0.85)
+    r.frac = math.max(0, math.min(100, t.pct)) / 100
+    S.Render.SetClone(r.bar, r.frac)
+    local key = ("%.2f %.2f %.2f"):format(t.rgb[1], t.rgb[2], t.rgb[3])
+    if r.color ~= key then r.color = key; X.PaintBar(e, r.bar, t.rgb[1], t.rgb[2], t.rgb[3]) end
     if not pcall(r.name.SetFormattedText, r.name, "%s", t.name or "?") then r.name:SetText("?") end
     r.pct:SetText(math.floor(t.pct + 0.5) .. "%")
 end
@@ -85,22 +87,21 @@ X.Define("threatmeter", {
             local box = CreateFrame("Frame", nil, e.lf)
             box:SetSize(e.w - 4, h)
             box:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2, -2 - (i - 1) * (h + 1))
-            local back = box:CreateTexture(nil, "BACKGROUND")
-            back:SetAllPoints(box)
-            back:SetColorTexture(0, 0, 0, 0.35)
-            local fill = box:CreateTexture(nil, "ARTWORK")
-            fill:SetPoint("TOPLEFT")
-            fill:SetPoint("BOTTOMLEFT")
+            -- name, bar, percentage next to each other; the bar in the shape this UI gives its lists
+            local barX, barW, nameX, nameW, valueW = S.Render.RowLane(e.w - 4, 0, nil, nil, size, 5)
+            local bar = X.ListBar(e, box, barW, h - 2)
+            bar.frame:SetPoint("TOPLEFT", box, "TOPLEFT", barX, -1)
             local pct = X.Text(e, size, "RIGHT")
             pct:SetParent(box)
-            pct:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+            pct:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+            pct:SetWidth(valueW)
             local name = X.Text(e, size, "LEFT")
             name:SetParent(box)
-            name:SetPoint("LEFT", box, "LEFT", 4, 0)
-            name:SetPoint("RIGHT", box, "RIGHT", -(size * 3 + 4), 0)
+            name:SetPoint("LEFT", box, "LEFT", nameX, 0)
+            name:SetWidth(math.max(1, nameW))
             name:SetWordWrap(false)
             box:Hide()
-            e.rows[i] = { box = box, fill = fill, name = name, pct = pct }
+            e.rows[i] = { box = box, bar = bar, name = name, pct = pct }
         end
     end,
     preview = function(e)

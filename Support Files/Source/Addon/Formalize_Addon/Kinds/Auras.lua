@@ -285,7 +285,7 @@ end
 -- aura, bars style (Elkano's Buff Bars style, the default): one row per aura from top to
 -- bottom: the icon on the left (square, row height, stacks on it), then the parent's
 -- cloned `aura.time` template bar (or a kit `row` with an accent fill) filling with the time
--- left, the aura name on the left and the time on the right ON the bar. The background stays
+-- left, the aura name on the left and the time on the right of the bar, never on it. The background stays
 -- transparent; each row shows the kit `row` faintly. Debuff rows are coloured by type.
 -- Right-click cancels a player buff (secure "cancelaura" button over the row). Sorted by the
 -- setting buffs.sort (time / name / added). The secure buttons can't change in combat: entering
@@ -351,10 +351,9 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
     if n > fits * cols then n = fits * cols end
     if n < 1 then n = 1 elseif n > 40 then n = 40 end
     local perCol = math.ceil(n / cols)
-    local barX = rowH + gap
-    local barW = math.max(1, colW - barX)
     local cancel = unit == "player" and filter == "HELPFUL" and not preview
     local fsize = math.max(8, math.min(14, math.floor(rowH * 0.55 + 0.5)))
+    local barX, barW, nameX, nameW, timeW = Rr.RowLane(colW, rowH, tl, l, fsize)
     local tr, tg, tb = Rr.KitTextColor(kit)
     local rows = {}
     for i = 1, n do
@@ -407,14 +406,16 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         over:SetFrameLevel(bar.frame:GetFrameLevel() + 12)
         local name = over:CreateFontString(nil, "OVERLAY")
         Rr.KitFont(name, layout, kit, fsize, "OUTLINE", FONT)
-        name:SetPoint("LEFT", holder, "LEFT", barX + 4, 0)
-        name:SetPoint("RIGHT", holder, "RIGHT", -(fsize * 3 + 6), 0)
+        name:SetPoint("LEFT", holder, "LEFT", nameX, 0)
+        name:SetWidth(math.max(1, nameW))
         name:SetJustifyH("LEFT")
         name:SetTextColor(tr, tg, tb, 1)
         if name.SetWordWrap then name:SetWordWrap(false) end
         local time = over:CreateFontString(nil, "OVERLAY")
         Rr.KitFont(time, layout, kit, fsize, "OUTLINE", NUMBER_FONT)
-        time:SetPoint("RIGHT", holder, "RIGHT", -4, 0)
+        time:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        time:SetWidth(math.max(1, timeW))
+        if time.SetWordWrap then time:SetWordWrap(false) end
         time:SetJustifyH("RIGHT")
         time:SetTextColor(tr, tg, tb, 1)
         local count = over:CreateFontString(nil, "OVERLAY")

@@ -1,0 +1,2915 @@
+@file Addon/Adjust.lua|changed|9|4
+@@ 6|6
+ -- designer fixed (the frame's fixed settings name it: frame.size, frame.alpha, frame.stack,
+ -- frame.showWhen, frame.font, frame.textSize, frame.textColor, frame.color, frame.text) is greyed
+ -- out with the lock and "Locked by the designer".
+>-- Saved in FormalizeDB.adjust[frame key] = { alpha, turn, wide, high (width and height), stack, showWhen, font, textScale, textColor,
+<-- Saved in FormalizeDB.adjust[frame key] = { alpha, stack, showWhen, font, textScale, textColor,
+ -- tint, formats = { [text id] = template } }.
+ local S = Formalize
+ local A = {}
+@@ 14|14
+ 
+ A.FIELDS = {
+     size = "frame.size", alpha = "frame.alpha", stack = "frame.stack", showWhen = "frame.showWhen", font = "frame.font",
+>    turn = "frame.turn", wide = "frame.width", high = "frame.height", textScale = "frame.textSize", textColor = "frame.textColor", tint = "frame.color", formats = "frame.text",
+<    turn = "frame.turn", textScale = "frame.textSize", textColor = "frame.textColor", tint = "frame.color", formats = "frame.text",
+ }
+ A.SHOWN = { { "always", "Always" }, { "target", "With a target" }, { "combat", "In combat" }, { "group", "In a group" }, { "content", "When it has something to show" } }
+ A.FONTS = { { nil, "The design's font" }, { "Fonts\\FRIZQT__.TTF", "Friz Quadrata" }, { "Fonts\\ARIALN.TTF", "Arial Narrow" },
+@@ 127|127
+                     S.Bindings.SetTemplate(w, want)
+                 elseif want:find("{", 1, true) and S.Bindings.AttachText then
+                     fs:SetText("")
+>                    lf.FormalizeTextW = S.Bindings.AttachText(fs, lf, want, l.name or l.id, { nameFormat = l.nameFormat, fit = l.fit, color = { r, g, b, oc[4] } })
+<                    lf.FormalizeTextW = S.Bindings.AttachText(fs, lf, want, l.name or l.id, { nameFormat = l.nameFormat, color = { r, g, b, oc[4] } })
+                     lf.FormalizeTextW.playerColor = hex ~= nil or nil
+                 else
+                     fs:SetText(want)
+@@ 164|164
+         A.pending = true
+         return
+     end
+>    if f.FormalizeFadeAlpha and S.Fade then pcall(S.Fade.Update, 0) else pcall(f.SetAlpha, f, (tonumber(t.alpha) or tonumber(p.alpha) or 1) * (S.UiTab and S.UiTab.Alpha(f) or 1)) end
+<    if f.FormalizeFadeAlpha and S.Fade then pcall(S.Fade.Update, 0) else pcall(f.SetAlpha, f, tonumber(t.alpha) or tonumber(p.alpha) or 1) end
++    if t.wide or t.high or f.FormalizeWidened then
++        f.FormalizeWidened = (t.wide or t.high) and true or nil
++        pcall(f.SetSize, f, (tonumber(p.w) or 100) * (tonumber(t.wide) or 1), (tonumber(p.h) or 100) * (tonumber(t.high) or 1))
++    end
+     local stack = t.stack ~= nil and tonumber(t.stack) or tonumber(p.stack)
+     f.FormalizeStack = stack and stack >= 1 and math.floor(stack) or nil
+     -- shown when: a frame that now has a condition joins the ones watched for it
+@@ 243|239
+         Clean(f)
+         keyOfDef[f.FormalizeDef] = f
+         A.ApplyFrame(f)
++        if field == "turn" and S.Parts and S.Parts.AskReload then S.Parts.AskReload(f) end
+         if field == "stack" and S.Stack and S.Stack.Restack then pcall(S.Stack.Restack) end
+     end
+     return true
+@file Addon/Alts.lua|changed|1|1
+@@ 23|23
+ function A.RecordLevel()
+     local c = Me()
+     if not c then return end
+>    c.name = S.Bindings and S.Bindings.FullName("player") or c.name or Call(UnitName, "player")
+<    c.name = c.name or Call(UnitName, "player")
+     c.realm = c.realm or Call(GetRealmName)
+     local _, class = Call(UnitClass, "player")
+     c.class = class or c.class
+@file Addon/Anim.lua|changed|86|0
+@@ 143|143
+ -- Whether an effect plays now: always, during, event, after, stopon, stopduring, toggle. Designs
+ -- exported before the triggers were one system name the event itself ("combat", "casting", ...).
+ -- logic: the rules of Logic.lua. len = how long one run of it is.
++local function FxOn(fx, visible, unit)
+     local mode, ev = fx.trigger or "always", fx.event
+     if mode == "always" then return true end
+     if mode == "logic" then
+@@ 205|204
+     return o
+ end
+ 
++-- How strong an effect that follows health or resource is now, 0..1; nil: the game keeps the value secret.
++-- (part: its Component; the player can move the range of the health flash on it: Parts.lua)
++function A.Follows(fx, unit, part)
++    local percent, cur, max = UnitHealthPercent, UnitHealth, UnitHealthMax
++    if fx.follow == "power" then percent, cur, max = UnitPowerPercent, UnitPower, UnitPowerMax end
++    local v = A.Share(percent, cur, max, unit)
++    if not v then return nil end
++    local own = part and part.FormalizeOwn
++    local from, full = tonumber(fx.from) or 1, tonumber(fx.full) or 0.2
++    if fx.follow == "health" and own then
++        from = (tonumber(own["unitframes.flash.from"]) or from * 100) / 100
++        full = (tonumber(own["unitframes.flash.full"]) or full * 100) / 100
++    end
++    fx.fromNow, fx.fullNow = from, full
++    if from <= full then return v <= full and 1 or 0 end
++    return math.max(0, math.min(1, (from - v) / (from - full)))
++end
++function A.Veil(e, fx, alpha, low)
++    if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return end
++    if e.curve == nil then local ok, c = pcall(C_CurveUtil.CreateCurve) e.curve = ok and c or false end
++    local c = e.curve
+     if not c then return end
++    local from, full = fx.fromNow or tonumber(fx.from) or 1, fx.fullNow or tonumber(fx.full) or 0.2
+     pcall(function()
++        c:ClearPoints()
++        c:AddPoint(0, alpha * low)
++        if full > 0 then c:AddPoint(full, alpha * low) end
++        if from > full then c:AddPoint(from, alpha) end
++        if from < 1 then c:AddPoint(1, alpha) end
++        if fx.follow == "power" then e.frame:SetAlpha(UnitPowerPercent(e.unit, nil, false, c)) else e.frame:SetAlpha(UnitHealthPercent(e.unit, true, c)) end
++    end)
++end
++
+ -- Places one animated layer frame for time ms (fxms: its Effects' own time, when its timeline waits).
+ local function Apply(e, ms, fxms)
+     fxms = fxms or ms
+     local x, y, w, h = e.x, e.y, e.w, e.h
+     local cx, cy = x + w / 2, y + h / 2
+     local scale, rot, alpha = 1, 0, e.alpha
++    local veil   -- a Flash whose strength is a secret value: { effect, its opacity now }
+     -- own animation: about its own anchor, then its offset
+     if e.own then
+         -- moving points: the picture of this moment (R.BuildShape made one per step)
+@@ 278|245
+             local k = fx.kind
+             local function key(name, def) return A.Evaluate(keyed.ch[name], A.LocalTime(keyed, ms), def) end
+             if keyed then sp, op = key("speed", sp), key("strength", op) end
++            if fx.follow and on then
++                -- stronger the lower health or resource is: nothing at `from`, all of it at `full`
++                local s = A.Follows(fx, e.unit, e.part)
++                if s then op = op * s
+                 elseif k == "flash" or k == "fade" then
++                    -- a secret value: the game itself mixes the two opacities by it
+                     local low = tonumber(fx.low) or (k == "flash" and 0.3 or 0)
+                     local c = 0.5 + 0.5 * math.cos(2 * math.pi * ms * sp / (k == "flash" and 600 or 2000))
++                    veil, op = { fx, 1 - op + op * (low + (1 - low) * c) }, 0
++                else op = 0 end
++            end
+             if fx.unbound and (k == "flash" or k == "fade") then
+                 -- Unbound: the screen, not the Component
+                 local o = ScreenOverlay(fx)
+@@ 333|292
+         local rad = math.rad(e.whole)
+         local dx, dy = cx - e.pw / 2, cy - e.ph / 2
+         cx, cy = e.pw / 2 + dx * math.cos(rad) - dy * math.sin(rad), e.ph / 2 + dx * math.sin(rad) + dy * math.cos(rad)
++        if not e.quarter then rot = rot + e.whole end   -- (a bar was built turned)
++    end
++    if e.wide then
++        -- the whole Widget wider or higher: every part's place and size with it
++        cx, cy, w, h = cx * e.wide[1], cy * e.wide[2], w * e.wide[1], h * e.wide[2]
++    end
+     local u = e.user
+     if u then
+         cx, cy, scale, rot, alpha = cx + (u.x or 0), cy + (u.y or 0), scale * (u.s or 1), rot + (not e.quarter and u.r or 0), alpha * (u.a or 1)
+@@ 352|305
+         e.at = ms
+         return
+     end
++    if e.sized or e.wide or (u and (u.w or u.h)) then
++        e.sized = e.wide ~= nil or u ~= nil and (u.w or u.h) ~= nil
+         f:SetSize(w, h)
+     end
+     scale = math.max(0.01, scale)
+@@ 361|312
+     f:ClearAllPoints()
+     f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
+     f:SetAlpha(alpha)
++    if veil then A.Veil(e, veil[1], alpha, veil[2]) end
+     if rot ~= e.turned then
+         e.turned = rot
+         Turn(f, -math.rad(rot), 0, e.any)   -- WoW turns anticlockwise; the Designer's y runs down
+@@ 417|367
+ 
+ -- Places a layer frame again where it is now, with what the player changed (user = { x, y, s, w, h, r, a };
+ -- whole = degrees its Widget is turned; alpha = its own opacity). Layers without animation get an entry that never plays.
++-- wide = { w, h }: how much wider and higher its Widget is.
++function A.PlaceUser(lf, holder, p, l, user, whole, alpha, wide)
+     local e = lf.FormalizeAnim
+     if not e then
++        if not user and not whole and not wide then return false end
+         e = A.Entry(lf, holder, p, l)
+         lf.FormalizeAnim = e
+     end
++    e.user, e.whole, e.alpha, e.wide = user, whole, alpha, wide
++    e.quarter = tostring(l.kind or "shape"):lower() == "bar"
+     return pcall(Apply, e, e.at or 0)
+ end
+ 
++-- unit: the one its Widget shows.
++function A.Attach(lf, holder, p, l, unit)
+     local own = type(l) == "table" and type(l.anim) == "table" and l.anim or nil
+     local parent = type(p) == "table" and type(p.anim) == "table" and p.anim or nil
+     local fx = type(l) == "table" and type(l.fx) == "table" and #l.fx > 0 and l.fx or nil
+@@ 439|382
+     if not own and not parent and not fx and not groups then return end
+     clock0 = clock0 or Now()
+     local e = A.Entry(lf, holder, p, l)
++    e.groups, e.unit, e.part = groups, unit or "player", lf
+     e.own, e.parent, e.fx, e.t0, e.f0 = own, parent, fx, Now() - clock0, Now() - clock0
+     local trig = (own and own.trigger and own) or (parent and parent.trigger and parent)
+     for _, g in ipairs(groups or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
+@@ 578|520
+ -- A share of the most (0..1). Health and power may be secret values addons can't do maths on: then
+ -- it isn't known, and low / full never fire.
+ local function plain(v) if v == nil or (issecretvalue and issecretvalue(v)) then return nil end return tonumber(v) end
++function A.Share(percent, cur, max, unit)
++    unit = unit or "player"
++    local ok, pct = pcall(percent or plain, percent and unit or nil)
++    pct = ok and plain(pct) or nil
+     if not pct and cur and max then
+         local c, m = plain(cur(unit)), plain(max(unit))
+         pct = c and m and m > 0 and c / m * 100 or nil
+@@ 589|527
+     if pct and pct > 1 then pct = pct / 100 end   -- 0..100 or 0..1, both seen
+     return pct
+ end
++local Share = A.Share
+ local function Health()
+     local h = Share(UnitHealthPercent, UnitHealth, UnitHealthMax)
+     if h then A.State("lowhealth", h < 0.35) A.State("fullhealth", h >= 0.999) end
+@@ 598|535
+     local p = Share(UnitPowerPercent, UnitPower, UnitPowerMax)
+     if p then A.State("lowpower", p < 0.25) A.State("fullpower", p >= 0.999) end
+ end
++-- Something that is over at once ("Gaining experience") lasts this long.
++local function Moment(event, sec)
+     A.Fire(event, nil, true)
+     if C_Timer and C_Timer.After then
++        local mine = {}
++        A.moments = A.moments or {}
++        A.moments[event] = mine
++        C_Timer.After(sec, function() if A.moments[event] == mine then A.End(event) end end)
++    else A.End(event) end
++end
++local lastPower, lastXP, lastLevel
++local function Gains(what)
++    if what ~= "xp" then
++        local now, most = plain(UnitPower and UnitPower("player")), plain(UnitPowerMax and UnitPowerMax("player"))
++        if now and lastPower and now - lastPower >= math.max(1, (most or 0) * 0.03) then Moment("powergain", 1.2) end
++        lastPower = now
++    end
++    if what ~= "power" then
++        local now, level = plain(UnitXP and UnitXP("player")), plain(UnitLevel and UnitLevel("player"))
++        if now and lastXP and (now > lastXP or (level or 0) > (lastLevel or 0)) and what == "xp" then Moment("xpgain", 1.2) end
++        lastXP, lastLevel = now, level
++    end
++end
+ local procs = {}   -- spell ID -> lit up
+ watch:SetScript("OnEvent", function(_, ev, unit, a2, a3)
+     if ev == "UNIT_SPELLCAST_START" or ev == "UNIT_SPELLCAST_CHANNEL_START" then
+@@ 639|555
+         if C_Timer and C_Timer.After then C_Timer.After(3, function() A.End("levelup") end) else A.End("levelup") end
+     elseif ev == "UNIT_HEALTH" then if unit == "player" then Health() end
+     elseif ev == "UNIT_POWER_UPDATE" then if unit == "player" then Power() Gains("power") end
++    elseif ev == "PLAYER_XP_UPDATE" then Gains("xp")
+     elseif ev == "PLAYER_UPDATE_RESTING" then A.State("resting", IsResting and IsResting() and true or false)
+     elseif ev == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+         if unit then procs[unit] = true end
+@@ 650|565
+     elseif ev == "PLAYER_ENTERING_WORLD" then
+         A.State("combat", InCombatLockdown and InCombatLockdown() and true or false)
+         A.State("resting", IsResting and IsResting() and true or false)
++        Health() Power() Gains()
+     end
+ end)
+ for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
+@file Addon/Bindings.lua|changed|99|7
+@@ 144|144
+ end
+ B.Setting = Setting
+ 
++-- The two names of a unit. WoW Forever's characters have a first and a second name (the game gives them as
++-- UnitName's two answers); everything else has one. second: nil when there is none.
++function B.Names(u)
++    if not UnitName or u == nil then return nil end
++    local ok, first, second = pcall(UnitName, u)
+     if not ok then return nil end
++    if IsSecret(first) then
++        if not IsSecret(second) and (second == nil or second == "") then second = nil end
++        return first, second
++    end
++    if first == nil then return nil end
+     local isPlayer = UnitIsPlayer and UnitIsPlayer(u)
++    if not IsSecret(isPlayer) and not isPlayer then return first end
++    if IsSecret(second) then return first, second end
++    if type(second) ~= "string" or second == "" then
++        local a, b = tostring(first):match("^%s*(%S+)%s+(%S.-)%s*$")   -- both in one answer
++        if a then return a, b end
++        return first
++    end
++    if #first > #second and first:sub(-#second) == second then return (first:sub(1, #first - #second):gsub("%s+$", "")), second end
++    return first, second
++end
++local function Between()
++    local c = Constants and Constants.CharacterNameSeparatorConsts
++    local s = c and c.CHARACTERNAME_SURNAME_SEPARATOR
++    return type(s) == "string" and s ~= "" and s or " "
++end
++-- A unit's name as a format and its values (secret names can't be joined, but can be shown).
++function B.NameText(u, fmt)
++    local first, second = B.Names(u)
++    if not IsSecret(first) and first == nil then return "" end
++    if not IsSecret(second) and second == nil then return "%s", first end
+     local own = S.Render and S.Render.scope and S.Render.scope.FormalizeOwn
++    if fmt == nil or fmt == "setting" or (own and own["names.format"]) then fmt = Setting("names.format", "full") end
++    if fmt == "first" then return "%s", first end
++    if fmt == "last" then return "%s", second end
++    return "%s" .. Between():gsub("%%", "%%%%") .. "%s", first, second
++end
++-- The same as one plain text; a secret name: its first name as it is.
++function B.NameOf(u, fmt)
++    local f, a, b = B.NameText(u, fmt)
++    if f == "" then return nil end
++    if IsSecret(a) or IsSecret(b) then return a end
++    return f:format(a, b)
++end
++-- Both names always, whatever the setting says (what is remembered of a player).
++function B.FullName(u) return B.NameOf(u, "full") end
++
+ -- A player's name cut by names.format (or `fmt`: full / first / last). Forever names are
+ -- always "First Last". Secret names are passed through untouched.
+ function B.FormatName(name, fmt)
+     if type(name) ~= "string" or IsSecret(name) then return name end
+     local own = S.Render and S.Render.scope and S.Render.scope.FormalizeOwn
++    if fmt == nil or fmt == "setting" or (own and own["names.format"]) then fmt = Setting("names.format", "full") end
+     if fmt == "first" then return name:match("^%s*(%S+)") or name end
+>    if fmt == "last" then return name:match("^%s*%S+%s+(%S.-)%s*$") or name end
+<    if fmt == "last" then return name:match("(%S+)%s*$") or name end
+     return name
+ end
+ 
+@@ 376|330
+ local UNIT_TOKENS = {
+     -- w = the text widget: its nameFormat (text.name) or the setting names.format cuts player names
+     name = { events = { "UNIT_NAME_UPDATE" }, fn = function(u, w)
+>        return B.NameText(u, w and w.nameFormat)
+<        local n = UnitName(u)
+-        if not IsSecret(n) and n == nil then return "" end
+-        local isPlayer = UnitIsPlayer and UnitIsPlayer(u)
+-        if not IsSecret(isPlayer) and isPlayer then n = B.FormatName(n, w and w.nameFormat) end
+-        return "%s", n
+     end },
+     guild = { events = { "UNIT_NAME_UPDATE", "PLAYER_GUILD_UPDATE" }, poll = "slow", fn = function(u)
+         if Setting("unitframes.guild", true) == false then return "" end
+@@ 400|358
+         elseif u:find("^partypet") then owner = "party" .. u:sub(9)
+         elseif u:find("^raidpet") then owner = "raid" .. u:sub(8) end
+         if not owner or not UnitExists(u) then return "" end
++        return B.NameText(owner)
+     end },
+     level = { events = { "UNIT_LEVEL", "PLAYER_LEVEL_UP" }, fn = function(u)
+         local lvl = UnitLevel(u)
+@@ 1000|957
+     return n
+ end
+ 
++-- A single line too long for its box shrinks until it fits, down to half its size, so both names of a player
++-- stay readable (text.fit in the Designer; w.fit false: cut off). A width the game keeps secret changes nothing.
++function B.Fit(w)
++    local fs, frame = w.fs, w.frame
++    if w.fit == false or not (fs.SetTextScale and fs.GetFont and frame and frame.GetWidth) then return end
+     pcall(function()
++        local _, size = fs:GetFont()
++        local bw, bh = frame:GetWidth(), frame:GetHeight()
++        if not (size and bw and bw > 1) or bh >= size * 2.4 then return end
++        if fs.SetWordWrap and not w.oneLine then fs:SetWordWrap(false) w.oneLine = true end
++        fs:SetTextScale(1)
++        local long = (fs.GetUnboundedStringWidth or fs.GetStringWidth)(fs)
++        if long > bw then fs:SetTextScale(math.max(0.5, bw / long * 0.99)) end
++    end)
++end
++
+ local function UpdateText(w)
+     local fmt, args, n = {}, {}, 0
+     for _, part in ipairs(w.parts) do
+@@ 1043|985
+     end
+     local f = table.concat(fmt)
+     if w.nameUnit and w.baseColor then B.ColorName(w) end
+>    if pcall(w.fs.SetFormattedText, w.fs, f, unpack(args, 1, n)) then B.Fit(w) return end
+<    if pcall(w.fs.SetFormattedText, w.fs, f, unpack(args, 1, n)) then return end
+     local ok, s = pcall(string.format, f, unpack(args, 1, n))
+     if not (ok and pcall(w.fs.SetText, w.fs, s)) then w.fs:SetText("") end
+     B.Fit(w)
+@@ 1139|1081
+     if type(opts) == "table" then
+         local nf = opts.nameFormat
+         if nf == "full" or nf == "first" or nf == "last" then w.nameFormat = nf end
++        w.fit = opts.fit
+         if type(opts.color) == "table" then w.baseColor = opts.color end
+     end
+     w.parts = ParseTemplate(tostring(template or ""), w)
+@@ 1297|1238
+     if w.fallback then w.fallback.bar:SetShown(not on) end
+ end
+ 
++-- A bar that eases (bar.ease; XP bars by themselves): sets off slowly, runs to its new value, slows down.
++-- Plain values only: a secret one jumps, as the game allows nothing else.
++local easing = {}
++local easer = CreateFrame("Frame")
++easer:Hide()
++easer:SetScript("OnUpdate", function()
++    for w in pairs(easing) do B.Update(w) end
++    if next(easing) == nil then easer:Hide() end
++end)
++function B.Eased(w, cur, max)
++    local ms = w.ease or (w.source and tostring(w.source):match("%.xp$") and 1000) or 0
++    local c, m = Num(cur), Num(max)
++    if ms <= 0 or not c or not m or m <= 0 or (S.Motion and S.Motion.Speed and S.Motion.Speed() == 0) then
++        w.easeTo, easing[w] = nil, nil
++        return cur
++    end
++    local f, now, who = c / m, GetTime(), UnitGUID and w.unit and Num(UnitGUID(w.unit)) or w.unit
++    if w.easeTo == nil or w.easeWho ~= who then w.easeTo, w.easeNow, w.easeWho, easing[w] = f, f, who, nil return cur end
++    if f ~= w.easeTo then
++        -- a new level: it starts from empty again
++        w.easeFrom, w.easeAt = (f < w.easeTo and tostring(w.source):match("%.xp$")) and 0 or w.easeNow, now
++        w.easeTo = f
++        easing[w] = true
++        easer:Show()
++    end
++    if not easing[w] then return cur end
++    local t = (now - w.easeAt) * 1000 / ms
++    if t >= 1 then easing[w] = nil w.easeNow = f return cur end
++    w.easeNow = w.easeFrom + (f - w.easeFrom) * t * t * (3 - 2 * t)
++    return w.easeNow * m
++end
++
+ local function UpdateBarCore(w)
+     local cur, max, heal, absorb, pctFn, extra
+     if S.Test and S.Test.on then cur, max, heal, absorb, pctFn, extra = S.Test.Bar(w)   -- /formalize test
+     else cur, max, heal, absorb, pctFn, extra = w.def.fn(w.unit) end
++    cur = B.Eased(w, cur, max)
+     if w.colorize then pcall(w.colorize, w, cur, max, pctFn) end   -- power / health colours (Render.BarColor)
+     if w.def.cast then
+         local casting = type(extra) == "table" and extra.casting == true
+@file Addon/Chat.lua|changed|16|0
+@@ 472|472
+     MuteOne(o, skip)
+     if depth >= 6 or type(o.GetChildren) ~= "function" then return end
+     local ok, kids = pcall(function() return { o:GetChildren() } end)
++    if not ok then return end
++    for _, k in ipairs(kids) do MuteTree(k, skip, depth + 1) end
++end
++
++-- Alpha 0 (kept at 0 when Blizzard fades it in again) and no mouse.
++local function Invisible(o, skip)
++    if type(o) ~= "table" or not o.SetAlpha then return end
++    if St() then St().StripRegion(o, "chat") else Call(o, "SetAlpha", 0) end
++    MuteTree(o, skip, 0)
++end
++
++-- Blizzard's edit box, in the chatinput box (or just under the chat box).
++local function PinEditBox(ui, eb)
++    if not CanTouch(eb) then C.queued = true; return end
++    local was = guard
++    guard = true
+     pcall(function()
+         eb:ClearAllPoints()
+         if ui.input then
+@file Addon/Damage.lua|new|137|0
+@@ 1|1
++-- Formalize: what hurts and what heals over time (the logic triggers "Damaging Poison", "Healing over time", ...
++-- and the rows of a debuff list).
++--
++-- The game doesn't say whether an aura does damage, but the aura's own words do: "Inflicts 4 Nature damage
++-- every 3 sec." Only those count as damage over time. A debuff that slows or weakens stays a plain bar.
++--   disease, curse (Bane / Curse), poison, spell (Magic)   as the aura's type says
++--   bleed                                                  no type, but it bleeds
++--   other                                                  no type: nothing dispels it
++-- In fights the game may keep an aura's data secret. Then what was read of that same aura before still counts;
++-- one never seen openly counts as a plain debuff.
++local S = Formalize
++local D = {}
++S.Damage = D
++
++-- colours: Data/DamageTypes.h
++D.RGB = { disease = { 0.761, 0.604, 0.227 }, curse = { 0.635, 0.294, 0.91 }, poison = { 0.369, 0.839, 0.18 },
++    bleed = { 0.722, 0.059, 0.094 }, spell = { 0.427, 0.725, 0.745 }, other = { 1, 0.188, 0.188 } }
++D.SHADE = 0.62   -- a debuff's bar: its type's colour, this bright
++local BY_TYPE = { Disease = "disease", Curse = "curse", Bane = "curse", Poison = "poison", Magic = "spell" }
++
++-- { damage, healing, "every" or "over", bleeding } in the game's languages, lower case
++local WORDS = {
++    enUS = { { "damage" }, { "heal", "health every" }, { "every", "each second", " over " }, { "bleed" } },
++    deDE = { { "schaden" }, { "heil", "gesundheit" }, { "alle ", "jede", "%d sek", "im verlauf", "über" }, { "blut" } },
++    frFR = { { "dégâts", "points de dégâts" }, { "soign", "rend " }, { "toutes les", "pendant", "chaque", " en " }, { "saign" } },
++    esES = { { "daño" }, { "sana", "salud" }, { "cada", "durante" }, { "sangr", "hemorrag" } },
++    ptBR = { { "dano" }, { "cura", "vida" }, { "a cada", "durante", "ao longo" }, { "sangr" } },
++    itIT = { { "danni" }, { "cura", "salute", "rigenera" }, { "ogni", "in %d" }, { "sanguin" } },
++    ruRU = { { "урон" }, { "здоров", "исцел" }, { "каждые", "раз в", "в течение" }, { "кровот" } },
++    koKR = { { "피해" }, { "치유", "생명력" }, { "마다", "동안", "매초" }, { "출혈" } },
++    zhCN = { { "伤害" }, { "治疗", "生命值" }, { "每", "在%d" }, { "流血" } },
++    zhTW = { { "傷害" }, { "治療", "生命力" }, { "每", "在%d" }, { "流血" } },
++}
++WORDS.enGB, WORDS.esMX = WORDS.enUS, WORDS.esES
++-- bleeds whose words don't say so (Rend, Garrote, Rupture, Rip, Rake, Pounce Bleed, Deep Wounds)
++local BLEEDS = { 772, 703, 1943, 1079, 1822, 9007, 12162, 12721 }
++
++local function Plain(v)
++    if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
++    return v
++end
++local function Has(text, list)
++    for _, w in ipairs(list) do if text:find(w) then return true end end
++    return false
++end
++-- What an aura's words say: "damage", "heal" or false, and whether it bleeds.
++function D.Read(text, helpful)
++    text = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
++    if text == "" then return nil end
++    local mine = WORDS[GetLocale and GetLocale() or "enUS"] or WORDS.enUS
++    for _, w in ipairs(mine == WORDS.enUS and { mine } or { mine, WORDS.enUS }) do
++        if Has(text, w[3]) then
++            if helpful and Has(text, w[2]) then return "heal", false end
++            if not helpful and Has(text, w[1]) then return "damage", Has(text, w[4]) end
++        end
++        if not helpful and Has(text, w[4]) then return "damage", true end   -- "Bleeding."
++    end
++    return false, false
++end
++
++local known = {}    -- spell -> { what, bleeds }
++local seen = {}     -- the aura's own ID in the game -> its type (for when it turns secret)
++local function Words(unit, d, helpful)
++    local id = Plain(d.auraInstanceID)
++    local tip = C_TooltipInfo and (helpful and C_TooltipInfo.GetUnitBuffByAuraInstanceID or not helpful and C_TooltipInfo.GetUnitDebuffByAuraInstanceID)
++    if id and tip then
++        local ok, data = pcall(tip, unit, id)
++        local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[2]
++        local text = line and Plain(line.leftText)
++        if type(text) == "string" and text ~= "" then return text end
++    end
++    local spell = Plain(d.spellId)
++    local describe = C_Spell and C_Spell.GetSpellDescription or GetSpellDescription
++    if spell and describe then
++        local ok, text = pcall(describe, spell)
++        text = ok and Plain(text) or nil
++        if type(text) == "string" then return text end
++    end
++end
++local function Bleeds(name)
++    if not name or not GetSpellInfo then return false end
++    for _, id in ipairs(BLEEDS) do
++        local ok, n = pcall(GetSpellInfo, id)
++        if ok and n and n == name then return true end
++    end
++    return false
++end
++
++-- The kind of one aura (the game's aura data): a type of D.RGB for damage over time, "hot" for healing
++-- over time, nil for everything else.
++function D.Kind(unit, d, helpful)
++    if type(d) ~= "table" then return nil end
++    local id = Plain(d.auraInstanceID)
++    local name, spell = Plain(d.name), Plain(d.spellId)
++    if not name and not spell then return id and seen[id] or nil end
++    local k = known[spell or name]
++    if not k then
++        local what, bleeds = D.Read(Words(unit, d, helpful), helpful)
++        k = { what, bleeds }
++        if what ~= nil then known[spell or name] = k end   -- (nil: its words aren't loaded yet)
++    end
++    local kind
++    if k[1] == "heal" and helpful then kind = "hot"
++    elseif k[1] == "damage" and not helpful then
++        kind = BY_TYPE[tostring(Plain(d.dispelName) or "")] or ((k[2] or Bleeds(name)) and "bleed") or "other"
++    end
++    if id then seen[id] = kind end
++    return kind
++end
++
++-- What a unit has now: { hot = true, poison = true, ... }. Read once after each UNIT_AURA.
++local has = {}
++function D.Forget(unit) if unit then has[unit] = nil else has = {} end end
++function D.On(unit)
++    local now = has[unit]
++    if now then return now end
++    now = {}
++    has[unit] = now
++    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return now end
++    for _, filter in ipairs({ "HARMFUL", "HELPFUL" }) do
++        for i = 1, 40 do
++            local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
++            if not ok or type(d) ~= "table" then break end
++            local k = D.Kind(unit, d, filter == "HELPFUL")
++            if k then now[k] = true end
++        end
++    end
++    return now
++end
++
++-- A debuff's colours on its bar: its kind of damage, else its type, else "none".
++function D.Look(kind, dtype) return kind or BY_TYPE[tostring(Plain(dtype) or "")] or "none" end
++
++-- Spell texts load after the first look: look again then.
++local ev = CreateFrame("Frame")
++pcall(ev.RegisterEvent, ev, "SPELL_TEXT_UPDATE")
++ev:SetScript("OnEvent", function() D.Forget() end)
+@file Addon/Extras.lua|changed|39|0
+@@ 55|55
+     return rows
+ end
+ 
++-- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }. A row without
++-- anything in it shows nothing at all, no box either.
++function X.BarRows(e, count, size)
++    local fsize = tonumber(e.opts.size) or size or 11
++    local h = math.max(fsize + 5, 16)
++    count = math.max(1, math.min(count, math.floor(e.h / h)))
+     local rows = {}
++    for i = 1, count do
++        local row = CreateFrame("Frame", nil, e.lf)
++        row:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 0, -(i - 1) * h)
++        row:SetSize(e.w, h - 1)
++        row.bar = row:CreateTexture(nil, "BACKGROUND")
++        row.bar:SetPoint("TOPLEFT")
++        row.bar:SetHeight(h - 1)
++        row.right = X.Text(e, fsize, "RIGHT")
++        row.right:SetParent(row)
++        row.right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
++        row.left = X.Text(e, fsize, "LEFT")
++        row.left:SetParent(row)
++        row.left:SetPoint("LEFT", row, "LEFT", 4, 0)
++        row.left:SetPoint("RIGHT", row.right, "LEFT", -4, 0)
++        row.left:SetWordWrap(false)
++        row:Hide()
++        rows[i] = row
++    end
++    rows.Fill = function(list)
++        for i, row in ipairs(rows) do
++            local r = list[i]
++            if r then
++                row.left:SetText(r[1] or "")
++                row.right:SetText(r[2] or "")
++                row.bar:SetWidth(math.max(1, e.w * math.max(0, math.min(1, r[3] or 0))))
++                if r[4] then row.bar:SetColorTexture(0.30, 1, 0.51, 0.55) else row.bar:SetColorTexture(0.29, 0.73, 1, 0.55) end
++            end
++            row:SetShown(r ~= nil)
++        end
++    end
++    return rows
++end
++
+ -- Tints every picture of the role (its shape) by a colour, or back to white.
+ function X.Tint(e, r, g, b)
+     for _, region in ipairs({ e.lf:GetRegions() }) do
+@file Addon/ExtrasButtons.lua|gone|0|256
+@@ 1|1
+--- Formalize: button roles (checklist 1.8, Update 1): addon box (other addons' minimap buttons),
+--- pet happiness icon, leave flight / vehicle button, ready check and raid markers, mount and toy
+--- buttons, hearthstone with its cooldown. See Extras.lua. Buttons that use items or spells are
+--- secure action buttons, made out of combat.
+-local S = Formalize
+-local X = S.Extras
+-local Call, Num, Now = X.Call, X.Num, X.Now
+-
+--- A clickable square inside the role, with a game icon (the game's own picture) and a tooltip.
+-local function IconButton(e, parent, size, template)
+-    local b = CreateFrame("Button", nil, parent or e.lf, template)
+-    b:SetSize(size, size)
+-    b.icon = b:CreateTexture(nil, "ARTWORK")
+-    b.icon:SetAllPoints()
+-    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-    return b
+-end
+-local function Tip(b, fn)
+-    b:SetScript("OnEnter", function(self)
+-        if not GameTooltip then return end
+-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+-        fn(GameTooltip)
+-        GameTooltip:Show()
+-    end)
+-end
+-
+--------------------------------------------------------------------- addon box
+--- Other addons' minimap buttons (LibDBIcon and friends) gathered in a grid inside the box.
+--- Formalize's own Minimap children (zoom, tracking, mail...) are left alone.
+-local SKIP = { MinimapZoomIn = true, MinimapZoomOut = true, MiniMapTracking = true, MiniMapMailFrame = true,
+-               MinimapBackdrop = true, GameTimeFrame = true, TimeManagerClockButton = true, MiniMapWorldMapButton = true,
+-               QueueStatusMinimapButton = true, MiniMapLFGFrame = true, MinimapCluster = true }
+-local function AddonButtons()
+-    local list, seen = {}, {}
+-    local function Take(f)
+-        if seen[f] then return end
+-        local name = f.GetName and f:GetName()
+-        if not name or SKIP[name] or name:find("^Formalize") then return end
+-        if f:GetObjectType() ~= "Button" and not name:find("^LibDBIcon") then return end
+-        if not (name:find("^LibDBIcon10_") or name:find("Minimap") or name:find("MinimapButton")) then return end
+-        seen[f] = true
+-        list[#list + 1] = f
+-    end
+-    for _, holder in ipairs({ Minimap, MinimapBackdrop, MinimapCluster }) do
+-        if holder and holder.GetChildren then
+-            for _, f in ipairs({ holder:GetChildren() }) do pcall(Take, f) end
+-        end
+-    end
+-    table.sort(list, function(a, b) return a:GetName() < b:GetName() end)
+-    return list
+-end
+-X.Define("addonbox", {
+-    build = function(e) e.taken = {} end,
+-    preview = function(e) local t = X.Text(e, 11); t:SetPoint("CENTER"); t:SetText("Addon buttons") end,
+-    events = { "PLAYER_ENTERING_WORLD", "ADDON_LOADED" },
+-    poll = "slow",
+-    update = function(e)
+-        if InCombatLockdown and InCombatLockdown() then return end
+-        local list = AddonButtons()
+-        local size, gap = 28, 3
+-        local per = math.max(1, math.floor((e.w - 4 + gap) / (size + gap)))
+-        for i, f in ipairs(list) do
+-            if not e.taken[f] then
+-                e.taken[f] = { parent = f:GetParent() }
+-                f:SetParent(e.lf)
+-            end
+-            f:ClearAllPoints()
+-            f:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2 + ((i - 1) % per) * (size + gap), -2 - math.floor((i - 1) / per) * (size + gap))
+-            f:SetFrameLevel(e.lf:GetFrameLevel() + 2)
+-        end
+-    end,
+-})
+-
+--------------------------------------------------------------------- pet happiness
+--- The design's icon tinted by the pet's mood (green happy, yellow content, red unhappy); its
+--- tooltip says the mood and the damage it gives; a click feeds the pet when "Feed Pet" is known.
+-local MOOD = { { 1, 0.3, 0.25, "Unhappy", "75%" }, { 1, 0.85, 0.2, "Content", "100%" }, { 0.35, 1, 0.35, "Happy", "125%" } }
+-X.Define("pethappy", {
+-    build = function(e)
+-        e.lf:EnableMouse(true)
+-        e.lf:SetScript("OnEnter", function(self)
+-            local h = Num(Call(GetPetHappiness))
+-            if not GameTooltip or not h or not MOOD[h] then return end
+-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+-            GameTooltip:AddLine(MOOD[h][4], MOOD[h][1], MOOD[h][2], MOOD[h][3])
+-            GameTooltip:AddLine("Pet damage: " .. MOOD[h][5], 1, 1, 1)
+-            GameTooltip:Show()
+-        end)
+-        e.lf:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-        if e.preview then return end
+-        X.OutOfCombat(function()   -- the click: cast Feed Pet (the player then picks the food)
+-            local b = CreateFrame("Button", nil, e.lf, "SecureActionButtonTemplate")
+-            b:SetAllPoints()
+-            b:RegisterForClicks("AnyUp", "AnyDown")
+-            b:SetAttribute("type", "spell")
+-            b:SetAttribute("spell", (Call(GetSpellInfo, 6991)) or "Feed Pet")
+-            b:SetScript("OnEnter", function() e.lf:GetScript("OnEnter")(e.lf) end)
+-            b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-        end)
+-    end,
+-    events = { "UNIT_HAPPINESS", "UNIT_PET", "PET_UI_UPDATE" },
+-    update = function(e)
+-        local h = Num(Call(GetPetHappiness))
+-        if not h or not MOOD[h] or not Call(UnitExists, "pet") then e.lf:SetAlpha(0) return end
+-        e.lf:SetAlpha(1)
+-        X.Tint(e, MOOD[h][1], MOOD[h][2], MOOD[h][3])
+-    end,
+-})
+-
+--------------------------------------------------------------------- leave flight / vehicle
+-X.Define("leaveflight", {
+-    build = function(e)
+-        local b = CreateFrame("Button", nil, e.lf)
+-        b:SetAllPoints()
+-        b:SetScript("OnClick", function()
+-            if Call(UnitOnTaxi, "player") then Call(TaxiRequestEarlyLanding)
+-            elseif Call(CanExitVehicle) then Call(VehicleExit) end
+-        end)
+-        Tip(b, function(t) t:AddLine(Call(UnitOnTaxi, "player") and "Land at the next flight point" or "Leave the vehicle") end)
+-        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-    end,
+-    events = { "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "VEHICLE_UPDATE" },
+-    poll = "slow",
+-    update = function(e)
+-        local show = Call(UnitOnTaxi, "player") or Call(CanExitVehicle)
+-        e.lf:SetAlpha(show and 1 or 0)
+-        e.lf:EnableMouse(show and true or false)
+-    end,
+-})
+-
+--------------------------------------------------------------------- ready check and raid markers
+--- A ready check button, the eight raid markers for your target and a clear button, in a row.
+-X.Define("raidtools", {
+-    build = function(e)
+-        local n = 10
+-        local size = math.min(e.h - 4, (e.w - 4) / n - 2)
+-        local function Place(b, i) b:SetPoint("LEFT", e.lf, "LEFT", 2 + (i - 1) * (size + 2), 0) end
+-        local ready = IconButton(e, nil, size)
+-        ready.icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+-        ready:SetScript("OnClick", function() Call(DoReadyCheck) end)
+-        Tip(ready, function(t) t:AddLine("Ready check") end)
+-        Place(ready, 1)
+-        for i = 1, 8 do
+-            local m = IconButton(e, nil, size)
+-            m.icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. i)
+-            m:SetScript("OnClick", function() Call(SetRaidTarget, "target", i) end)
+-            Tip(m, function(t) t:AddLine(_G["RAID_TARGET_" .. i] or ("Marker " .. i)) end)
+-            Place(m, i + 1)
+-        end
+-        local clear = IconButton(e, nil, size)
+-        clear.icon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+-        clear:SetScript("OnClick", function() Call(SetRaidTarget, "target", 0) end)
+-        Tip(clear, function(t) t:AddLine("Clear marker") end)
+-        Place(clear, 10)
+-    end,
+-})
+-
+--------------------------------------------------------------------- mounts and toys
+--- Buttons for the mounts and toys named in mounts.list (else your favourite mounts).
+-local function MountByName(name)
+-    local MJ = C_MountJournal
+-    if not (MJ and MJ.GetMountIDs) then return nil end
+-    for _, id in ipairs(Call(MJ.GetMountIDs) or {}) do
+-        local mname, spell, icon, _, usable, _, fav, _, _, _, collected = Call(MJ.GetMountInfoByID, id)
+-        if collected and ((name and mname and mname:lower() == name:lower()) or (not name and fav)) then
+-            return { id = id, name = mname, spell = spell, icon = icon }
+-        end
+-    end
+-end
+-local function Favourites(max)
+-    local MJ, out = C_MountJournal, {}
+-    if not (MJ and MJ.GetMountIDs) then return out end
+-    for _, id in ipairs(Call(MJ.GetMountIDs) or {}) do
+-        local mname, spell, icon, _, _, _, fav, _, _, _, collected = Call(MJ.GetMountInfoByID, id)
+-        if collected and fav then out[#out + 1] = { id = id, name = mname, spell = spell, icon = icon } end
+-        if #out >= max then break end
+-    end
+-    return out
+-end
+-X.Define("mounts", {
+-    build = function(e)
+-        if e.preview then local t = X.Text(e, 11); t:SetPoint("CENTER"); t:SetText("Mounts and toys") return end
+-        X.OutOfCombat(function()
+-            local size = math.min(e.h - 4, 36)
+-            local max = math.max(1, math.floor((e.w - 2) / (size + 2)))
+-            local list = {}
+-            local named = tostring(e.opts.list or "")
+-            if named ~= "" then
+-                for name in named:gmatch("[^,]+") do
+-                    name = name:match("^%s*(.-)%s*$")
+-                    local m = MountByName(name)
+-                    if m then list[#list + 1] = m
+-                    else
+-                        local itemID = Call(GetItemInfoInstant, name)   -- a toy (an item) by name or id
+-                        if itemID then list[#list + 1] = { item = itemID, name = name, icon = select(5, Call(GetItemInfoInstant, itemID)) } end
+-                    end
+-                end
+-            else
+-                list = Favourites(max)
+-            end
+-            for i, m in ipairs(list) do
+-                if i > max then break end
+-                local b = IconButton(e, nil, size, "SecureActionButtonTemplate")
+-                b:RegisterForClicks("AnyUp", "AnyDown")
+-                b.icon:SetTexture(m.icon)
+-                if m.item then
+-                    b:SetAttribute("type", "toy"); b:SetAttribute("toy", m.item)
+-                    b:SetAttribute("type2", "item"); b:SetAttribute("item", "item:" .. m.item)
+-                else
+-                    local id = m.id   -- summoning a mount is not protected: a plain click
+-                    b:SetScript("PostClick", function() Call(C_MountJournal.SummonByID, id) end)
+-                end
+-                b:SetPoint("LEFT", e.lf, "LEFT", 2 + (i - 1) * (size + 2), 0)
+-                Tip(b, function(t) t:AddLine(tostring(m.name)) end)
+-            end
+-        end)
+-    end,
+-})
+-
+--------------------------------------------------------------------- hearthstone
+--- Uses the Hearthstone (item 6948); the design's shape with a cooldown swipe and time left.
+-local HEARTH = 6948
+-X.Define("hearth", {
+-    build = function(e)
+-        e.cd = CreateFrame("Cooldown", nil, e.lf, "CooldownFrameTemplate")
+-        e.cd:SetAllPoints()
+-        e.time = X.Text(e, 11); e.time:SetPoint("CENTER")
+-        if e.preview then return end
+-        X.OutOfCombat(function()
+-            local b = CreateFrame("Button", nil, e.lf, "SecureActionButtonTemplate")
+-            b:SetAllPoints()
+-            b:RegisterForClicks("AnyUp", "AnyDown")
+-            b:SetAttribute("type", "item")
+-            b:SetAttribute("item", "item:" .. HEARTH)
+-            Tip(b, function(t)
+-                t:AddLine((Call(GetItemInfo, HEARTH)) or "Hearthstone")
+-                local bind = Call(GetBindLocation)
+-                if bind then t:AddLine(bind, 1, 1, 1) end
+-            end)
+-            b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-        end)
+-    end,
+-    events = { "BAG_UPDATE_COOLDOWN", "PLAYER_ENTERING_WORLD" },
+-    poll = "slow",
+-    update = function(e)
+-        local start, dur = Call((C_Container and C_Container.GetItemCooldown) or GetItemCooldown, HEARTH)
+-        start, dur = Num(start), Num(dur)
+-        if start and dur and dur > 1.5 and start > 0 then
+-            pcall(e.cd.SetCooldown, e.cd, start, dur)
+-            e.time:SetText(X.Clock(start + dur - Now()))
+-        else
+-            pcall(e.cd.Clear, e.cd)
+-            e.time:SetText("")
+-        end
+-    end,
+-})
+@file Addon/ExtrasCombat.lua|gone|0|360
+@@ 1|1
+--- Formalize: combat roles (checklist 1.8, Update 1): threat meter (target / global), floating
+--- combat text, proc overlay, combo point pips, totem bar with timers, durability bars, raid
+--- cooldown tracker, diminishing returns tracker (PvP), name plates. See Extras.lua.
+-local S = Formalize
+-local X = S.Extras
+-local Call, Num, Now = X.Call, X.Num, X.Now
+-
+-local function CombatLog()
+-    if CombatLogGetCurrentEventInfo then return Call(CombatLogGetCurrentEventInfo) end
+-    if C_CombatLog and C_CombatLog.GetCurrentEventInfo then return Call(C_CombatLog.GetCurrentEventInfo) end
+-end
+-
+--------------------------------------------------------------------- threat meter
+--- target: the group's threat on your target, highest first. global: your threat on each enemy
+--- with a name plate.
+-local function GroupUnits()
+-    local list = { "player" }
+-    if Call(IsInRaid) then
+-        for i = 1, 40 do list[#list + 1] = "raid" .. i end
+-    else
+-        for i = 1, 4 do list[#list + 1] = "party" .. i end
+-    end
+-    list[#list + 1] = "pet"
+-    return list
+-end
+-X.Define("threatmeter", {
+-    build = function(e) e.rows = X.Rows(e, math.max(1, math.min(40, tonumber(e.opts.rows) or 5)), 12) end,
+-    preview = function(e) e.rows.Fill({ "You  100%", "Tank  92%", "Mage  61%" }) end,
+-    events = { "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" },
+-    poll = "slow",
+-    update = function(e)
+-        local list = {}
+-        if e.opts.mode == "global" then
+-            for i = 1, 40 do
+-                local u = "nameplate" .. i
+-                if Call(UnitExists, u) and Call(UnitCanAttack, "player", u) then
+-                    local _, _, pct = Call(UnitDetailedThreatSituation, "player", u)
+-                    pct = Num(pct)
+-                    if pct then list[#list + 1] = { name = Call(UnitName, u) or "?", pct = pct } end
+-                end
+-            end
+-        elseif Call(UnitExists, "target") and Call(UnitCanAttack, "player", "target") then
+-            for _, u in ipairs(GroupUnits()) do
+-                if Call(UnitExists, u) then
+-                    local _, _, pct = Call(UnitDetailedThreatSituation, u, "target")
+-                    pct = Num(pct)
+-                    if pct then list[#list + 1] = { name = Call(UnitName, u) or u, pct = pct } end
+-                end
+-            end
+-        end
+-        table.sort(list, function(a, b) return a.pct > b.pct end)
+-        local out = {}
+-        for i, t in ipairs(list) do out[i] = ("%s  %d%%"):format(tostring(t.name), math.floor(t.pct + 0.5)) end
+-        e.rows.Fill(out)
+-    end,
+-})
+-
+--------------------------------------------------------------------- floating combat text
+--- Numbers rising and fading inside the box: damage red, healing green.
+-X.Define("floattext", {
+-    build = function(e)
+-        e.pool, e.live = {}, {}
+-        e.anim = CreateFrame("Frame", nil, e.lf)
+-        e.anim:SetScript("OnUpdate", function()
+-            local now = Now()
+-            for i = #e.live, 1, -1 do
+-                local t = e.live[i]
+-                local age = now - t.born
+-                if age > 1.5 then
+-                    t.fs:Hide(); table.remove(e.live, i); e.pool[#e.pool + 1] = t.fs
+-                else
+-                    t.fs:SetPoint("BOTTOM", e.lf, "BOTTOM", t.x, age / 1.5 * (e.h - 14))
+-                    t.fs:SetAlpha(1 - math.max(0, age - 0.9) / 0.6)
+-                end
+-            end
+-        end)
+-        if e.preview then return end
+-        local who = e.opts.source == "target" and "target" or "player"
+-        X.Listen(e, { "UNIT_COMBAT" }, function(_, _, unit, action, _, amount)
+-            if unit ~= who then return end
+-            amount = Num(amount)
+-            if not amount or amount <= 0 then return end
+-            local fs = table.remove(e.pool) or X.Text(e, 14)
+-            fs:SetText((action == "HEAL" and "+" or "-") .. amount)
+-            if action == "HEAL" then fs:SetTextColor(0.3, 1, 0.35) else fs:SetTextColor(1, 0.3, 0.25) end
+-            fs:ClearAllPoints()
+-            fs:Show()
+-            e.live[#e.live + 1] = { fs = fs, born = Now(), x = (math.random() - 0.5) * e.w * 0.5 }
+-        end)
+-    end,
+-    preview = function(e)
+-        local fs = X.Text(e, 14); fs:SetPoint("CENTER"); fs:SetText("-1234"); fs:SetTextColor(1, 0.3, 0.25)
+-    end,
+-})
+-
+--------------------------------------------------------------------- proc overlay
+--- The design's glow, shown while a spell lights up (any, or the one named in procoverlay.spell).
+-X.Define("procoverlay", {
+-    build = function(e)
+-        e.lf:SetAlpha(0)
+-        if e.preview then e.lf:SetAlpha(1) return end
+-        local want = e.opts.spell and tostring(e.opts.spell):lower() or nil
+-        if want == "" then want = nil end
+-        local active = {}
+-        local function Matches(id)
+-            if not want then return true end
+-            if tostring(id) == want then return true end
+-            local name = Call(GetSpellInfo, id) or (C_Spell and C_Spell.GetSpellName and Call(C_Spell.GetSpellName, id))
+-            return name and tostring(name):lower() == want
+-        end
+-        X.Listen(e, { "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" },
+-            function(_, event, id)
+-                if not Matches(id) then return end
+-                active[id or 0] = event:find("SHOW") and true or nil
+-                e.lf:SetAlpha(next(active) and 1 or 0)
+-            end)
+-    end,
+-})
+-
+--------------------------------------------------------------------- combo point pips
+--- The design's shape becomes the row of pips: lit ones full, the rest faint.
+-X.Define("combopips", {
+-    build = function(e)
+-        local n = math.max(1, math.min(10, tonumber(e.opts.count) or 5))
+-        e.pips = {}
+-        for _, region in ipairs({ e.lf:GetRegions() }) do region:Hide() end   -- the shape is drawn per pip instead
+-        local gap = 4
+-        local pw = (e.w - gap * (n - 1)) / n
+-        for i = 1, n do
+-            local pip = CreateFrame("Frame", nil, e.lf)
+-            pip:SetSize(pw, e.h)
+-            pip:SetPoint("LEFT", e.lf, "LEFT", (i - 1) * (pw + gap), 0)
+-            if e.l.svg then S.Render.BuildShape(pip, e.layout, e.l) end
+-            e.pips[i] = pip
+-        end
+-    end,
+-    preview = function(e) for i, p in ipairs(e.pips) do p:SetAlpha(i <= 3 and 1 or 0.25) end end,
+-    events = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "PLAYER_TARGET_CHANGED", "UNIT_COMBO_POINTS" },
+-    update = function(e)
+-        local have = Num(Call(GetComboPoints, "player", "target"))
+-        if not have then have = Num(Call(UnitPower, "player", (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4)) or 0 end
+-        for i, p in ipairs(e.pips) do p:SetAlpha(i <= have and 1 or 0.25) end
+-    end,
+-})
+-
+--------------------------------------------------------------------- totems
+--- Four slots side by side: the totem's icon (the game's own) and its time left.
+-X.Define("totems", {
+-    build = function(e)
+-        e.slots = {}
+-        local size = math.min(e.h - 14, e.w / 4 - 4)
+-        for i = 1, 4 do
+-            local f = CreateFrame("Frame", nil, e.lf)
+-            f:SetSize(size, size)
+-            f:SetPoint("TOPLEFT", e.lf, "TOPLEFT", (i - 1) * (e.w / 4) + (e.w / 4 - size) / 2, -2)
+-            f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetAllPoints()
+-            f.time = X.Text(e, 11); f.time:SetPoint("TOP", f, "BOTTOM", 0, -1)
+-            e.slots[i] = f
+-        end
+-    end,
+-    preview = function(e) for i, f in ipairs(e.slots) do f.time:SetText(i .. ":00") end end,
+-    events = { "PLAYER_TOTEM_UPDATE" },
+-    poll = "fast",
+-    update = function(e)
+-        for i, f in ipairs(e.slots) do
+-            local have, _, start, dur, icon = Call(GetTotemInfo, i)
+-            start, dur = Num(start), Num(dur)
+-            local left = (have and start and dur and dur > 0) and (start + dur - Now()) or 0
+-            if left > 0 then
+-                f.icon:SetTexture(icon); f.icon:Show(); f.time:SetText(X.Clock(left))
+-            else
+-                f.icon:Hide(); f.time:SetText("")
+-            end
+-        end
+-    end,
+-})
+-
+--------------------------------------------------------------------- durability
+--- One small bar per gear slot that has durability, coloured green to red as it wears.
+-local DUR_SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }   -- head .. ranged
+-X.Define("durability", {
+-    build = function(e)
+-        e.bars = {}
+-        local n = #DUR_SLOTS
+-        local bw = (e.w - 2 * (n - 1)) / n
+-        for i = 1, n do
+-            local back = e.lf:CreateTexture(nil, "BACKGROUND")
+-            back:SetColorTexture(0, 0, 0, 0.5)
+-            back:SetSize(bw, e.h)
+-            back:SetPoint("BOTTOMLEFT", e.lf, "BOTTOMLEFT", (i - 1) * (bw + 2), 0)
+-            local fill = e.lf:CreateTexture(nil, "ARTWORK")
+-            fill:SetColorTexture(1, 1, 1, 1)
+-            fill:SetWidth(bw)
+-            fill:SetPoint("BOTTOM", back, "BOTTOM")
+-            e.bars[i] = { back = back, fill = fill }
+-        end
+-    end,
+-    preview = function(e) for i, b in ipairs(e.bars) do b.fill:SetHeight(e.h * (1 - i / 14)); b.fill:SetVertexColor(S.Render.HealthRGB(1 - i / 14)) end end,
+-    events = { "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        for i, slot in ipairs(DUR_SLOTS) do
+-            local cur, max = Call(GetInventoryItemDurability, slot)
+-            cur, max = Num(cur), Num(max)
+-            local b = e.bars[i]
+-            if cur and max and max > 0 then
+-                local f = cur / max
+-                b.back:Show(); b.fill:Show()
+-                b.fill:SetHeight(math.max(1, e.h * f))
+-                b.fill:SetVertexColor(S.Render.HealthRGB(f))
+-            else
+-                b.back:Hide(); b.fill:Hide()
+-            end
+-        end
+-    end,
+-})
+-
+--------------------------------------------------------------------- raid cooldowns
+--- The group's big cooldowns, seen in the combat log, with their time left (or "ready").
+-local RAID_CDS = {   -- spell id = cooldown in seconds
+-    [20484] = 1200, [20739] = 1200, [20742] = 1200, [20747] = 1200, [20748] = 1200, [26994] = 1200,   -- Rebirth
+-    [29166] = 360,  -- Innervate
+-    [871] = 1800,   -- Shield Wall
+-    [12975] = 600,  -- Last Stand
+-    [2825] = 600, [32182] = 600,   -- Bloodlust / Heroism
+-    [19752] = 3600, -- Divine Intervention
+-    [633] = 3600, [2800] = 3600, [10310] = 3600, [27154] = 3600,   -- Lay on Hands
+-    [740] = 600, [8918] = 600, [9862] = 600, [9863] = 600, [26983] = 600,   -- Tranquility
+-    [16190] = 300,  -- Mana Tide Totem
+-    [20707] = 1800, [20762] = 1800, [20763] = 1800, [20764] = 1800, [20765] = 1800, [27239] = 1800,   -- Soulstone
+-    [34477] = 120,  -- Misdirection
+-    [6346] = 180,   -- Fear Ward
+-    [10060] = 180,  -- Power Infusion
+-}
+-local used = {}   -- [name .. spell] = { who, spell, ready }
+-X.Define("raidcd", {
+-    build = function(e)
+-        e.rows = X.Rows(e, math.max(1, math.min(40, tonumber(e.opts.rows) or 8)), 12)
+-        if e.preview then return end
+-        X.Listen(e, { "COMBAT_LOG_EVENT_UNFILTERED" }, function()
+-            local _, sub, _, _, who, flags, _, _, _, _, _, spell = CombatLog()
+-            if sub ~= "SPELL_CAST_SUCCESS" or not RAID_CDS[spell] or not who then return end
+-            local inGroup = COMBATLOG_OBJECT_AFFILIATION_OUTSIDER and flags and bit and bit.band(flags, COMBATLOG_OBJECT_AFFILIATION_OUTSIDER) == 0
+-            if inGroup == false then return end   -- only your group's
+-            local name = Call(GetSpellInfo, spell) or tostring(spell)
+-            used[who .. spell] = { who = who, spell = name, ready = Now() + RAID_CDS[spell] }
+-        end)
+-    end,
+-    preview = function(e) e.rows.Fill({ "Druid: Rebirth  14:20", "Shaman: Mana Tide  ready" }) end,
+-    poll = "slow",
+-    update = function(e)
+-        local list, now = {}, Now()
+-        for _, u in pairs(used) do list[#list + 1] = u end
+-        table.sort(list, function(a, b) return a.ready < b.ready end)
+-        local out = {}
+-        for i, u in ipairs(list) do
+-            local left = u.ready - now
+-            out[i] = ("%s: %s  %s"):format(u.who:match("^[^-]+") or u.who, u.spell, left > 0 and X.Clock(left) or "ready")
+-        end
+-        e.rows.Fill(out)
+-    end,
+-})
+-
+--------------------------------------------------------------------- diminishing returns (PvP)
+--- Per category on your target: how far its next crowd control of that kind is cut (full, ½, ¼,
+--- immune), resetting 18 s after the last one ended.
+-local DR_CATEGORY = {   -- spell id = category
+-    [408] = "stun", [8643] = "stun", [1833] = "stun", [853] = "stun", [10308] = "stun", [5211] = "stun", [8983] = "stun", [20549] = "stun", [12809] = "stun",
+-    [118] = "incap", [12826] = "incap", [28272] = "incap", [6770] = "incap", [11297] = "incap", [1776] = "incap", [20066] = "incap", [19386] = "incap",
+-    [5782] = "fear", [6213] = "fear", [6215] = "fear", [8122] = "fear", [10890] = "fear", [5484] = "fear", [5246] = "fear",
+-    [339] = "root", [1062] = "root", [5195] = "root", [9853] = "root", [122] = "root", [865] = "root", [6131] = "root", [10230] = "root",
+-    [15487] = "silence", [18469] = "silence", [1330] = "silence", [24259] = "silence",
+-}
+-local DR_LEVEL = { [0] = "full", "1/2", "1/4", "immune" }
+-local drs = {}   -- [guid][category] = { count, until }
+-X.Define("dr", {
+-    build = function(e)
+-        e.rows = X.Rows(e, 5, 12)
+-        if e.preview then return end
+-        X.Listen(e, { "COMBAT_LOG_EVENT_UNFILTERED" }, function()
+-            local _, sub, _, _, _, _, _, guid, _, _, _, spell = CombatLog()
+-            local cat = DR_CATEGORY[spell]
+-            if not cat or not guid then return end
+-            drs[guid] = drs[guid] or {}
+-            local d = drs[guid][cat] or { count = 0, untilT = 0 }
+-            if Now() > d.untilT then d.count = 0 end
+-            if sub == "SPELL_AURA_APPLIED" or sub == "SPELL_AURA_REFRESH" then
+-                d.count = math.min(3, d.count + 1); d.untilT = Now() + 18 + 10
+-            elseif sub == "SPELL_AURA_REMOVED" then
+-                d.untilT = Now() + 18
+-            else
+-                return
+-            end
+-            drs[guid][cat] = d
+-        end)
+-    end,
+-    preview = function(e) e.rows.Fill({ "Stun  1/2  12s", "Fear  immune  4s" }) end,
+-    events = { "PLAYER_TARGET_CHANGED" },
+-    poll = "slow",
+-    update = function(e)
+-        local guid = Call(UnitGUID, "target")
+-        local out, now = {}, Now()
+-        for cat, d in pairs(guid and drs[guid] or {}) do
+-            if now < d.untilT and d.count > 0 then
+-                out[#out + 1] = ("%s  %s  %s"):format(cat:sub(1, 1):upper() .. cat:sub(2), DR_LEVEL[d.count] or "immune", X.Clock(d.untilT - now))
+-            end
+-        end
+-        table.sort(out)
+-        e.rows.Fill(out)
+-    end,
+-})
+-
+--------------------------------------------------------------------- name plates
+--- Each name plate gets the design's look: a copy of the shape, a health fill coloured by health
+--- and the name. Blizzard's own plate is only faded (alpha 0), never removed.
+-X.Define("nameplate", {
+-    build = function(e)
+-        e.lf:SetAlpha(e.preview and 1 or 0)   -- the layer itself is the model; plates get copies
+-        if e.preview then return end
+-        local looks = {}
+-        local function Look(plate)
+-            local f = looks[plate]
+-            if f then return f end
+-            f = CreateFrame("Frame", nil, plate)
+-            f:SetSize(e.w, e.h)
+-            f:SetPoint("CENTER", plate, "CENTER")
+-            if e.l.svg then S.Render.BuildShape(f, e.layout, e.l) end
+-            f.fill = f:CreateTexture(nil, "ARTWORK", nil, 2)
+-            f.fill:SetColorTexture(1, 1, 1, 0.85)
+-            f.fill:SetPoint("TOPLEFT", 2, -2)
+-            f.fill:SetPoint("BOTTOMLEFT", 2, 2)
+-            f.name = X.Text({ lf = f, opts = e.opts }, 10)
+-            f.name:SetPoint("BOTTOM", f, "TOP", 0, 1)
+-            looks[plate] = f
+-            return f
+-        end
+-        local function Draw(unit)
+-            local plate = C_NamePlate and Call(C_NamePlate.GetNamePlateForUnit, unit)
+-            if not plate then return end
+-            local f = Look(plate)
+-            if plate.UnitFrame then pcall(plate.UnitFrame.SetAlpha, plate.UnitFrame, 0) end
+-            local cur, max = Num(Call(UnitHealth, unit)), Num(Call(UnitHealthMax, unit))
+-            local frac = (cur and max and max > 0) and cur / max or 1
+-            f.fill:SetWidth(math.max(1, (e.w - 4) * frac))
+-            f.fill:SetVertexColor(S.Render.HealthRGB(frac))
+-            f.name:SetText(Call(UnitName, unit) or "")
+-            f.unit = unit
+-            f:Show()
+-        end
+-        X.Listen(e, { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_HEALTH", "UNIT_MAXHEALTH" }, function(_, event, unit)
+-            if type(unit) ~= "string" or not unit:find("^nameplate") then return end
+-            if event == "NAME_PLATE_UNIT_REMOVED" then
+-                local plate = C_NamePlate and Call(C_NamePlate.GetNamePlateForUnit, unit)
+-                if plate and looks[plate] then looks[plate]:Hide() end
+-                if plate and plate.UnitFrame then pcall(plate.UnitFrame.SetAlpha, plate.UnitFrame, 1) end
+-                return
+-            end
+-            Draw(unit)
+-        end)
+-    end,
+-})
+@file Addon/ExtrasInfo.lua|gone|0|223
+@@ 1|1
+--- Formalize: information roles (checklist 1.8, Update 1): FPS counter, combat / rested / PvP
+--- status, mail icon, ammo count, bag space, gold and currencies, reputation with this session's
+--- gains, XP per hour and time to level, lockout list, notes. See Extras.lua for the frame.
+-local S = Formalize
+-local X = S.Extras
+-local Call, Num, Now = X.Call, X.Num, X.Now
+-
+-local function CharKey()
+-    return tostring(Call(UnitName, "player") or "?") .. "-" .. tostring(Call(GetRealmName) or "?")
+-end
+-
+--------------------------------------------------------------------- FPS
+-X.Define("fps", {
+-    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") end,
+-    preview = function(e) e.text:SetText("60 fps") end,
+-    poll = "slow",
+-    update = function(e)
+-        local fps = Num(Call(GetFramerate)) or 0
+-        e.text:SetText(("%d fps"):format(math.floor(fps + 0.5)))
+-        -- green when smooth, yellow when choppy, red below 20
+-        if fps >= 45 then e.text:SetTextColor(0.4, 1, 0.4) elseif fps >= 20 then e.text:SetTextColor(1, 0.85, 0.2) else e.text:SetTextColor(1, 0.3, 0.25) end
+-    end,
+-})
+-
+--------------------------------------------------------------------- status
+--- Combat (red), rested (blue) and PvP (orange); hidden when none applies.
+-X.Define("status", {
+-    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") end,
+-    preview = function(e) e.text:SetText("Rested") end,
+-    events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING", "UNIT_FACTION", "PLAYER_FLAGS_CHANGED", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        local what, r, g, b
+-        if Call(UnitAffectingCombat, "player") then what, r, g, b = "Combat", 1, 0.25, 0.2
+-        elseif Call(IsResting) then what, r, g, b = "Rested", 0.35, 0.6, 1
+-        elseif Call(UnitIsPVP, "player") then what, r, g, b = "PvP", 1, 0.55, 0.15 end
+-        e.text:SetText(what or "")
+-        if what then e.text:SetTextColor(r, g, b); X.Tint(e, r, g, b) end
+-        e.lf:SetAlpha(what and 1 or 0)
+-    end,
+-})
+-
+--------------------------------------------------------------------- mail
+--- The design's own envelope, shown while there is unread mail; its tooltip names the senders.
+-local function HasMail()
+-    if C_Mail and C_Mail.HasNewMail then return Call(C_Mail.HasNewMail) end
+-    return Call(HasNewMail)
+-end
+-X.Define("mail", {
+-    build = function(e)
+-        e.lf:EnableMouse(true)
+-        e.lf:SetScript("OnEnter", function(self)
+-            if not GameTooltip then return end
+-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+-            GameTooltip:AddLine("New mail")
+-            local senders = { Call((C_Mail and C_Mail.GetLatestThreeSenders) or GetLatestThreeSenders) }
+-            for _, name in ipairs(senders) do GameTooltip:AddLine(tostring(name), 1, 1, 1) end
+-            GameTooltip:Show()
+-        end)
+-        e.lf:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+-    end,
+-    events = { "UPDATE_PENDING_MAIL", "MAIL_CLOSED", "PLAYER_ENTERING_WORLD" },
+-    poll = "slow",
+-    update = function(e) e.lf:SetAlpha(HasMail() and 1 or 0) end,
+-})
+-
+--------------------------------------------------------------------- ammo
+-X.Define("ammo", {
+-    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") end,
+-    preview = function(e) e.text:SetText("200") end,
+-    events = { "UNIT_INVENTORY_CHANGED", "BAG_UPDATE", "PLAYER_EQUIPMENT_CHANGED" },
+-    update = function(e)
+-        local count = Num(Call(GetInventoryItemCount, "player", 0))   -- slot 0: the ammo slot
+-        if not count or count <= 0 then
+-            local item = Call(GetInventoryItemID, "player", 0)
+-            count = item and Num(Call(GetItemCount, item)) or nil
+-        end
+-        e.text:SetText(count and tostring(count) or "")
+-        if count and count < 100 then e.text:SetTextColor(1, 0.3, 0.25) else
+-            e.text:SetTextColor(S.Render.ParseColor(e.opts.color, 1, 1, 1, 1))
+-        end
+-    end,
+-})
+-
+--------------------------------------------------------------------- bag space
+-X.Define("bagspace", {
+-    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") end,
+-    preview = function(e) e.text:SetText("42/80") end,
+-    events = { "BAG_UPDATE", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        local total, free = 0, 0
+-        for bag = 0, 4 do
+-            local t, f = S.Bindings.BagSlots(bag)
+-            total, free = total + t, free + f
+-        end
+-        e.text:SetText(("%d/%d"):format(free, total))
+-        if total > 0 and free <= math.max(2, total * 0.1) then e.text:SetTextColor(1, 0.3, 0.25) else
+-            e.text:SetTextColor(S.Render.ParseColor(e.opts.color, 1, 1, 1, 1))
+-        end
+-    end,
+-})
+-
+--------------------------------------------------------------------- gold and currencies
+--- Money (with this session's change) and the currencies shown on the backpack.
+-local startMoney
+-local function Coins(copper)
+-    copper = Num(copper) or 0
+-    if GetCoinTextureString then return Call(GetCoinTextureString, math.abs(copper)) or "" end
+-    return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper % 10000 / 100), copper % 100)
+-end
+-X.Define("gold", {
+-    build = function(e) e.rows = X.Rows(e, 4, 12) end,
+-    preview = function(e) e.rows.Fill({ "123g 45s 6c", "+12g this session" }) end,
+-    events = { "PLAYER_MONEY", "CURRENCY_DISPLAY_UPDATE", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        local money = Num(Call(GetMoney)) or 0
+-        startMoney = startMoney or money
+-        local list = { Coins(money) }
+-        local diff = money - startMoney
+-        if diff ~= 0 then list[#list + 1] = (diff > 0 and "+" or "-") .. Coins(diff) .. " this session" end
+-        local CI = C_CurrencyInfo
+-        if CI and CI.GetBackpackCurrencyInfo then
+-            for i = 1, 3 do
+-                local c = Call(CI.GetBackpackCurrencyInfo, i)
+-                if type(c) == "table" and c.name then list[#list + 1] = ("%s: %s"):format(c.name, tostring(c.quantity or 0)) end
+-            end
+-        end
+-        e.rows.Fill(list)
+-    end,
+-})
+-
+--------------------------------------------------------------------- reputation
+--- The watched faction, its standing and value, and what this session gained on it.
+-local repStart = {}
+-local function Watched()
+-    if C_Reputation and C_Reputation.GetWatchedFactionData then
+-        local d = Call(C_Reputation.GetWatchedFactionData)
+-        if type(d) == "table" and d.name then
+-            return d.name, d.currentStanding, d.currentReactionThreshold, d.nextReactionThreshold, d.reaction
+-        end
+-    end
+-    local name, standing, lo, hi, value = Call(GetWatchedFactionInfo)
+-    if name then return name, value, lo, hi, standing end
+-end
+-X.Define("reptracker", {
+-    build = function(e) e.rows = X.Rows(e, 2, 12) end,
+-    preview = function(e) e.rows.Fill({ "Faction: Honored", "1200/12000  (+250 this session)" }) end,
+-    events = { "UPDATE_FACTION", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        local name, value, lo, hi, standing = Watched()
+-        if not name then e.rows.Fill({ "No faction watched" }) return end
+-        value, lo, hi = Num(value) or 0, Num(lo) or 0, Num(hi) or 1
+-        repStart[name] = repStart[name] or value
+-        local label = standing and _G["FACTION_STANDING_LABEL" .. tostring(standing)] or ""
+-        local gain = value - repStart[name]
+-        e.rows.Fill({ name .. (label ~= "" and (": " .. label) or ""),
+-                      ("%d/%d"):format(value - lo, math.max(1, hi - lo)) .. (gain ~= 0 and ("  (%+d this session)"):format(gain) or "") })
+-    end,
+-})
+-
+--------------------------------------------------------------------- XP per hour
+--- XP gained since login per hour, and the time to level at that rate.
+-local xp = { start = nil, gained = 0, last = nil }
+-X.Define("xphour", {
+-    build = function(e) e.rows = X.Rows(e, 2, 12) end,
+-    preview = function(e) e.rows.Fill({ "12,400 XP/hour", "Level in 1h 20m" }) end,
+-    events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP" },
+-    poll = "slow",
+-    update = function(e)
+-        local cur, max = Num(Call(UnitXP, "player")), Num(Call(UnitXPMax, "player"))
+-        if not cur or not max or max <= 0 then e.rows.Fill({ "" }) return end
+-        local now = Now()
+-        xp.start = xp.start or now
+-        if xp.last then
+-            if cur >= xp.last then xp.gained = xp.gained + (cur - xp.last) else xp.gained = xp.gained + cur end   -- a level up
+-        end
+-        xp.last = cur
+-        local hours = math.max(1 / 60, (now - xp.start) / 3600)
+-        local rate = xp.gained / hours
+-        local toLevel = rate > 0 and ((max - cur) / rate * 3600) or nil
+-        e.rows.Fill({ ("%d XP/hour"):format(math.floor(rate + 0.5)), toLevel and ("Level in " .. X.Clock(toLevel)) or "Level in -" })
+-    end,
+-})
+-
+--------------------------------------------------------------------- lockouts
+-X.Define("lockouts", {
+-    build = function(e)
+-        e.rows = X.Rows(e, math.max(1, math.floor(e.h / ((tonumber(e.opts.size) or 12) + 3))), 12)
+-        if RequestRaidInfo then pcall(RequestRaidInfo) end
+-    end,
+-    preview = function(e) e.rows.Fill({ "Molten Core  3d 4h", "Onyxia's Lair  1d 2h" }) end,
+-    events = { "UPDATE_INSTANCE_INFO", "PLAYER_ENTERING_WORLD" },
+-    update = function(e)
+-        local list = {}
+-        for i = 1, (Num(Call(GetNumSavedInstances)) or 0) do
+-            local name, _, reset, _, locked = Call(GetSavedInstanceInfo, i)
+-            if name and locked ~= false then list[#list + 1] = ("%s  %s"):format(name, X.Clock(Num(reset) or 0)) end
+-        end
+-        if #list == 0 then list[1] = "No lockouts" end
+-        e.rows.Fill(list)
+-    end,
+-})
+-
+--------------------------------------------------------------------- notes
+--- A small text box, saved per character (FormalizeDB.notes).
+-X.Define("notes", {
+-    build = function(e)
+-        local box = CreateFrame("EditBox", nil, e.lf)
+-        box:SetPoint("TOPLEFT", 6, -6)
+-        box:SetPoint("BOTTOMRIGHT", -6, 6)
+-        box:SetMultiLine(true)
+-        box:SetAutoFocus(false)
+-        box:SetFont("Fonts\\FRIZQT__.TTF", tonumber(e.opts.size) or 12, "")
+-        box:SetTextColor(S.Render.ParseColor(e.opts.color, 1, 1, 1, 1))
+-        box:SetScript("OnEscapePressed", box.ClearFocus)
+-        e.box = box
+-        if e.preview then box:SetText("Notes") box:EnableMouse(false) return end
+-        FormalizeDB.notes = FormalizeDB.notes or {}
+-        box:SetText(FormalizeDB.notes[CharKey()] or "")
+-        box:SetScript("OnTextChanged", function(self, user)
+-            if user then FormalizeDB.notes[CharKey()] = self:GetText() end
+-        end)
+-    end,
+-})
+@file Addon/Fade.lua|changed|1|1
+@@ 45|45
+ 
+ -- A part's opacity in full: what the player set for it, else the design's.
+ local function Full(f)
+>    return (S.Adjust and S.Adjust.Value(f, "alpha") or tonumber(f.FormalizeDef and f.FormalizeDef.alpha) or 1) * (S.UiTab and S.UiTab.Alpha(f) or 1)
+<    return S.Adjust and S.Adjust.Value(f, "alpha") or tonumber(f.FormalizeDef and f.FormalizeDef.alpha) or 1
+ end
+ 
+ F.lastActive = Now()
+@file Addon/FxPlay.lua|changed|159|0
+@@ 9|9
+ --     path = { value, place, ... }, vertical =, reverse =       a bar's fill: how far they show
+ --     trigger =, event =, spell = }
+ --   { kind = "particles", what = "particles" | "burst" | "sparks" | "rain", svg = one particle's picture,
++--     look =, blend =, clip =, v = { numbers }, trigger = ...,
++--     tint = true          the picture takes the particle's colour (a Support Effect's shape: a +, a skull)
++--     halo = "svg"         a soft glow round each
++--     inside = { x, y, ... }    born at one of these places (shares of the layer) instead of round the producer
++--     path =, vertical =, reverse =    kept to a bar's fill, like the pictures above }
++-- When a trigger ends no more are made; those that live finish their life.
++--
+ -- Every picture is loaded when the layer is built, so none flickers in; one is shown at a time.
+ -- Particles are pooled textures: where each one is follows from the time alone, so nothing is kept
+ -- between two frames. The whole addon never shows more than FX.BUDGET of them.
+@@ 40|33
+     return pic
+ end
+ 
++-- On a bar's fill: a clipping frame that grows as the bar does (the game moves it, so secret values work).
++local TURNED = { RIGHT = { "HORIZONTAL", false }, LEFT = { "HORIZONTAL", true }, UP = { "VERTICAL", false }, DOWN = { "VERTICAL", true } }
++local function FillClip(lf, fx, x, y, w, h)
++    local q, l = lf.FormalizeQ, lf.FormalizeLayerDef or {}
++    local aw, ah, x0, y0 = w, h, x, y
++    if q then x, y, w, h = S.Render.TurnBox(q, N(l.w, w), N(l.h, h), x, y, w, h) end
+     local bar = CreateFrame("StatusBar", nil, lf)
+     bar:SetFrameLevel(lf:GetFrameLevel() + 6)
+     bar:SetPoint("TOPLEFT", lf, "TOPLEFT", x, -y)
+@@ 55|42
+     -- a vertical bar grows upwards by itself, `reverse` is up here
+     bar:SetReverseFill(fx.vertical and not fx.reverse or not fx.vertical and fx.reverse or false)
+     if q then
++        local dir = fx.vertical and (fx.reverse and "UP" or "DOWN") or fx.reverse and "LEFT" or "RIGHT"
++        local o = TURNED[S.Render.TurnDir(q, dir)]
++        bar:SetOrientation(o[1])
++        bar:SetReverseFill(o[2])
++    end
+     bar:SetMinMaxValues(-0.001, 1)
+     bar:SetValue(0)
+     local tex = bar:GetStatusBarTexture()
+@@ 67|49
+     local clip = CreateFrame("Frame", nil, bar)
+     clip:SetClipsChildren(true)
+     clip:SetAllPoints(tex)
++    clip.FormalizeQ = q
++    bar.FormalizeBox = { x0, y0, aw, ah }
++    return bar, clip
++end
++
+ local function BuildSteps(lf, layout, l, fx, widget)
+     local st = { fx = fx, pics = {}, shown = 0 }
+     local host, layer = lf, fx.back and "BORDER" or "OVERLAY"
+     local x, y, w, h = N(fx.x), N(fx.y), math.max(1, N(fx.w, 1)), math.max(1, N(fx.h, 1))
+     if type(fx.path) == "table" and widget and not fx.back then
++        st.bar, st.clip = FillClip(lf, fx, x, y, w, h)
++        host = st.clip
++    end
+     for k = 1, math.min(40, N(fx.n)) do
+         local pic = Picture(host, layout, tostring(fx.svg):format(k), layer)
+         if not pic then return nil end
+         if st.bar then
++            local at = lf.FormalizeQ and "CENTER" or "TOPLEFT"
++            pic:SetPoint(at, st.bar, at) pic:SetSize(w, h)
++        elseif lf.FormalizeQ then
++            local tx, ty, tw, th = S.Render.TurnBox(lf.FormalizeQ, N(l.w, w), N(l.h, h), x, y, w, h)
++            pic:SetPoint("CENTER", lf, "TOPLEFT", tx + tw / 2, -(ty + th / 2)) pic:SetSize(w, h)
++        else
+             -- keeps its room round the layer when the layer changes size
+             pic:SetPoint("TOPLEFT", lf, "TOPLEFT", x, -y)
+             pic:SetPoint("BOTTOMRIGHT", lf, "BOTTOMRIGHT", x + w - N(l.w, w), -(y + h - N(l.h, h)))
+@@ 100|68
+     return st
+ end
+ 
++local function BuildParticles(lf, layout, l, fx, widget)
+     local v = type(fx.v) == "table" and fx.v or {}
+     local st = { fx = fx, v = v, pool = {} }
+     local life = math.max(0.05, N(v.life, 1))
+@@ 109|76
+     elseif fx.what == "rain" then need = N(v.amount)
+     else need = math.ceil(N(v.rate) * life) + 1 end
+     st.need = math.max(0, math.floor(need))
++    st.most = math.min(st.need, FX.MOST)   -- (the budget counts what shows: Particles)
+     if st.most < 1 then return nil end
++    if type(fx.path) == "table" and widget then
++        st.bar, st.clip = FillClip(lf, fx, 0, 0, math.max(1, N(v.w, l.w)), math.max(1, N(v.h, l.h)))
++        st.host, st.at, st.layout, st.lf = st.clip, lf, layout, lf
++        return st
++    end
+     local host = CreateFrame("Frame", nil, lf)
+     host:SetAllPoints(lf)
+     host:SetFrameLevel(lf:GetFrameLevel() + 6)
+     if fx.clip then host:SetClipsChildren(true) end
++    st.host, st.at, st.layout, st.lf = host, host, layout, lf
++    return st
++end
++
+ -- Builds what a layer's Effects need. widget: a bar's parts (Render.lua). Called once per layer frame.
+ function FX.Build(lf, layout, l, widget, bound)
+     if type(l) ~= "table" or type(l.fx) ~= "table" then return end
+@@ 146|103
+     return list
+ end
+ 
++-- The layer was made wider or higher (Parts.lua): what is clipped to its fill goes along.
++function FX.Stretch(lf, kw, kh)
++    lf.FormalizeWide = (kw ~= 1 or kh ~= 1) and { kw, kh } or nil
+     local l = lf.FormalizeLayerDef or {}
++    for _, st in ipairs(lf.FormalizeFx or {}) do
++        local b = st.bar and st.bar.FormalizeBox
++        if b then
++            local x, y, w, h = S.Render.TurnBox(lf.FormalizeQ, N(l.w, 100) * kw, N(l.h, 100) * kh, b[1] * kw, b[2] * kh, b[3] * kw, b[4] * kh)
++            st.bar:ClearAllPoints()
++            st.bar:SetPoint("TOPLEFT", lf, "TOPLEFT", x, -y)
++            st.bar:SetSize(math.max(1, w), math.max(1, h))
++            for _, pic in ipairs(st.pics or {}) do pic:SetSize(math.max(1, b[3] * kw), math.max(1, b[4] * kh)) end
++        end
++    end
++end
++
+ -------------------------------------------------------------------- how far a bar's fill has got
+ local function Along(path, f)
+     local n = #path
+@@ 247|189
+ end
+ 
+ -------------------------------------------------------------------- particles
++local function Texture(st, i, halo)
++    local pool = st.pool
++    if halo then st.halos = st.halos or {} pool = st.halos end
++    local t = pool[i]
+     if t == nil then
++        t = S.Render.MakeVector(st.host, st.layout, halo and st.fx.halo or st.fx.svg, halo and "ARTWORK" or "OVERLAY", true) or false
++        if t then
+             if st.fx.blend == "ADD" and t.SetBlendMode then pcall(t.SetBlendMode, t, "ADD") end
+             t:SetAlpha(0)
+         end
+@@ 264|200
+ -- x, y: the middle, in design px from the layer's top left; turn in radians, clockwise.
+ local function Put(st, x, y, w, h, turn, r, g, b, a)
+     local i = st.n + 1
++    local lf, v = st.lf, st.v
++    if v.movex then   -- the Effect was moved, scaled or turned, about the middle of its layer
++        local z, t = N(v.movescale, 100) / 100, math.rad(N(v.moveturn))
++        local mx, my = N(v.w) / 2, N(v.h) / 2
++        local dx, dy, c, s = (x - mx) * z, (y - my) * z, math.cos(t), math.sin(t)
++        x, y = mx + N(v.movex) + dx * c - dy * s, my + N(v.movey) + dx * s + dy * c
++        w, h, turn = w * z, h * z, turn + t
++    end
++    if lf and lf.FormalizeQ then
++        x, y = S.Render.TurnBox(lf.FormalizeQ, N(st.v.w), N(st.v.h), x, y, 0, 0)
++        turn = turn + lf.FormalizeQ * math.pi / 2 * (st.fx.look == "streak" and 1 or 0)
++    end
++    if lf and lf.FormalizeWide then x, y = x * lf.FormalizeWide[1], y * lf.FormalizeWide[2] end
++    if i > st.most or a <= 0.004 or FX.used + i > FX.BUDGET then return end
+     local t = Texture(st, i)
+     if not t then return end
+     st.n = i
+     t:ClearAllPoints()
++    t:SetPoint("CENTER", st.at, "TOPLEFT", x, -y)
+     t:SetSize(math.max(0.5, w), math.max(0.5, h))
+     if t.SetRotation then t:SetRotation(-turn) end
+     t:SetVertexColor(r, g, b)
+     t:SetAlpha(math.min(1, a))
++    local glow = N(st.v.halo) / 100
++    if glow > 0 and st.fx.halo then
++        local q = Texture(st, i, true)
++        if q then
++            local s = math.max(w, h) * 2.2
++            q:ClearAllPoints()
++            q:SetPoint("CENTER", st.at, "TOPLEFT", x, -y)
++            q:SetSize(math.max(1, s), math.max(1, s))
++            q:SetVertexColor(r, g, b)
++            q:SetAlpha(math.min(1, a * glow * 0.6))
++        end
++    end
++end
++
+ local function One(st, id, age)
+     local v, fx = st.v, st.fx
+     local life = math.max(0.05, N(v.life, 1))
+     if age < 0 or age > life then return end
+     if st.upto and (st.now - age < st.from_ or st.now - age > st.upto) then return end   -- only made between its start and end
++    if st.runs then   -- only what was born while the trigger was on
++        local born, ok = st.clock - age, false
++        for _, r in ipairs(st.runs) do if born >= r[1] - 0.001 and (not r[2] or born <= r[2]) then ok = true end end
++        if not ok then return end
++    end
+     local sparks, burst, own = fx.what == "sparks", fx.what == "burst", fx.look == "own"
+     local seed = N(v.seed)
+     local k = age / life
+@@ 319|221
+     local dx, dy = math.sin(dir), -math.cos(dir)
+     local x0 = N(v.w) * N(v.cx, 50) / 100 + (sparks and 0 or (Rnd(id, 3 + seed) * 2 - 1) * N(v.rx))
+     local y0 = N(v.h) * N(v.cy, 50) / 100 + (sparks and 0 or (Rnd(id, 4 + seed) * 2 - 1) * N(v.ry))
++    local places = fx.inside
++    if type(places) == "table" and #places >= 2 then
++        local n = math.floor(#places / 2)
++        local at = math.min(n - 1, math.floor(Rnd(id, 3 + seed) * n)) * 2
++        x0, y0 = N(places[at + 1]) * N(v.w), N(places[at + 2]) * N(v.h)
++    end
+     local drag, grav = sparks and 0.1 or N(v.drag) / 100 * 4, N(v.gravity)
+     local function where(t)
+         local go = speed * (drag > 1e-6 and (1 - math.exp(-drag * t)) / drag or t)
+@@ 333|229
+     local x, y = where(age)
+     local s0 = sparks and N(v.size) or N(v.size0)
+     local s1 = sparks and s0 or N(v.size1)
++    local size = math.max(0.8, (s0 + (s1 - s0) * k) * (1 - N(v.vary) / 100 * Rnd(id, 6 + seed)))
+     local r, g, b = N(v.ar, 1) + (N(v.br, 1) - N(v.ar, 1)) * k, N(v.ag, 1) + (N(v.bg, 1) - N(v.ag, 1)) * k, N(v.ab, 1) + (N(v.bb, 1) - N(v.ab, 1)) * k
+     local a = (sparks and 1 or N(v.opacity, 100) / 100) * math.min(1, (1 - k) / math.max(0.001, N(v.fadeout, 40) / 100)) * (N(v.fadein) > 0 and math.min(1, k * 100 / N(v.fadein)) or math.min(1, age * 20)) * N(v.strength, 1)
++    if N(v.twinkle) > 0 then a = a * (1 - N(v.twinkle) / 100 * (0.5 + 0.5 * math.sin(2 * math.pi * (age * (2 + 2 * Rnd(id, 7 + seed)) + Rnd(id, 8 + seed))))) end
+     if sparks or fx.look == "streak" then
+         local px, py = where(math.max(0, age - 0.01))
+         local tx, ty = x - px, y - py
+@@ 374|268
+     end
+ end
+ 
++-- The times a trigger was on, as long as something born then may still live. Always on: none kept.
++local function Runs(st, sec, on, life)
++    if st.fx.trigger == "always" or st.fx.what == "rain" then return on end
++    st.clock = sec
++    st.runs = st.runs or {}
++    local last = st.runs[#st.runs]
++    if last and sec < last[1] then st.runs, last = {}, nil end   -- (its time began anew)
++    if on and (not last or last[2]) then st.runs[#st.runs + 1] = { sec }
++    elseif not on and last and not last[2] then last[2] = sec end
++    while st.runs[1] and st.runs[1][2] and sec - st.runs[1][2] > life do table.remove(st.runs, 1) end
++    return #st.runs > 0
++end
++
+ local function Particles(st, ms, on)
+     st.n = 0
+     local now = GetTime and GetTime() or 0
++    if FX.at ~= now then FX.at, FX.used = now, 0   -- a new picture on the screen: counted anew
++    elseif st.at_ == now then FX.used = math.max(0, FX.used - (st.last or 0)) end
++    st.at_ = now
++    on = Runs(st, ms / 1000, on, math.max(0.05, N(st.v.life, 1)))
++    if on then
+         local v, what = st.v, st.fx.what
+         local from, to = N(v.from), tonumber(v.to)
+         if to and N(v.again) == 1 and ms > from then ms = from + math.fmod(ms - from, math.max(1, to - from)) end
+@@ 423|299
+     end
+     for i = st.n + 1, st.last or 0 do
+         if st.pool[i] then st.pool[i]:SetAlpha(0) end
++        if st.halos and st.halos[i] then st.halos[i]:SetAlpha(0) end
++    end
+     st.last = st.n
++    FX.used = FX.used + st.n
++end
++
++-------------------------------------------------------------------- rows of a list
++-- The Effects of a template bar on one row (Kinds/Auras.lua): built for the row's size.
++function FX.BuildRow(frame, layout, tl, widget, w, h)
++    if type(tl) ~= "table" or type(tl.fx) ~= "table" then return nil end
++    local sx, sy = w / math.max(1, N(tl.w, w)), h / math.max(1, N(tl.h, h))
++    local copy = { id = tl.id, name = tl.name, w = w, h = h, fx = {} }
++    for _, fx in ipairs(tl.fx) do
+         if fx.kind == "particles" then
++            local c, v = {}, {}
++            for k, q in pairs(fx) do c[k] = q end
++            for k, q in pairs(type(fx.v) == "table" and fx.v or {}) do v[k] = q end
++            v.w, v.h, v.rx, v.ry = w, h, N(v.rx) * sx, N(v.ry) * sy
++            v.size, v.size0, v.size1 = v.size and N(v.size) * sy, v.size0 and N(v.size0) * sy, v.size1 and N(v.size1) * sy
++            c.v = v
++            copy.fx[#copy.fx + 1] = c
++        end
++    end
++    if #copy.fx == 0 then return nil end
++    return FX.Build(frame, layout, copy, widget)
++end
++-- frac: how full the row's bar is; is(trigger): whether that is true of the row.
++function FX.StepRow(frame, ms, frac, is)
++    for _, st in ipairs(frame.FormalizeFx or {}) do
++        if st.bar then st.clip:SetShown(frac > 0) st.bar:SetValue(Along(st.fx.path, math.max(0, math.min(1, frac)))) end
++    end
++    FX.Step(frame, ms, is and function(fx)
++        if fx.trigger ~= "logic" or type(fx.logic) ~= "table" or not S.Logic then return true end
++        return S.Logic.Evaluate(fx.logic, function(i) return is(fx.logic[i][3]) end) ~= nil
++    end or nil)
++end
++
+ -------------------------------------------------------------------- every frame (Anim.lua)
+ -- ms: how long the layer has been shown; allowed(fx): whether its trigger lets it play now;
+ -- own(ms): the same moment on the layer's own timeline (echoes and trails).
+@file Addon/Homes.lua|changed|17|9
+@@ 9|9
+ local C = S.Config
+ 
+ -- A setting for one part only (Parts.lua offers it there): not listed as a general one as well.
+>H.OWN = { ["unitframes.flash.from"] = true, ["unitframes.flash.full"] = true, ["unitframes.incomingheal"] = true, ["unitframes.shield"] = true, ["unitframes.lowglow"] = true, ["unitframes.lowsound"] = true,
+<H.OWN = { ["unitframes.incomingheal"] = true, ["unitframes.shield"] = true, ["unitframes.lowglow"] = true, ["unitframes.lowsound"] = true,
+     ["unitframes.healthgradient"] = true, ["unitframes.powercolor"] = true, ["unitframes.emptybehind"] = true, ["unitframes.classcolors"] = true,
+     ["names.format"] = true, ["castbar.lag"] = true, ["castbar.spark"] = true, ["xp.rested"] = true, ["xp.segments"] = true, ["threat.aggroglow"] = true }
+ 
+@@ 45|45
+ H.INSTEAD = { ["status.native"] = "status", ["fct.native"] = "floattext", ["swing.native"] = "swing", ["totem.native"] = "totems",
+     ["durability.native"] = "durability", ["durability.always"] = "durability", ["craft.native"] = "profbar", ["flight.native"] = "leaveflight" }
+ -- settings of drawn parts alone: without such a part they change nothing, so they aren't shown
+>H.DRAWN = { ["threat.mode"] = true, ["castbar.grow"] = true, ["raid.when"] = true, ["threat.show"] = true, ["unitframes.combatflash"] = true, ["unitframes.tooltip"] = true }
+<H.DRAWN = { ["castbar.grow"] = true, ["raid.when"] = true, ["threat.show"] = true, ["unitframes.combatflash"] = true, ["unitframes.tooltip"] = true }
+ for _, k in ipairs({ "actionbars", "buffs", "auras", "meter", "micromenu", "nameplates", "quest" }) do H.DRAWN[k .. ".*"] = true end
+ 
+ local function Match(key, list)
+@@ 89|89
+ 
+ function H.OfKind(kind)
+     local out = {}
+>    for _, key in ipairs(H.KINDS[kind] and C.Keys() or {}) do if not H.ALWAYS[key] and Match(key, H.KINDS[kind]) then out[#out + 1] = key end end
+<    for _, key in ipairs(H.KINDS[kind] and C.Keys() or {}) do if Match(key, H.KINDS[kind]) then out[#out + 1] = key end end
+     return out
+ end
+ function H.OfWidget(p)
+@@ 136|136
+ ---------------------------------------------------------------------------
+ -- The UI tab
+ ---------------------------------------------------------------------------
+>local TITLES = { actionbars = "Key Action", general = "The whole UI", colors = "The whole UI", motion = "The whole UI", perf = "The whole UI", fade = "Parts that fade out of combat",
+<local TITLES = { general = "The whole UI", colors = "The whole UI", motion = "The whole UI", perf = "The whole UI", fade = "Parts that fade out of combat",
+     tooltip = "Tooltips", quests = "Quests", quest = "Quests", merchant = "Merchants", nav = "Finding your way", map = "Maps", minimap = "Maps", fps = "Maps",
+     social = "Social", errors = "Error messages", chat = "Chat", bags = "Bags", group = "Party and raid frames of Formalize", raid = "Party and raid frames of Formalize",
+     cooldowns = "Cooldowns", castbar = "Casting", containers = "Bags", proclaim = "Procs" }
+>local ORDER = { "Key Action", "The whole UI", "Parts shown", "Parts that fade out of combat", "Drawn by Formalize when the design has none", "Casting", "Procs", "Cooldowns",
+<local ORDER = { "The whole UI", "Parts shown", "Parts that fade out of combat", "Drawn by Formalize when the design has none", "Casting", "Procs", "Cooldowns",
+     "Party and raid frames of Formalize", "Chat", "Bags", "Maps", "Finding your way", "Quests", "Tooltips", "Merchants", "Social", "Error messages" }
+ 
+ function H.UiItems()
+@@ 148|148
+     local function head(t) out[#out + 1] = { kind = "heading", label = t } end
+     head("Designs")
+     out[#out + 1] = { kind = "action", label = "Designs in use", button = "Change...", run = function() if S.Designs and S.Designs.ShowChooser then S.Designs.ShowChooser() end end }
+>    out[#out + 1] = { kind = "action", label = "Move the Widgets with the mouse", button = S.unlocked and "Lock" or "Unlock", run = function() S.Render.SetUnlocked(not S.unlocked) end }
+<    out[#out + 1] = { kind = "action", label = "Move the Widgets with the mouse", button = S.unlocked and "Lock" or "Unlock", run = function() R = S.Render; S.Render.SetUnlocked(not S.unlocked) end }
+     local groups = {}
+     for _, layout in ipairs(S.layouts) do
+         if S.IsActive(layout) then
+@@ 223|223
+     end
+     field({ kind = "number", label = "Size", min = 0.5, max = 2, step = 0.01, percent = true }, "size", 1)
+     -- (a Widget turns only when every part of it can)
+>    local turns, stretches, bars, texts, shapes = true, true, false, false, false
+<    local turns, texts, shapes = true, false, false
+     for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do
+         if P.Listed(l) then
+-            if not P.CanTurn(l) then turns = false end
+             local k = tostring(l.kind or "shape"):lower()
++            if k == "bar" then bars = true elseif not P.CanTurn(l) then turns = false end
++            if not P.STRETCHES[k] then stretches = false end
+             if k == "text" then texts = true elseif k == "shape" then shapes = true end
+         end
+     end
+>    if stretches and (texts or shapes or bars) then
+<    if turns and (texts or shapes) then field({ kind = "number", label = "Rotation", min = -180, max = 180, step = 1, unit = "°" }, "turn", 0) end
++        field({ kind = "number", label = "Width", min = 0.5, max = 2, step = 0.01, percent = true }, "wide", 1)
++        field({ kind = "number", label = "Height", min = 0.5, max = 2, step = 0.01, percent = true }, "high", 1)
++    end
++    if turns and (texts or shapes or bars) then
++        field({ kind = "number", label = bars and "Rotation (in quarters: it has bars; after a /reload)" or "Rotation", min = -180, max = 180,
++            step = bars and 90 or 1, unit = "°" }, "turn", 0)
++    end
+     field({ kind = "number", label = "Opacity", min = 0.05, max = 1, step = 0.01, percent = true }, "alpha", tonumber(p.alpha) or 1)
+     if e.offscreen or p.settings then
+         -- a Window opens on top and only when asked for: no stacking, no conditions
+@file Addon/Kinds/Auras.lua|changed|143|0
+@@ 45|45
+ -- name, icon, count, dispelType, duration, expirationTime, auraInstanceID of aura i, or nil.
+ function W.AuraAt(unit, i, filter)
+     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
++        local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
++        if ok then
++            if type(d) ~= "table" then return nil end
++            return d.name, d.icon, d.applications, d.dispelName, d.duration, d.expirationTime, d.auraInstanceID, d
++        end
++    end
++    if UnitAura then
++        local name, icon, count, dtype, duration, expires = UnitAura(unit, i, filter)
++        return name, icon, count, dtype, duration, expires
++    end
+     local fn = tostring(filter):find("HARMFUL", 1, true) and UnitDebuff or UnitBuff
+     if fn then
+         local rest = tostring(filter):gsub("HELPFUL", ""):gsub("HARMFUL", ""):gsub("^|", "")
+@@ 276|266
+                     setIcon(ic, wg.unit, nil)
+                 end
+             end
++            local listed = math.min(#icons, k - 1 + #weapons)
++            W.AuraBackground(lf, listed > 0 and listed * (h + gap) - gap or 0, h)
++        end })
++end
++
+ ---------------------------------------------------------------------------
+ -- aura, bars style (Elkano's Buff Bars style, the default): one row per aura from top to
+ -- bottom: the icon on the left (square, row height, stacks on it), then the parent's
+@@ 294|279
+ -- The setting buffs.style (once the player picks it) or the layer's `style` picks bars / icons.
+ -- buffs.columns: one or two columns (left first, top to bottom). More auras than fit: the mouse
+ -- wheel scrolls (out of combat; the secure buttons can't change in it).
++-- buffs.background: behind the list, growing and shrinking with it, behind each one, or none. Never an empty
++-- box: with nothing listed nothing shows. "design" = what the UI chose (the layer's `back`).
+ ---------------------------------------------------------------------------
+ 
+ local AURA_SORTS = {
+@@ 311|294
+     end,
+ }
+ 
++-- Where a list's background goes: "grow" (with what is listed), "each" (behind every one) or "none".
++function W.AuraBackHow(l)
+     local how = Setting("buffs.background", "design")
++    if how == "design" then how = type(l) == "table" and type(l.back) == "string" and l.back or "grow" end
++    if how == "each" or how == "none" then return how end
++    return "grow"
++end
++-- The design's background behind a list, as large as what is listed (w, h). Nothing listed: no background.
++function W.AuraBackground(lf, w, h)
+     local back = lf.FormalizeAuraBack
+     if not back then return end
++    if W.AuraBackHow(lf.FormalizeAura and lf.FormalizeAura.l) ~= "grow" or (w or 0) <= 0 or (h or 0) <= 0 then back:Hide() return end
++    back:Show()
+     back:ClearAllPoints()
+     back:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
++    back:SetPoint("BOTTOMRIGHT", lf, "TOPLEFT", w, -h)
++end
++
++W.auraStates = {}   -- every aura layer: { lf, l, hosts = { bars = frame, icons = frame }, style, ... }
++
++local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
++    local Rr = S.Render
++    local filter = W.AuraFilter(l, ctx and ctx.parentType)
++    local tl = Rr.FindTemplate(ctx and ctx.parentDef, "aura.time")
++    local kit = Rr.Kit(layout)
++    local w, h = lf:GetWidth(), lf:GetHeight()
++    local rowH = math.floor(tonumber(tl and tl.h) or 20)
++    if rowH < 8 then rowH = 8 end
++    if rowH > h then rowH = math.max(1, math.floor(h)) end
++    local gap = math.max(1, math.floor(rowH * 0.15 + 0.5))
+     local fits = math.max(1, math.floor((h + gap) / (rowH + gap)))
+     local cols = st and st.cols or 1
+     local colGap = cols > 1 and 6 or 0
+@@ 382|340
+         holder:SetAllPoints(b)
+         holder:SetSize(colW, rowH)
+         local faint = Rr.KitPart(holder, "row", kit)
++        if faint and faint.SetAlpha then faint:SetAlpha(W.AuraBackHow(l) == "each" and 0.6 or 0) end
++        local iconBox = CreateFrame("Frame", nil, holder)
++        iconBox:SetSize(rowH, rowH)
++        iconBox:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
++        iconBox:SetFrameLevel(holder:GetFrameLevel() + 1)
++        local border = iconBox:CreateTexture(nil, "BACKGROUND")
++        border:SetAllPoints(iconBox)
+         border:SetColorTexture(0, 0, 0, 0.8)
+         local inset = math.max(1, math.floor(rowH / 20 + 0.5))
+         local tex = iconBox:CreateTexture(nil, "ARTWORK")
+@@ 421|372
+         count:SetFont(NUMBER_FONT, math.max(7, fsize), "OUTLINE")
+         count:SetPoint("BOTTOMRIGHT", iconBox, "BOTTOMRIGHT", -1, 1)
+         local row = { button = b, holder = holder, border = border, tex = tex, bar = bar, name = name, time = time,
++            count = count, secure = b.FormalizeSecure == true, index = i, faint = faint }
++        rows[i] = row
++        if tl and S.FxPlay and not preview then row.fx = S.FxPlay.BuildRow(bar.frame, layout, tl, bar.widget, barW, rowH) end
+         if preview then
+             tex:SetColorTexture(0.3, 0.3, 0.35, 0.8)
+             name:SetText(i == 1 and "Arcane Intellect" or "Aura " .. i)
+@@ 459|407
+         if e.expires then
+             local left = e.expires - now
+             if left < 0 then left = 0 end
++            row.frac = left / e.duration
++            S.Render.SetClone(row.bar, row.frac)
++            row.time:SetText(left > 0 and W.FormatTime(left) or "")
++        else
++            row.frac = 1
++            S.Render.SetClone(row.bar, 1)
++            row.time:SetText("")
++        end
++    end
++
++    local function setRow(row, u, e)
++        row.unit = u
++        row.entry = e
++        if not e then
++            row.holder:Hide()
++            if not row.secure then row.button:Hide() end
++            return
++        end
++        row.tex:SetTexture(e.icon)
++        if not pcall(row.name.SetFormattedText, row.name, "%s", e.name) then row.name:SetText("") end
++        local cnt = e.count
++        if IsSecret(cnt) then
+             local shown = false
+             if e.auraID and C_UnitAuras and C_UnitAuras.GetAuraApplicationDisplayCount then
+                 local ok, s = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, u, e.auraID, 2, 999)
+@@ 494|420
+         if filter == "HARMFUL" then
+             local c = { S.Palette.Debuff(not IsSecret(e.dtype) and e.dtype or nil) }
+             row.border:SetColorTexture(c[1], c[2], c[3], 1)
++            -- its own kind of damage in colour, a little darker than its skulls; one that only weakens: its type's
++            local look = S.Damage and S.Damage.Look(e.kind, e.dtype) or "none"
++            local d = S.Damage and S.Damage.RGB[look]
++            local z = d and S.Damage.SHADE or 0.62
++            if not S.Palette.IsNormal() or not d then d = c end
++            if S.Palette.IsNormal() then S.Render.PaintClone(row.bar, layout, tl or {}, look, d[1] * z, d[2] * z, d[3] * z)
++            else S.Render.PaintClone(row.bar, layout, {}, look .. S.Palette.Name(), d[1] * z, d[2] * z, d[3] * z) end
++            if not IsSecret(e.dtype) then row.border:SetColorTexture(d[1], d[2], d[3], 1) end
+         elseif e.weapon then
+             -- a weapon enhancement: purple border, the bar darkened purple
+             local c = W.WEAPON_RGB
+@@ 526|444
+     local function collect(u)
+         local list, now, sortable = {}, GetTime(), true
+         for i = 1, 40 do
++            local name, icon, cnt, dtype, duration, expires, auraID, data = W.AuraAt(u, i, filter)
+             if type(name) == "nil" then break end
++            local e = { index = i, name = name, icon = icon, count = cnt, dtype = dtype, auraID = auraID }
++            if S.Damage and data then e.kind = S.Damage.Kind(u, data, filter == "HELPFUL") end
++            if IsSecret(name) or IsSecret(duration) or IsSecret(expires) then
++                sortable = false
++            elseif tonumber(duration) and duration > 0 and tonumber(expires) then
++                e.duration, e.expires, e.left = duration, expires, expires - now
++            end
+             list[#list + 1] = e
+         end
+         local how = Setting("buffs.sort", "time")
+@@ 548|458
+     end
+ 
+     local acc = 0
++    -- what plays on a row: only what fits its aura (a poison's skulls on the poison's bar)
++    local function plays(row)
+         local e = row.entry
+         if not e then return nil end
++        return function(trigger)
++            trigger = tostring(trigger)
++            if trigger:sub(1, 3) == "dot" then return e.kind ~= nil and trigger == "dot" .. e.kind end
++            if trigger == "hot" then return e.kind == "hot" end
++            return true
++        end
++    end
++    st.plays = plays
++    host:SetScript("OnUpdate", function(_, elapsed)
++        if S.FxPlay and S.Anim then
++            local ms, calm = S.Anim.Now(), S.Motion and not S.Motion.Effects()
++            for _, row in ipairs(rows) do
++                if row.fx and (row.entry or row.played) then
++                    row.played = row.entry ~= nil
++                    pcall(S.FxPlay.StepRow, row.bar.frame, ms, row.frac or 1, not calm and plays(row) or nil)
++                end
++            end
++        end
++        acc = acc + (elapsed or 0)
+         if acc < 0.05 then return end
+         acc = 0
+         local now = GetTime()
++        for _, row in ipairs(rows) do
++            if row.entry and row.entry.expires then tick(row, now) end
++        end
++    end)
++
+     -- the wheel: more auras than rows
+     local offset, listed = 0, 0
+     local function wheel(_, delta)
+@@ 594|478
+     st.enterCombat = function()
+         offset = 0
+         if not cancel or InCombatLockdown() then return end
++        for _, row in ipairs(rows) do
++            if row.secure then row.button:SetAttribute("index", row.index) end
++        end
++    end
++    st.barsWidget = S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = host, poll = "fast",
++        events = { UNIT_AURA = true, PLAYER_ENTERING_WORLD = true },
++        clear = function() for _, row in ipairs(rows) do setRow(row, unit, nil) end end,
+         update = function(wg)
+             local list = collect(wg.unit)
+             if cancel and InCombatLockdown() then
+@@ 617|494
+             offset = math.max(0, math.min(listed - #rows, offset))
+             for k = 1, #rows do setRow(rows[k], wg.unit, list[k + offset]) end
+             local tall = math.min(perCol, #list - offset)
++            W.AuraBackground(lf, w, tall > 0 and tall * (rowH + gap) - gap or 0)
++            for _, row in ipairs(rows) do if row.faint and row.faint.SetAlpha then row.faint:SetAlpha(W.AuraBackHow(l) == "each" and 0.6 or 0) end end
++        end })
++end
++
++-- bars or icons for a layer: the setting buffs.style once the player picked it, else the layer's
++-- `style`; exports from before 0.5.0 (no style) keep icons unless the box holds 3 bar rows.
++function W.AuraStyle(l, lf)
++    if S.Render and S.Render.SettingChosen and S.Render.SettingChosen("buffs.style") then
++        local s = Setting("buffs.style", "bars")
++        if s == "bars" or s == "icons" then return s end
++    end
++    local s = type(l.style) == "string" and l.style:lower() or nil
++    if s == "bars" or s == "icons" then return s end
++    return (lf:GetHeight() or 0) >= 54 and "bars" or "icons"
++end
++
++-- Shows the layer's current style (built the first time it is needed; waits for the end of combat).
++function W.ShowAuraStyle(st)
++    local style = W.AuraStyle(st.l, st.lf)
+     local cols = style == "bars" and tonumber(Setting("buffs.columns", 1)) == 2 and 2 or 1
+     local key = cols == 2 and "bars2" or style
+     if st.key == key then return end
+@file Addon/Kinds/BarColors.lua|changed|47|0
+@@ 168|168
+         local file = piece.file(name)
+         a = file and MakeVector(piece.clip, layout, file, drawLayer or "ARTWORK") or false
+         if a then
++            local at = piece.clip.FormalizeQ and "CENTER" or "TOPLEFT"
++            a:SetPoint(at, piece.bar, at)
++            a:SetSize(math.max(1, piece.w or 1), math.max(1, piece.h or 1))
++            a:Hide()
++        end
++        piece.arts[name] = a
++    end
++    return a or nil
++end
++
++-- Shows a clone (R.CloneBar) in colour variant `name` ("poison", ...); its own colour when the design has none.
++-- r, g, b: for a fill without a picture. Answers whether it could.
++function R.PaintClone(clone, layout, tl, name, r, g, b)
++    if not clone then return false end
++    if clone.colorFill then return R.TintClone(clone, r, g, b, 0.95) end
++    if clone.shown == name then return true end
++    clone.pieces = clone.pieces or FillPieces(clone.widget, tl)
++    local all = #clone.pieces > 0
++    for _, p in ipairs(clone.pieces) do
++        local art = name and VariantArt(p, layout, name) or nil
++        if art == nil and not p.optional then all = false end
++        p.art:SetShown(art == nil)
++        for _, a in pairs(p.arts or {}) do if a then a:SetShown(a == art) end end
++        if name and art == nil then p.art:SetVertexColor(r or 1, g or 1, b or 1, 1) else p.art:SetVertexColor(1, 1, 1, 1) end
++    end
++    clone.shown = name
++    return all
++end
++
++-- Returns colorize(w, cur, max, pctFn) for a bar layer (called by Bindings after each value
++-- update), or nil when the bar keeps its designed colour.
++function R.BarColor(widget, layout, l, source)
++    if type(source) ~= "string" or type(widget) ~= "table" then return nil end
+     local what = source:match("^uf%.[%w]+%.(%a+)$")
+     if source == "timer.quest" then what = "timer" end   -- coloured like health, by the time left
+     if what ~= "power" and what ~= "health" and what ~= "timer" then return nil end
+@@ 259|226
+                     art = VariantArt(p, layout, k)
+                     if art then break end
+                 end
++                p.art:SetShown(art == nil)
++                for _, a in pairs(p.arts or {}) do if a then a:SetShown(a == art) end end
++            end
++            if tint then
++                local r, g, b = R.PowerRGB(token)
++                if r then tint:SetVertexColor(r, g, b, 1) else tint:SetVertexColor(br, bg, bb, ba) end
++            end
++        end
++    end
++
++    -- health
++    local function Gradient()
++        if cs.shown == "gradient" then return end
++        cs.shown, cs.g, cs.y = "gradient", nil, nil
+         for _, p in ipairs(pieces) do
+             for _, st in ipairs(stops) do
+                 local a = VariantArt(p, layout, st[1], st[3])
+@file Addon/Kinds/BarKind.lua|changed|1|0
+@@ 48|48
+             -- bar extras (BarFx.lua): low-health glow, threat glow, tick spark
+             local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark } or nil
+             if widget.fill then
++                widget.fx, widget.ease = fx, tonumber(l.ease)
+                 widget.frame = widget.frame or lf
+                 widget.castFrame = castFrame
+                 widget.colorize = colorize
+@file Addon/Kinds/BarPieces.lua|changed|104|0
+@@ 4|4
+ 
+ -- direction = which way the bar grows as it fills up
+ local ORIENT = {
++    RIGHT = { "HORIZONTAL", false },
++    LEFT  = { "HORIZONTAL", true },
++    UP    = { "VERTICAL", false },
++    DOWN  = { "VERTICAL", true },
++}
++
++-- One StatusBar whose (invisible) fill texture moves a clipping frame that
++-- reveals an SVG. The game moves the texture, so this works with secret values.
++local function ClipBar(host, layout, file, x, y, w, h, dir, level, minValue)
++    local q, aw, ah = host.FormalizeQ, w, h
++    if q then
++        local l = host.FormalizeLayerDef or {}
++        x, y, w, h = R.TurnBox(q, tonumber(l.w) or w, tonumber(l.h) or h, x, y, w, h)
++        dir = R.TurnDir(q, dir)
++    end
++    local bar = CreateFrame("StatusBar", nil, host)
++    bar:SetFrameLevel(level)
++    bar:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
++    bar:SetSize(math.max(1, w), math.max(1, h))
++    bar:SetStatusBarTexture(WHITE)
++    local o = ORIENT[tostring(dir or "RIGHT"):upper()] or ORIENT.RIGHT
++    bar:SetOrientation(o[1])
++    bar:SetReverseFill(o[2])
++    bar.FormalizeRev = o[2]   -- the Lag Bar flips this for casts (Bindings.SetLag)
++    -- The minimum sits just below 0, so an empty slice keeps a hair-thin fill texture
++    -- (a StatusBar may hide the texture at its minimum and leave the clip frame stale).
++    bar:SetMinMaxValues(minValue or 0, 1)
+     bar:SetValue(0)
+     local tex = bar:GetStatusBarTexture()
+     local clip = CreateFrame("Frame", nil, bar)
+     clip:SetFrameLevel(level + 1)
+     clip:SetClipsChildren(true)
+     clip:SetAllPoints(tex)
++    clip.FormalizeQ = q
++    local art = MakeVector(clip, layout, file, "ARTWORK")
++    if art then
++        -- (turned about its middle)
++        art:SetPoint(q and "CENTER" or "TOPLEFT", bar, q and "CENTER" or "TOPLEFT")
++        art:SetSize(math.max(1, aw), math.max(1, ah))
+         tex:SetAlpha(0)
+     else
+         clip:Hide()
+@@ 72|39
+ --   +1 shields, +2 rested XP, +3 incoming heals, +5 the fill, +7 the Lag Bar (and the
+ --   secret-value fallback), +9 the outline, +10 the spark.
+ 
++function R.SparkBox(lf, w, h, dir)
++    local q = lf.FormalizeQ or 0
++    local x, y, bw, bh = R.TurnBox(q, w, h, 0, 0, w, h)
++    return { x = x, y = y, w = bw, h = bh, dir = R.TurnDir(q, dir) }
++end
++
++-- "bar" (format 1, or format 2 without slices): one StatusBar filling in one direction.
++local function BuildSingleBar(lf, layout, l, w, h)
++    local bg = l.bg and MakeVector(lf, layout, l.bg, "BACKGROUND")
++    if not bg and (l.bg or l.bgColor) then
++        bg = MakeBox(lf, l.bgColor or "#0000007F", "BACKGROUND")
++    end
++    if bg then bg:SetAllPoints(lf) end
++    local base = lf:GetFrameLevel()
++    -- shields lowest, then incoming heals, then the fill, then the outline
++    local function Overlay(o, level)
++        if type(o) ~= "table" or type(o.svg) ~= "string" then return nil end
++        local ob, oc, oart = ClipBar(lf, layout, o.svg, 0, 0, w, h, l.direction, level, 0)
++        if not oart then ob:Hide() return nil end
+         return { bar = ob, clip = oc, art = oart }
+     end
+     local absorb = Overlay(l.absorb, base + 1)
+@@ 105|53
+     if l.line then
+         local holder = CreateFrame("Frame", nil, lf)
+         holder:SetAllPoints(lf)
++        holder:SetFrameLevel(base + 9)
++        holder.FormalizeQ = lf.FormalizeQ
+         local line = MakeVector(holder, layout, l.line, "OVERLAY")
+         if line then line:SetAllPoints(holder) end
+         lineArt = line
+@@ 114|60
+     return { kind = "bar", lineArt = lineArt, bar = bar, clip = clip, name = l.name or l.id, smooth = l.smooth ~= false, frame = lf,
+         healS = heal, absorbS = absorb, restedS = rested, lagS = lag, bgArt = bg, fillArt = art, fillW = w, fillH = h,
+         spark = l.spark and MakeSpark(lf, base + 10) or nil,
++        sparkBox = R.SparkBox(lf, w, h, l.direction) }
++end
++
++-- "bar" with slices (format 2): fills along the bar's Pathing line.
++-- Absorb slices lie lowest, then incoming heal, then the fill; the outline on top.
++local function BuildSlicedBar(lf, layout, l, w, h)
++    if not lf.CreateVectorGraphics then return nil end
++    local bg = l.bg and MakeVector(lf, layout, l.bg, "BACKGROUND")
++    if bg then bg:SetAllPoints(lf) end
++    local base = lf:GetFrameLevel()
++    local lx, ly = l.x or 0, l.y or 0
++    local sl = l.slices
++    local function Set(pattern, level)
++        if type(pattern) ~= "string" then return nil end
++        local set = {}
++        for i, s in ipairs(sl) do
++            local ok, file = pcall(string.format, pattern, i)
++            if ok then
++                local sx, sy = (s.x or 0) - lx, (s.y or 0) - ly
++                local bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001)
++                set[#set + 1] = { bar = bar, f0 = tonumber(s.f0) or 0, f1 = tonumber(s.f1) or 1,
++                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i }
++                local q = lf.FormalizeQ
++                if q then
++                    local e = set[#set]
++                    e.box = { sx, sy, e.w, e.h }   -- as drawn (Parts.lua stretches this one)
++                    e.aw, e.ah = e.w, e.h
++                    e.x, e.y, e.w, e.h = R.TurnBox(q, w, h, sx, sy, e.w, e.h)
++                    e.dir = R.TurnDir(q, s.dir)
++                end
++            end
++        end
++        return set
++    end
++    local widget = { kind = "bar", name = l.name or l.id, frame = lf, bgArt = bg }
++    widget.absorb = l.absorb and Set(sl.absorb, base + 1) or nil
++    widget.rested = l.rested and Set(sl.rested, base + 2) or nil
++    widget.heal = l.heal and Set(sl.heal, base + 3) or nil
++    widget.fill = Set(sl.file, base + 5) or {}
++    widget.lag = l.lag and Set(sl.lag, base + 7) or nil
++    widget.spark = l.spark and MakeSpark(lf, base + 10) or nil
++    -- used when values are secret and the client has no curves
++    local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)
++    fb:Hide()
++    widget.fallback = { bar = fb, smooth = false, colorClip = fbClip, colorArt = fbArt, w = w, h = h }
++    if l.line then
++        local holder = CreateFrame("Frame", nil, lf)
++        holder:SetAllPoints(lf)
++        holder:SetFrameLevel(base + 9)
++        holder.FormalizeQ = lf.FormalizeQ
+         local line = MakeVector(holder, layout, l.line, "OVERLAY")
+         if line then line:SetAllPoints(holder) end
+         widget.lineArt = line
+@file Addon/Kinds/MicroMenu.lua|changed|1|0
+@@ 79|79
+ function W.LayoutMicroMenu(st)
+     if InCombatLockdown() then st.pending = true return end
+     st.pending = false
++    local lf = st.lf
+     local list = {}
+     for _, it in ipairs(st.items) do
+         if MicroShown(it.e) and st.on then list[#list + 1] = it else it.b:Hide() end
+@file Addon/Logic.lua|changed|38|0
+@@ 74|74
+     stealthed = { ev = { "UPDATE_STEALTH" }, fn = function() return Call(IsStealthed) end },
+     grouped = { ev = { "GROUP_ROSTER_UPDATE" }, fn = function(u) return u == "player" and Call(IsInGroup) or Call(UnitInParty, u) or Call(UnitInRaid, u) ~= nil end },
+     pvp = { ev = { "UNIT_FACTION", "PLAYER_FLAGS_CHANGED" }, fn = function(u) return Call(UnitIsPVP, u) end },
++    hot = { ev = { "UNIT_AURA" }, fn = function(u) return S.Damage ~= nil and S.Damage.On(u).hot end },
++    healing = { ev = { "UNIT_HEAL_PREDICTION" }, fn = function(u) return (tonumber((Call(UnitGetIncomingHeals, u))) or 0) > 0 end },
++    powergain = { ev = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }, fn = function(u, _, q)
++        local now, most = tonumber((Call(UnitPower, u))), tonumber((Call(UnitPowerMax, u)))
++        return L.Gained(q, now, tostring((Call(UnitGUID, u))) .. tostring((Call(UnitPowerType, u))), most and most * 0.03) end },
++    xpgain = { ev = { "PLAYER_XP_UPDATE" }, fn = function(_, _, q)
++        return L.Gained(q, tonumber((Call(UnitXP, "player"))), "xp", 1, tonumber((Call(UnitLevel, "player")))) end },
+     proc = { state = "proc" },
+     command = { state = "command:" },
+ }
+ L.ASK = ASK
++for id, kind in pairs({ dotdisease = "disease", dotcurse = "curse", dotpoison = "poison", dotbleed = "bleed", dotspell = "spell", dotother = "other" }) do
++    ASK[id] = { ev = { "UNIT_AURA" }, fn = function(u) return S.Damage ~= nil and S.Damage.On(u)[kind] end }
++end
++-- Whether a number of a question went up in the last second. who: of whom it is (another one: start over);
++-- least: smaller steps don't count (mana that ticks back); level: a new one counts as a gain too.
++L.GAIN = 1.2
++function L.Gained(q, now, who, least, level)
++    local t = GetTime and GetTime() or 0
++    if now then
++        if q.last and q.who == who and (now - q.last >= math.max(1, least or 1) or (level and q.level and level > q.level)) then
++            q.gain = t
++            if C_Timer and C_Timer.After then C_Timer.After(L.GAIN + 0.05, function() L.Again(q) end) end
++        elseif q.who ~= who then q.gain = nil end
++        q.last, q.who, q.level = now, who, level
++    end
++    return q.gain ~= nil and t - q.gain < L.GAIN
++end
+ local WHO = {   -- what tells that "target" is somebody else now
+     target = { "PLAYER_TARGET_CHANGED" }, targettarget = { "PLAYER_TARGET_CHANGED", "UNIT_TARGET" }, focus = { "PLAYER_FOCUS_CHANGED" },
+     pet = { "UNIT_PET" }, mouseover = { "UPDATE_MOUSEOVER_UNIT" }, party = { "GROUP_ROSTER_UPDATE" }, raid = { "GROUP_ROSTER_UPDATE" },
+@@ 214|190
+     if S.Anim.LogicChanged then S.Anim.LogicChanged() end
+ end
+ 
++L.byUnit = {}   -- stacks -> { [unit] = rule }: "the unit shown here" is another one on every frame
++function L.Rule(stacks, unit)
+     unit = unit or "player"
++    local mine = L.byUnit[stacks]
++    if not mine then mine = {} L.byUnit[stacks] = mine end
++    if mine[unit] then return mine[unit] end
++    local function whom(w) return w == "this" and unit or w end
+     local r = { stacks = stacks, asks = {}, untils = {}, on = false }
+     for i, s in ipairs(stacks) do
+         r.asks[i] = Question(whom(s[2]), s[3], s[4])
+         if s[5] == "looptrigger" then r.untils[i] = Question(whom(s[2]), s[7], "") end
+     end
+     L.rules[#L.rules + 1] = r
++    mine[unit] = r
++    Follow(r)
++    return r
++end
++
+ -- Whether a rule lets something play now, and since when. len: how long one run of it is (ms).
+ function L.Playing(r, len)
+     if not r.on then return false, r.since end
+@@ 242|207
+     return true, r.since
+ end
+ 
++function L.Again(q)
++    Look(q)
+     if changed then FollowAll() end
+ end
+ watch:SetScript("OnEvent", function(_, event, unit)
++    if S.Damage and (event == "UNIT_AURA" or event:sub(1, 5) ~= "UNIT_") then S.Damage.Forget(event == "UNIT_AURA" and type(unit) == "string" and unit or nil) end
+     for _, q in ipairs(byEvent[event] or {}) do
+         -- another unit's event changes nothing for this one ("party" and the like ask all of them)
+         if type(unit) ~= "string" or event:sub(1, 5) ~= "UNIT_" or q.whom == unit or MANY[q.whom] or q.whom == "targettarget" or event == "UNIT_PET" then Look(q) end
+@file Addon/Meter.lua|changed|88|0
+@@ 175|175
+                     local og = UnitGUID(owner(u))
+                     if type(og) == "string" and not IsSecret(og) then d.pets[guid] = og end
+                 else
++                    local name = S.Bindings.FullName(u)
++                    if not IsSecret(name) then
++                        local _, class = UnitClass(u)
++                        d.names[guid] = { name = name, class = not IsSecret(class) and class or nil }
++                    end
++                end
++            end
++        end
++    end
++end
++
++local function Actor(seg, guid, name)
++    local a = seg.actors[guid]
++    if not a then
++        local known = M.data.names[guid]
++        a = { guid = guid, name = (known and known.name) or name or "?", class = (known and known.class) or ClassOf(guid),
++              damage = 0, healing = 0, taken = 0, mitigation = 0, utility = 0, impaired = 0, interrupts = 0, control = 0, broken = 0 }
++        if Ambiguate and type(a.name) == "string" then
++            local ok, short = pcall(Ambiguate, a.name, "short")
++            if ok and short then a.name = short end
++        end
++        seg.actors[guid] = a
++    end
++    return a
++end
++
++-- The group member a source belongs to (pets and guardians count for their owner).
++local function Owner(guid, name, flags)
++    local d = M.data
++    if d.pets[guid] then
++        local og = d.pets[guid]
++        local known = d.names[og]
++        return og, known and known.name or name
++    end
++    if band and type(flags) == "number" and band(flags, PETLIKE) ~= 0 then
++        if band(flags, MINE) ~= 0 and UnitGUID then
++            local og = UnitGUID("player")
++            return og, S.Bindings.FullName("player")
++        end
++        return nil
++    end
++    return guid, name
++end
++
++local function Add(field, guid, name, amount)
++    local d = M.data
++    if not d.overall then d.overall = NewSegment() end
++    local a = Actor(d.overall, guid, name)
++    a[field] = a[field] + amount
++    if d.current and not d.current.stop then
++        a = Actor(d.current, guid, name)
++        a[field] = a[field] + amount
++    end
++end
++M.Add = Add
++
++-- amount index of each damage event (overkill, school, resisted, blocked, absorbed follow it)
++local DAMAGE = { SPELL_DAMAGE = 15, SPELL_PERIODIC_DAMAGE = 15, RANGE_DAMAGE = 15, DAMAGE_SHIELD = 15,
++    DAMAGE_SPLIT = 15, SWING_DAMAGE = 12, SPELL_BUILDING_DAMAGE = 15, ENVIRONMENTAL_DAMAGE = 13 }
++local HEAL = { SPELL_HEAL = 15, SPELL_PERIODIC_HEAL = 15 }
++-- missType index of each miss event (isOffHand, amountMissed follow it)
++local MISSED = { SWING_MISSED = 12, SPELL_MISSED = 15, RANGE_MISSED = 15, SPELL_PERIODIC_MISSED = 15,
++    SPELL_BUILDING_MISSED = 15, DAMAGE_SHIELD_MISSED = 15 }
++local MITIGATING = { ABSORB = true, BLOCK = true, PARRY = true, DODGE = true, DEFLECT = true }
++local UTILITY = { SPELL_INTERRUPT = true, SPELL_DISPEL = true, SPELL_STOLEN = true, SPELL_AURA_BROKEN = true,
++    SPELL_AURA_BROKEN_SPELL = true }
++
++local function Plain(v) -- a usable, non-secret positive number or nil
++    if IsSecret(v) or type(v) ~= "number" or v <= 0 then return nil end
++    return v
++end
++
++-- One combat log event (the values CombatLogGetCurrentEventInfo returns).
++function M.OnCombatEvent(...)
++    local _, sub, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags = ...
++    if IsSecret(sub) or type(sub) ~= "string" then return end
+     M.cleuSeen = true
+     if not M.data.overall then M.data.overall = NewSegment() end
+     if sub == "SPELL_SUMMON" then
+@@ 388|312
+     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+         local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL")
+         if ok then
++            if type(d) ~= "table" then return nil end
+             return d.name
+         end
+     end
+@@ 452|375
+         if UnitExists and UnitExists(u) then
+             local guid = UnitGUID and UnitGUID(u)
+             if type(guid) == "string" and not IsSecret(guid) and M.IsImpaired(u) then
++                local name = S.Bindings.FullName(u)
++                Add("impaired", guid, not IsSecret(name) and name or "?", dt)
++            end
++        end
++    end
++end
++
+ ---------------------------------------------------------------------------
+ -- Rows for a mode and segment: list of { name, class, value, text }, plus a message.
+ ---------------------------------------------------------------------------
+@@ 646|562
+     M.Need()
+     local rows = M.Rows("dps", "current")
+     local me = UnitGUID and UnitGUID("player")
++    local myName, mine = S.Bindings.FullName("player"), UnitName and UnitName("player")
+     for _, r in ipairs(rows) do
+         if r.isPlayer or (me and r.guid == me) or (not r.guid and (r.name == myName or r.name == mine)) then return "%s", r.text end
+     end
+@@ 709|624
+     pcall(M.ScanRoster)
+     local last, acc = GetTime(), 0
+     ev:SetScript("OnUpdate", function(_, elapsed)
++        acc = acc + (elapsed or 0)
++        if acc < 0.5 then return end
++        acc = 0
+         local now = GetTime()
+         local dt = now - last
+         last = now
+@file Addon/NativeGroup.lua|changed|1|2
+@@ 132|132
+     local token = R and R.PowerToken and R.PowerToken(u)
+     local r, g, b = R and R.PowerRGB and token and R.PowerRGB(token)
+     cell.power:SetStatusBarColor(r or 0.2, g or 0.4, b or 0.9)
+>    if not pcall(cell.name.SetFormattedText, cell.name, S.Bindings.NameText(u)) then cell.name:SetText("") end
+<    local name = Call(UnitName, u)
+-    pcall(cell.name.SetText, cell.name, name or "")
+     local state = ""
+     if Call(UnitIsConnected, u) == false then state = "Offline"
+     elseif Call(UnitIsGhost, u) == true then state = "Ghost"
+@file Addon/Palette.lua|changed|2|2
+@@ 18|18
+ end
+ 
+ local DEBUFF = {
+>    normal = { Magic = { 0.427, 0.725, 0.745 }, Poison = { 0.369, 0.839, 0.18 }, Disease = { 0.761, 0.604, 0.227 }, Bleed = { 0.722, 0.059, 0.094 },   -- (Damage.lua)
+>               Curse = { 0.635, 0.294, 0.91 }, none = { 0.55, 0.55, 0.55 } },
+<    normal = { Magic = { 0.2, 0.6, 1 }, Poison = { 0.1, 0.75, 0.2 }, Disease = { 0.95, 0.85, 0.2 }, Bleed = { 0.9, 0.15, 0.15 },
+<               Curse = { 0.6, 0.2, 1 }, none = { 0.55, 0.55, 0.55 } },
+     deuteranopia = { Magic = { 0.25, 0.55, 1 }, Poison = { 0, 0.75, 0.8 }, Disease = { 0.95, 0.9, 0.3 }, Bleed = { 1, 0.5, 0 },
+                      Curse = { 0.85, 0.45, 1 }, none = { 0.55, 0.55, 0.55 } },
+     protanopia = { Magic = { 0.25, 0.55, 1 }, Poison = { 0, 0.75, 0.8 }, Disease = { 0.95, 0.9, 0.3 }, Bleed = { 1, 0.6, 0.1 },
+@file Addon/Parts.lua|changed|56|20
+@@ 8|8
+ --   color = "plain" | "class" | "custom", hex = "#RRGGBB", back (opacity of a bar's empty part),
+ --   font, size, outline, align, format (texts),
+ --   ["castbar.lag"] = false, ... }   a general setting, for this one part only (Render.lua's R.For)
+>-- The cells of party and raid frames share theirs. Bars turn in quarters: the game only clips
+<-- The cells of party and raid frames share theirs. Bars can't be turned: the game only clips
+ -- upright boxes, and that is how every bar fills.
+ 
+ local S = Formalize
+@@ 169|169
+     return true
+ end
+ 
++-- How many quarters clockwise a bar layer is turned (its own rotation and its Widget's), or nil.
++-- Read when the layer is built: its pieces are laid out that way (Kinds/BarPieces.lua).
++function P.Quarter(f, p, l)
++    if tostring(l.kind or "shape"):lower() ~= "bar" or not f.FormalizeKey then return nil end
+     local t = type(FormalizeDB) == "table" and type(FormalizeDB.parts) == "table" and FormalizeDB.parts[f.FormalizeKey]
++    local o = t and f.FormalizeDef and t[P.Id(f, l)] or nil
++    local a = FormalizeDB.adjust and FormalizeDB.adjust[f.FormalizeKey]
++    local q = math.floor(((o and tonumber(o.r) or 0) + (a and tonumber(a.turn) or 0)) / 90 + 0.5) % 4
++    return q ~= 0 and q or nil
++end
++
+ -- A bar's pieces are placed one by one, so a stretched bar gets each of them stretched.
+ local function SizeBar(lf, kw, kh)
+     local w = lf.FormalizeBar
+     if not w or (kw == (lf.FormalizeBarW or 1) and kh == (lf.FormalizeBarH or 1)) then return end
+     lf.FormalizeBarW, lf.FormalizeBarH = kw, kh
+>    local l, q = lf.FormalizeLayerDef, lf.FormalizeQ
+<    local l = lf.FormalizeLayerDef
+     local lw, lh = tonumber(l.w) or 100, tonumber(l.h) or 100
++    -- answers where the piece is now
+     local function piece(s, x, y, pw, ph)
+>        if not s or not s.bar then return x, y, pw, ph end
+<        if not s or not s.bar then return end
++        local tx, ty, tw, th = R.TurnBox(q, lw * kw, lh * kh, x * kw, y * kh, pw * kw, ph * kh)
+         s.bar:ClearAllPoints()
+>        s.bar:SetPoint("TOPLEFT", lf, "TOPLEFT", tx, -ty)
+>        s.bar:SetSize(math.max(1, tw), math.max(1, th))
+<        s.bar:SetPoint("TOPLEFT", lf, "TOPLEFT", x * kw, -y * kh)
+<        s.bar:SetSize(math.max(1, pw * kw), math.max(1, ph * kh))
+         if s.art then s.art:SetSize(math.max(1, pw * kw), math.max(1, ph * kh)) end
++        return tx, ty, tw, th
+     end
+     for _, set in pairs({ w.fill or false, w.heal or false, w.absorb or false, w.rested or false, w.lag or false }) do
+         for _, s in ipairs(set or {}) do
+             s.box = s.box or { s.x, s.y, s.w, s.h }
+>            local b = s.box
+>            s.x, s.y, s.w, s.h = piece(s, b[1], b[2], b[3], b[4])
+<            local q = s.box
+<            piece(s, q[1], q[2], q[3], q[4])
+-            s.x, s.y, s.w, s.h = q[1] * kw, q[2] * kh, q[3] * kw, q[4] * kh
+         end
+     end
+     if w.bar then
+>        local b = w.sparkBox
+<        piece({ bar = w.bar, art = w.fillArt }, 0, 0, lw, lh)
++        b.x, b.y, b.w, b.h = piece({ bar = w.bar, art = w.fillArt }, 0, 0, lw, lh)
+         for _, s in pairs({ w.healS or false, w.absorbS or false, w.restedS or false, w.lagS or false }) do
+             if s then piece(s, 0, 0, lw, lh) end
+         end
+-        w.sparkBox.w, w.sparkBox.h = lw * kw, lh * kh
+     end
+     if w.fallback then piece({ bar = w.fallback.bar, art = w.fallback.colorArt }, 0, 0, lw, lh) end
+     -- the pictures of its other colours (health by danger level, resource types)
+     local cs = lf.FormalizeColorState
+>    for _, p in ipairs(cs and cs.pieces or {}) do
+>        p.w0, p.h0 = p.w0 or p.w, p.h0 or p.h
+>        p.w, p.h = p.w0 * kw, p.h0 * kh
+>        for _, a in pairs(p.arts or {}) do if a then a:SetSize(math.max(1, p.w), math.max(1, p.h)) end end
+<    for _, q in ipairs(cs and cs.pieces or {}) do
+<        q.w0, q.h0 = q.w0 or q.w, q.h0 or q.h
+<        q.w, q.h = q.w0 * kw, q.h0 * kh
+<        for _, a in pairs(q.arts or {}) do if a then a:SetSize(math.max(1, q.w), math.max(1, q.h)) end end
+     end
++    if S.FxPlay and S.FxPlay.Stretch then S.FxPlay.Stretch(lf, kw, kh) end
+ end
+ 
+ -- Its place, size, turn and opacity (again): also after its UI's settings changed its opacity.
+@@ 227|214
+     local f = lf.FormalizeHolder
+     if not f or not S.Anim then return end
+     S.Anim.PlaceUser(lf, f, f.FormalizeDef, lf.FormalizeLayerDef, lf.FormalizeUser, lf.FormalizeWhole,
+>        lf.FormalizeToggledOff and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1), P.Wide(f))
+<        lf.FormalizeToggledOff and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1))
++end
++-- How much wider and higher the player made the whole Widget, or nil.
++function P.Wide(f)
++    local w, h = tonumber(A.Value(f, "wide")) or 1, tonumber(A.Value(f, "high")) or 1
++    return (w ~= 1 or h ~= 1) and { w, h } or nil
+ end
+ 
+ local function StayHidden(lf)
+@@ 246|228
+     local o = P.Of(f, l)
+     local whole = tonumber(A.Value(f, "turn"))
+     if whole == 0 then whole = nil end
+>    local wide = P.Wide(f)
+<    if not o and not lf.FormalizeOwn and whole == lf.FormalizeWhole then return end
++    if not o and not lf.FormalizeOwn and whole == lf.FormalizeWhole and not wide and not lf.FormalizeWidened then return end
+     if Guarded(lf) then P.pending = true return end
+     lf.FormalizeHolder, lf.FormalizeOwn, lf.FormalizeWhole = f, o, whole
+     o = o or {}
+@@ 255|236
+     if o.x or o.y or o.s or o.w or o.h or o.r or o.a then
+         user = { x = o.x, y = o.y, s = o.s, w = o.w, h = o.h, r = o.r, a = o.a }
+     end
+>    lf.FormalizeUser, lf.FormalizeWidened = user, wide ~= nil
+<    lf.FormalizeUser = user
+     P.Place(lf)
+     if lf.FormalizeBar then
+>        SizeBar(lf, (o.w or 1) * (wide and wide[1] or 1), (o.h or 1) * (wide and wide[2] or 1))
+<        SizeBar(lf, o.w or 1, o.h or 1)
+         R.BackAlpha(lf.FormalizeBar)
+         if not o.color and lf.FormalizeTinted then
+             lf.FormalizeTinted = nil
+@@ 324|305
+     if P.Fixed(f, field) then S.Print("That is locked by the designer.") return false end
+     Write(f, l, field, v)
+     Each(f, l, function(lf, g) P.Apply(lf, g) end)
++    if field == "r" then P.AskReload(f, l) end
+     if P.pending then S.Print("That changes when combat ends.") end
+     return true
+ end
++-- A bar is laid out turned when it is built: that takes a /reload.
++function P.AskReload(f, l)
+     for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local q = lf.FormalizeLayerDef
++        if q and (l == nil or q == l) and tostring(q.kind or ""):lower() == "bar" and P.Quarter(f, f.FormalizeDef, q) ~= lf.FormalizeQ then
++            S.Print("Bars turn in quarters: type /reload to see it turned.")
++            return true
++        end
++    end
+ end
+ -- Everything about it back to the design's.
+ function P.Reset(f, l)
+@@ 378|350
+ -- The settings of one Component (rows for Tabs.lua)
+ ---------------------------------------------------------------------------
+ local TURNS = { shape = true, portrait = true, elite = true, casticon = true, text = true, pvpicon = true }
+>P.STRETCHES = { shape = true, portrait = true, elite = true, casticon = true, text = true, bar = true }
+<local STRETCHES = { shape = true, portrait = true, elite = true, casticon = true, text = true, bar = true }
+ function P.CanTurn(l)
+     return TURNS[tostring(l.kind or "shape"):lower()] == true and not l.model
+ end
+@@ 437|409
+     add({ kind = "number", label = "Move right (left: less than 0)", min = -500, max = 500, step = 1, unit = "px" }, "x", 0)
+     add({ kind = "number", label = "Move down (up: less than 0)", min = -500, max = 500, step = 1, unit = "px" }, "y", 0)
+     add({ kind = "number", label = "Size", min = 0.25, max = 3, step = 0.01, percent = true }, "s", 1)
+>    if P.STRETCHES[base] then
+<    if STRETCHES[base] then
+         add({ kind = "number", label = "Width", min = 0.25, max = 3, step = 0.01, percent = true }, "w", 1)
+         add({ kind = "number", label = "Height", min = 0.25, max = 3, step = 0.01, percent = true }, "h", 1)
+     end
+     if P.CanTurn(l) then add({ kind = "number", label = "Rotation", min = -180, max = 180, step = 1, unit = "°" }, "r", 0)
++    elseif base == "bar" then add({ kind = "number", label = "Rotation (in quarters, after a /reload)", min = -180, max = 180, step = 90, unit = "°" }, "r", 0) end
+     add({ kind = "number", label = "Opacity", min = 0, max = 1, step = 0.01, percent = true }, "a", 1)
+ 
+     if base == "bar" then
+@@ 461|432
+         if what == "health" then
+             if w.heal or w.healS then general("unitframes.incomingheal") end
+             if w.absorb or w.absorbS then general("unitframes.shield") end
++            for _, x in ipairs(type(l.fx) == "table" and l.fx or {}) do   -- its flash grows as health falls
++                if x.follow == "health" then
++                    general("unitframes.flash.from", nil, (tonumber(x.from) or 1) * 100)
++                    general("unitframes.flash.full", nil, (tonumber(x.full) or 0.2) * 100)
++                    break
++                end
++            end
+             if bound.fx and bound.fx.lowGlow then
+                 general("unitframes.lowglow", "Glows at or below this health (%, 0 = never)", tonumber(bound.fx.lowGlow))
+                 if bound.unit == "player" then general("unitframes.lowsound") end
+@file Addon/Render.lua|changed|26|2
+@@ 61|61
+         return nil
+     end
+     local vg
++    local q = host.FormalizeQ   -- (inside a turned bar: a vector object can't turn, a texture can)
++    if tex or q then vg = host:CreateTexture(nil, drawLayer or "ARTWORK") if not vg.SetSVG then vg:Hide() vg = nil end end
+     vg = vg or host:CreateVectorGraphics(nil, drawLayer or "ARTWORK")
+     local ok, loaded = pcall(vg.SetSVG, vg, AssetPath(layout, file))
+     if not ok or loaded == false then
+@@ 72|70
+         return nil
+     end
+     vg.FormalizeSvg = { host = host, layout = layout, file = file, layer = drawLayer }
++    if q and vg.SetRotation then pcall(vg.SetRotation, vg, -q * math.pi / 2) end
+     return vg
++end
++
++-- A bar the player turned (Parts.lua): the game only clips upright boxes, so a bar turns in quarters.
++-- q quarters clockwise about the middle of a layer of W x H: a box in it, and the way it fills.
++function R.TurnBox(q, W, H, x, y, w, h)
++    q = (q or 0) % 4
++    if q == 0 then return x, y, w, h end
++    local dx, dy = x + w / 2 - W / 2, y + h / 2 - H / 2
++    for _ = 1, q do dx, dy, w, h = -dy, dx, h, w end
++    return W / 2 + dx - w / 2, H / 2 + dy - h / 2, w, h
++end
++local ROUND = { "RIGHT", "DOWN", "LEFT", "UP" }
++function R.TurnDir(q, dir)
++    dir = tostring(dir or "RIGHT"):upper()
++    for i, d in ipairs(ROUND) do if d == dir then return ROUND[(i - 1 + (q or 0)) % 4 + 1] end end
++    return dir
+ end
+ R.MakeVector = MakeVector
+ 
+@@ 306|287
+     if l.alpha then lf:SetAlpha(l.alpha) end
+     local remap = ctx.remap or function(s) return s end
+     local preview = ctx.preview
++    if not preview and S.Parts and S.Parts.Quarter then lf.FormalizeQ = S.Parts.Quarter(parentFrame, p, l) end
+     ctx.parentDef = ctx.parentDef or p
+ 
+     local kind = tostring(l.kind or "shape"):lower()
+@@ 1337|1317
+     R.DefineSetting(key, { kind = "bool", default = true, label = label, section = section, combat = combat })
+ end
+ R.DefineSetting("names.format", { kind = "choice", default = "full", label = "Names shown as", section = "names", combat = true,
+>    choices = { { value = "full", label = "First and second name" }, { value = "first", label = "First name only" },
+>        { value = "last", label = "Second name only" } } })
+<    choices = { { value = "full", label = "Full name" }, { value = "first", label = "First name" },
+<        { value = "last", label = "Last name" } } })
+ Bool("unitframes.incomingheal", "Incoming heals", "unitframes", true)
+ Bool("unitframes.shield", "Shields", "unitframes", true)
+ Bool("unitframes.emptybehind", "Empty part shown behind", "unitframes")
+@@ 1356|1336
+ R.DefineSetting("xp.segments", { kind = "bool", default = true, label = "20 segments", section = "xp", combat = true })
+ R.DefineSetting("unitframes.lowglow", { kind = "number", default = 25, min = 0, max = 90, step = 1,
+     label = "Low health glow at (%, 0 = off)", section = "unitframes" })
++R.DefineSetting("unitframes.flash.from", { kind = "number", default = 100, min = 1, max = 100, step = 1, combat = true,
++    label = "Health flash: starts below (%)", section = "unitframes" })
++R.DefineSetting("unitframes.flash.full", { kind = "number", default = 20, min = 0, max = 99, step = 1, combat = true,
++    label = "Health flash: strongest at (%)", section = "unitframes" })
+ R.DefineSetting("unitframes.lowsound", { kind = "bool", default = false, label = "Low health warning sound", section = "unitframes", combat = true })
+ R.DefineSetting("threat.aggroglow", { kind = "bool", default = true, label = "Threat bar glows when you have aggro", section = "threat", combat = true })
+ R.DefineSetting("threat.show", { kind = "choice", default = "target", label = "Threat shown", section = "threat",
+@file Addon/Roles/NamePlates.lua|changed|1|0
+@@ 66|66
+             if r then f.fill:SetVertexColor(r, g, b) else f.fill:SetVertexColor(S.Render.HealthRGB(frac)) end
+             f.fill:SetShown(show ~= "name")
+             if f.FormalizeShape and f.FormalizeShape.SetShown then f.FormalizeShape:SetShown(show ~= "name") end
++            if not pcall(f.name.SetFormattedText, f.name, S.Bindings.NameText(unit)) then f.name:SetText("") end
+             if r and Call(UnitIsPlayer, unit) then f.name:SetTextColor(r, g, b) else f.name:SetTextColor(1, 1, 1) end
+             f.name:SetShown(show ~= "bar")
+             f.showing = show
+@file Addon/Roles/RaidCooldowns.lua|changed|18|0
+@@ 20|20
+     [6346] = 180,   -- Fear Ward
+     [10060] = 180,  -- Power Infusion
+ }
++local used = {}   -- [name .. spell] = { who, spell, ready, length }
++local function Used(who, spell)
++    who = who:match("^[^-]+") or who
++    used[who .. spell] = { who = who, spell = Call(GetSpellInfo, spell) or tostring(spell), ready = Now() + RAID_CDS[spell], length = RAID_CDS[spell] }
++end
+ X.Define("raidcd", {
+     build = function(e)
+         e.rows = X.BarRows(e, math.max(1, math.min(40, tonumber(e.opts.rows) or 8)), 11)
+@@ 34|29
+             if sub ~= "SPELL_CAST_SUCCESS" or not RAID_CDS[spell] or not who then return end
+             local inGroup = COMBATLOG_OBJECT_AFFILIATION_OUTSIDER and flags and bit and bit.band(flags, COMBATLOG_OBJECT_AFFILIATION_OUTSIDER) == 0
+             if inGroup == false then return end   -- only your group's
++            Used(who, spell)
++        end)
++        -- a client that keeps its combat log to itself still tells what the group casts
++        X.Listen(e, { "UNIT_SPELLCAST_SUCCEEDED" }, function(_, _, unit, _, spell)
++            local secret = S.Bindings.IsSecret
++            if secret(unit) or secret(spell) or not RAID_CDS[spell] or not tostring(unit):match("^p%a+%d*$") and not tostring(unit):match("^raid%d+$") then return end
++            if tostring(unit):find("pet") then return end
++            local who = Call(S.Bindings.FullName, unit)
++            if who and not secret(who) then Used(who, spell) end
++        end)
++    end,
+     busy = function() return next(used) ~= nil end,
+     preview = function(e) e.rows.Fill({ { "Rebirth (Nightpaw)", "ready", 1, true }, { "Shield Wall (Brakka Stonefist)", "4:10", 0.7 } }) end,
+     poll = "slow",
+@@ 56|40
+         for i, u in ipairs(list) do
+             local left = u.ready - now
+             out[i] = { ("%s (%s)"):format(u.spell, u.who), left > 0 and X.Clock(left) or "ready",
++                left > 0 and 1 - left / u.length or 1, left <= 0 }
++        end
+         e.rows.Fill(out)
+     end,
+ })
+@file Addon/Skins.lua|changed|3|0
+@@ 261|261
+         f:SetFrameStrata(t:GetFrameStrata())
+         Level(f, t)
+     end)
++    if not ok then return end
++    K.Layout(f)
++    if f.FormalizeDef.skin.strip ~= false then Strip(f, true) end
+     f.FormalizeOn = true
+     f:Show()
+     -- a Formalize window: its plain style-kit panel steps aside for the design
+@file Addon/UiTab.lua|changed|33|0
+@@ 9|9
+ --   self       you as the last member of your party frames
+ --   portrait, percent, numbers, details, decor        parts it shows or leaves out
+ --   anim, animspeed                                    its animations
++--   x, y, turn, scale, alpha    the whole UI moved, turned about the middle of the screen (its Widgets
++--              stay upright), sized and seen through
+ -- A setting is there only when the design has something it changes. The keys are
+ -- "ui.<design>.<setting>"; a design's own controls and starting values write "ui.<setting>".
+ --
+@@ 124|122
+     local function move()
+         Define(layout, "x", { kind = "number", default = 0, min = -500, max = 500, step = 1, label = "Move the whole UI right (left: less than 0)" })
+         Define(layout, "y", { kind = "number", default = 0, min = -500, max = 500, step = 1, label = "Move the whole UI down (up: less than 0)" })
++        Define(layout, "scale", { kind = "number", default = 1, min = 0.5, max = 2, step = 0.01, format = "percent", label = "Size of the whole UI" })
++        Define(layout, "turn", { kind = "number", default = 0, min = -180, max = 180, step = 1, label = "Turn the whole UI round the middle of the screen (°)" })
++        Define(layout, "alpha", { kind = "number", default = 1, min = 0.1, max = 1, step = 0.01, format = "percent", label = "Opacity of the whole UI" })
++    end
+     if type(layout.ui) ~= "table" then move() return end
+     local ui = layout.ui
+     local start, fixed = {}, {}
+@@ 255|249
+ end
+ function U.UnitScale(p)
+     local layout = p and owner[p]
++    if not layout or p.offscreen then return 1 end
++    local whole = tonumber(U.Get(layout, "scale")) or 1
++    if not (p.unit or p.group) then return whole end
++    return whole * (tonumber(U.Get(layout, "unitscale")) or 1)
++end
+ -- How far the player moved the whole UI (its windows stay in the middle).
+ function U.Shift(f)
+     local layout, p = f.FormalizeLayout, f.FormalizeDef
+     if not layout or p.offscreen or not U.Get(layout, "x") then return 0, 0 end
++    local x, y = U.Get(layout, "x"), U.Get(layout, "y")
++    local turn, size = math.rad(tonumber(U.Get(layout, "turn")) or 0), tonumber(U.Get(layout, "scale")) or 1
++    if turn ~= 0 or size ~= 1 then
++        -- where the middle of the Widget goes when all of it turns and grows about the middle of the screen
++        local px, py, s = U.Place(p)
++        local w, h = (tonumber(p.w) or 0) * s, (tonumber(p.h) or 0) * s
++        local cx, cy = px + w / 2 - S.DESIGN_W / 2, py + h / 2 - S.DESIGN_H / 2
++        -- (a bigger UI already keeps to its edges: R.HomeXY)
++        x = x + cx * math.cos(turn) - cy * math.sin(turn) - cx
++        y = y + cx * math.sin(turn) + cy * math.cos(turn) - cy
++    end
++    return x, y
++end
++-- How far the whole UI is seen through.
++function U.Alpha(f)
+     local layout = f.FormalizeLayout
++    if not layout or type(f.FormalizeDef) ~= "table" or f.FormalizeDef.offscreen then return 1 end
++    return tonumber(U.Get(layout, "alpha")) or 1
+ end
+ function U.PartySelf(layout) return U.Get(layout, "self") == true end
+ 
+@@ 396|368
+         if what == "auto" and S.Tabs and S.Tabs.RefreshAll then S.Tabs.RefreshAll() end
+         return
+     end
++    if what == "alpha" then
++        for _, f in ipairs(layout.frames or {}) do pcall(S.Adjust.ApplyFrame, f) end
++        return
++    end
++    if what == "x" or what == "y" or what == "turn" or what == "scale" then
+         for _, f in ipairs(layout.frames or {}) do S.Render.Position(f) end
+         return
+     end
+@file Addon/UnitTooltip.lua|changed|1|1
+@@ 50|50
+     elseif Call(UnitIsDead, unit) == true then add("Dead", 0.9, 0.3, 0.3) end
+     local loc = T.Location(unit)
+     if loc then add("Location: " .. loc, 0.75, 0.9, 1) end
+>    local tname = S.Bindings.NameOf(unit .. "target")
+<    local tname = Call(UnitName, unit .. "target")
+     if Plain(tname) and tname ~= "" then add("Targeting: " .. tname, 1, 0.85, 0.5) end
+     local hp, hpMax = Call(UnitHealth, unit), Call(UnitHealthMax, unit)
+     if Plain(hp) and Plain(hpMax) and tonumber(hpMax) and hpMax > 0 then

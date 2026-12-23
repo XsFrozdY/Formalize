@@ -18,7 +18,7 @@ bool Hidden(const Node* n);
 
 // A row template (bar.source meter.row, aura.time or quest.progress): how often the list beside it repeats it,
 // how far apart, and what its rows say. count 0: no template.
-struct Rows { int count = 0; double pitch = 0; int kind = 0; };   // kind 0 meter, 1 buffs, 2 quests, 3 debuffs
+struct Rows { int count = 0; double pitch = 0; int kind = 0; Rect list; };   // kind 0 meter, 1 buffs, 2 quests, 3 debuffs
 Rows RowsOf(const Node* bar);
 double RowFill(const Rows& r, int i);
 uint32_t RowColor(const Rows& r, int i);                    // a debuff's colour (0: the bar's own)

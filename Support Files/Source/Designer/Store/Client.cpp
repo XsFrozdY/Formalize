@@ -177,7 +177,7 @@ bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* 
     FZ_TRACE();
     out.clear();
     net::Response r = net::Get(FileUrl("store/index.json"), cancel);
-    if (!r.Ok()) { error = "The store couldn't be reached: " + r.error; return false; }
+    if (!r.Ok()) { error = r.status == 404 ? "The store isn't open yet." : "The store couldn't be reached: " + r.error; return false; }
     Json j;
     if (!Json::Parse(r.body, j) || j.Get("format").Str() != "formalize-store-index-1") { error = "The store's index isn't readable."; return false; }
     UpdatePolicy(j.Get("policy_version").Str());

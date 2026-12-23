@@ -388,15 +388,15 @@ end
 
 -------------------------------------------------------------------- the world
 local units = {
-    player = { name = "Aileena", class = "MAGE", cn = "Mage", level = 42, hp = 3200, max = 3200, power = 2600, pmax = 2600, ptype = 0, token = "MANA", friend = true, player = true },
-    target = { name = "Dreadmaul Brute", class = "WARRIOR", cn = "Warrior", level = 44, hp = 4100, max = 4100, power = 40, pmax = 100, ptype = 1, token = "RAGE", kind = "elite" },
+    player = { name = "Aileena", last = "Dawnmere", guild = "Order of the Lantern", class = "MAGE", cn = "Mage", level = 42, hp = 3200, max = 3200, power = 2600, pmax = 2600, ptype = 0, token = "MANA", friend = true, player = true },
+    target = { name = "Gorthak", last = "Bloodfang", guild = "Warsong Raiders", player = true, class = "WARRIOR", cn = "Warrior", level = 44, hp = 4100, max = 4100, power = 40, pmax = 100, ptype = 1, token = "RAGE", kind = "elite" },
     targettarget = { name = "Aileena", like = "player" },
-    focus = { name = "Tamsin", class = "PRIEST", cn = "Priest", level = 41, hp = 2700, max = 2700, power = 3000, pmax = 3000, ptype = 0, token = "MANA", friend = true, player = true },
-    pet = { name = "Water Elemental", class = "MAGE", cn = "Mage", level = 42, hp = 1500, max = 1500, power = 900, pmax = 900, ptype = 0, token = "MANA", friend = true },
-    party1 = { name = "Tamsin", class = "PRIEST", cn = "Priest", level = 41, hp = 2700, max = 2700, power = 3000, pmax = 3000, ptype = 0, token = "MANA", friend = true, player = true },
-    party2 = { name = "Orrin", class = "WARRIOR", cn = "Warrior", level = 43, hp = 4600, max = 4600, power = 20, pmax = 100, ptype = 1, token = "RAGE", friend = true, player = true },
-    party3 = { name = "Bel", class = "ROGUE", cn = "Rogue", level = 42, hp = 2900, max = 2900, power = 100, pmax = 100, ptype = 3, token = "ENERGY", friend = true, player = true },
-    party4 = { name = "Fenwick", class = "HUNTER", cn = "Hunter", level = 42, hp = 3000, max = 3000, power = 2100, pmax = 2100, ptype = 0, token = "MANA", friend = true, player = true },
+    focus = { name = "Tamsin", last = "Fairwick", guild = "Order of the Lantern", class = "PRIEST", cn = "Priest", level = 41, hp = 2700, max = 2700, power = 3000, pmax = 3000, ptype = 0, token = "MANA", friend = true, player = true },
+    pet = { name = "Water Elemental", guild = "Aileena's Pet", class = "MAGE", cn = "Mage", level = 42, hp = 1500, max = 1500, power = 900, pmax = 900, ptype = 0, token = "MANA", friend = true },
+    party1 = { name = "Tamsin", last = "Fairwick", guild = "Order of the Lantern", class = "PRIEST", cn = "Priest", level = 41, hp = 2700, max = 2700, power = 3000, pmax = 3000, ptype = 0, token = "MANA", friend = true, player = true },
+    party2 = { name = "Orrin", last = "Stonehelm", guild = "Order of the Lantern", class = "WARRIOR", cn = "Warrior", level = 43, hp = 4600, max = 4600, power = 20, pmax = 100, ptype = 1, token = "RAGE", friend = true, player = true },
+    party3 = { name = "Bel", last = "Nightrow", guild = "Order of the Lantern", class = "ROGUE", cn = "Rogue", level = 42, hp = 2900, max = 2900, power = 100, pmax = 100, ptype = 3, token = "ENERGY", friend = true, player = true },
+    party4 = { name = "Fenwick", last = "Marlowe", guild = "Order of the Lantern", class = "HUNTER", cn = "Hunter", level = 42, hp = 3000, max = 3000, power = 2100, pmax = 2100, ptype = 0, token = "MANA", friend = true, player = true },
 }
 local function U(u)
     if type(u) ~= "string" then return nil end
@@ -405,7 +405,7 @@ local function U(u)
     local d = units[u]
     return d and (d.like and units[d.like] or d)
 end
-local combat, cast, xp = false, nil, 5200
+local combat, cast, xp, resting, running, foe = false, nil, 4200, false, false, nil
 local function stat(u, k, d) local x = U(u) if x then return x[k] end return d end
 function InCombatLockdown() return combat end
 function UnitAffectingCombat(u) return combat and U(u) ~= nil end
@@ -420,7 +420,9 @@ function GetScreenWidth() return SW end
 function GetScreenHeight() return SH end
 function GetPhysicalScreenSize() return SW, SH end
 function UnitExists(u) return U(u) ~= nil end
-function UnitName(u) local x = U(u) if x then return x.name end end
+-- (Forever: a first name, and the second name as the second value)
+function UnitName(u) local x = U(u) if x then return x.name, x.last end end
+function GetGuildInfo(u) local x = U(u) if x and x.guild then return x.guild, "Member", 4 end end
 UnitFullName, GetUnitName, UnitPVPName = UnitName, UnitName, UnitName
 function UnitClass(u) local x = U(u) if x then return x.cn, x.class, 1 end end
 UnitClassBase = function(u) return stat(u, "class") end
@@ -436,13 +438,14 @@ function UnitPower(u, kind) return other(u, kind) and 0 or stat(u, "power", 0) e
 function UnitPowerMax(u, kind) return other(u, kind) and 0 or stat(u, "pmax", 0) end
 function UnitPowerType(u) local x = U(u) if x then return x.ptype, x.token end return 0, "MANA" end
 function UnitGetIncomingHeals(u) return U(u) and U(u).heal or 0 end
-function UnitGetTotalAbsorbs() return 0 end
+function UnitGetTotalAbsorbs(u) return U(u) and U(u).shield or 0 end
+function GetUnitSpeed(u) return U(u) == units.player and running and 7 or 0 end
 function UnitXP() return xp end
 function UnitXPMax() return 10000 end
 function GetXPExhaustion() return 2400 end
 function GetRestState() return 1, "Rested", 2 end
 function IsXPUserDisabled() return false end
-function IsResting() return not combat end
+function IsResting() return resting end
 function UnitIsPlayer(u) return stat(u, "player", false) end
 function UnitIsUnit(a, b) return U(a) ~= nil and U(a) == U(b) end
 function UnitIsFriend(_, u) return stat(u, "friend", false) end
@@ -462,8 +465,11 @@ function UnitClassification(u) return stat(u, "kind") or "normal" end
 function UnitFactionGroup() return "Alliance", "Alliance" end
 function UnitThreatSituation(u) return combat and 2 or nil end
 function UnitDetailedThreatSituation() if combat then return true, 2, 78, 90, 4000 end end
-function UnitCastingInfo(u) if cast and U(u) == units.player then return "Frostbolt", "Frostbolt", 135846, cast.from * 1000, cast.to * 1000, false, "c1", false, 116 end end
-function UnitChannelInfo() end
+function UnitCastingInfo(u)
+    if cast and not cast.channel and U(u) == units.player then return "Frostbolt", "Frostbolt", 135846, cast.from * 1000, cast.to * 1000, false, "c1", false, 116 end
+    if foe and U(u) == units.target then return "Shadow Bolt", "Shadow Bolt", 136197, foe.from * 1000, foe.to * 1000, false, "c2", false, 686 end
+end
+function UnitChannelInfo(u) if cast and cast.channel and U(u) == units.player then return "Blizzard", "Blizzard", 135857, cast.from * 1000, cast.to * 1000, false, false, 10 end end
 CastingInfo = function() return UnitCastingInfo("player") end
 function GetNumGroupMembers() return 5 end
 function GetNumSubgroupMembers() return 4 end
@@ -485,13 +491,45 @@ function GetZoneText() return "Badlands" end
 GetRealZoneText, GetMinimapZoneText = GetZoneText, function() return "Kargath" end
 function GetSubZoneText() return "Kargath" end
 function GetInventoryItemDurability() return 82, 100 end
-local buffs = { { name = "Arcane Intellect", icon = 135932, applications = 0, duration = 1800, expirationTime = 2100, spellId = 1459, isHelpful = true },
-    { name = "Ice Armor", icon = 135843, applications = 0, duration = 1800, expirationTime = 1900, spellId = 7302, isHelpful = true } }
-C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter) if U(u) and not (filter and filter:find("HARMFUL")) then return buffs[i] end end,
-    GetBuffDataByIndex = function(u, i) return U(u) and buffs[i] or nil end, GetDebuffDataByIndex = function() end }
-function UnitBuff(u, i) local a = U(u) and buffs[i] if a then return a.name, a.icon, 0, nil, a.duration, a.expirationTime end end
-function UnitDebuff() end
-UnitAura = UnitBuff
+-- What the fight puts on whom (Anim/Happening.cpp has the same times): every kind of damage over time, and healing.
+local ROUND, round = 40, 0
+local OVER = {
+    { "Deadly Poison", 132290, "Poison", 4, 13, "Inflicts 40 Nature damage every 3 sec.", 2823 }, { "Festering Bites", 135914, "Disease", 9, 18, "Inflicts 35 Nature damage every 3 sec.", 16460 },
+    { "Rend", 132155, nil, 6, 16, "Bleeding for 30 damage every 3 sec.", 772 }, { "Curse of Agony", 136139, "Curse", 14, 23, "Inflicts 45 Shadow damage every 2 sec.", 980 },
+    { "Immolate", 135817, "Magic", 19, 27, "Inflicts 50 Fire damage every 3 sec.", 348 }, { "Burning Ground", 135826, nil, 23, 30, "Inflicts 60 Fire damage every 2 sec.", 8349 },
+}
+local HEALS = { { "Renew", 135953, "Magic", 8, 20, "Heals 80 damage every 3 sec.", 139 }, { "Rejuvenation", 136081, "Magic", 26, 34, "Heals 60 every 3 sec.", 774 } }
+local ALWAYS = { { "Arcane Intellect", 135932, "Magic", 0, 1800, "Increases Intellect by 22.", 1459 }, { "Ice Armor", 135843, "Magic", 0, 1200, "Increases Armor.", 7302 } }
+local WORDS = {}
+for _, list in ipairs({ OVER, HEALS, ALWAYS }) do for _, a in ipairs(list) do WORDS[a[7]] = a[6] end end
+function GetSpellDescription(id) return WORDS[id] end
+local LATER = { player = 0, target = 3, party1 = 5, party3 = 9, focus = 5 }
+local function auras(u, harmful)
+    u = tostring(u or ""):lower()
+    if u == "targettarget" then u = "player" end
+    local out, x, late = {}, U(u), LATER[u]
+    if not x then return out end
+    local t = (clock - 1000) % ROUND
+    local start = clock - t
+    for _, list in ipairs(harmful and { OVER } or { x.friend and ALWAYS or {}, HEALS }) do
+        for _, a in ipairs(list) do
+            local from, to = a[4], a[5]
+            if list ~= ALWAYS then from, to = from + (late or 0), to + (late or 0) else to = 9999 end
+            if (late or list == ALWAYS) and t >= from and t < to then
+                out[#out + 1] = { name = a[1], icon = a[2], dispelName = a[3], applications = 0, duration = list == ALWAYS and a[5] or to - from,
+                    expirationTime = list == ALWAYS and 1000 + a[5] + math.floor((clock - 1000) / a[5]) * a[5] or start + to, spellId = a[7], auraInstanceID = a[7] * 8 + (late or 0) % 8,
+                    isHelpful = not harmful, isHarmful = harmful, sourceUnit = harmful and u == "target" and "player" or nil, isFromPlayerOrPlayerPet = u == "target" }
+            end
+        end
+    end
+    return out
+end
+C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter) return auras(u, filter and filter:find("HARMFUL") ~= nil or false)[i] end,
+    GetBuffDataByIndex = function(u, i) return auras(u, false)[i] end, GetDebuffDataByIndex = function(u, i) return auras(u, true)[i] end }
+local function flat(a) if a then return a.name, a.icon, 0, a.dispelName, a.duration, a.expirationTime, a.sourceUnit, false, false, a.spellId end end
+function UnitBuff(u, i) return flat(auras(u, false)[i]) end
+function UnitDebuff(u, i) return flat(auras(u, true)[i]) end
+function UnitAura(u, i, filter) return flat(auras(u, filter and filter:find("HARMFUL") ~= nil or false)[i]) end
 C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end, GetContainerNumFreeSlots = function(b) return b == 0 and 9 or 0 end,
     GetContainerItemInfo = function(b, s) if b == 0 and s < 8 then return { iconFileID = 133784, stackCount = s, itemID = 2589, hyperlink = "|cffffffff|Hitem:2589|h[Linen Cloth]|h|r", quality = 1 } end end,
     GetContainerItemLink = function(b, s) if b == 0 and s < 8 then return "|cffffffff|Hitem:2589|h[Linen Cloth]|h|r" end end }
@@ -661,8 +699,8 @@ fire("PLAYER_ENTERING_WORLD", true, false)
 fire("GROUP_ROSTER_UPDATE")
 fire("PLAYER_TARGET_CHANGED")
 
--------------------------------------------------------------------- a fight of 24 seconds, over and over
-local began, step = clock, 0
+-------------------------------------------------------------------- one fight of 40 seconds, over and over
+-- (the same one Preview acts out: Anim/Happening.cpp. Every trigger of the Effects has its moment in it.)
 local function set(u, k, v, event, ...)
     local x = units[u]
     v = math.max(0, math.min(k == "hp" and x.max or x.pmax, math.floor(v)))
@@ -672,38 +710,79 @@ local function set(u, k, v, event, ...)
     if event == "UNIT_POWER_UPDATE" then fire("UNIT_POWER_FREQUENT", u, ...) end
     if u == "player" then fire(event, "targettarget", ...) end
 end
+local function along(p, t)
+    local a, va = 0, 1
+    for i = 1, #p, 2 do
+        if t <= p[i] then return p[i] > a and va + (p[i + 1] - va) * (t - a) / (p[i] - a) or p[i + 1] end
+        a, va = p[i], p[i + 1]
+    end
+    return va
+end
+local HP = { 2, 1, 7, 0.8, 9.5, 0.86, 18, 0.52, 20.5, 0.6, 26, 0.2, 28.5, 0.45, 34, 0.8, 38, 1 }
+local POWER = { 3, 1, 4.2, 1, 11, 0.55, 12.2, 0.72, 19, 0.35, 20.2, 0.52, 27, 0.12, 28.2, 0.35, 33, 0.6, 34.2, 0.85, 37, 1 }
+local THEIRS, RAGE = { 2, 1, 34, 0.04, 36, 0.04, 36.5, 1 }, { 4, 1, 30, 0.35, 40, 1 }
+local CASTS = { { 4, 6.5 }, { 12, 14.5 }, { 20, 22 }, { 28, 31, true } }
+local HEALED = { { 7, 9.5 }, { 18, 20.5 }, { 26, 28.5 } }
+local FOES = { { 8, 10.5 }, { 16, 19 }, { 24, 27 } }
+local function during(list, t) for _, w in ipairs(list) do if t >= w[1] and t < w[2] then return w end end end
+local had, lit, leveled = {}, false, false
 local function play()
-    local t = (clock - began) % 24
-    local was = combat
-    combat = t >= 3 and t < 20
-    if combat and not was then fire("PLAYER_REGEN_DISABLED") drive() elseif was and not combat then fire("PLAYER_REGEN_ENABLED") drive() end
-    local down = combat and (t - 3) / 17 or 0
-    local up = not combat and (t < 3 and (t + 4) / 7 or (t - 20) / 7) or 0
+    local t = (clock - 1000) % ROUND
     local pl = units.player
-    -- the player falls to a sixth, is healed, and recovers after the fight
-    local f = combat and (down < 0.6 and 1 - down * 1.4 or 0.16 + (down - 0.6) * 1.2) or 0.64 + 0.36 * math.min(1, up * 1.5)
-    set("player", "hp", pl.max * f, "UNIT_HEALTH")
-    set("player", "power", pl.pmax * (combat and 1 - down * 0.8 or 0.2 + 0.8 * up), "UNIT_POWER_UPDATE", "MANA")
-    set("target", "hp", units.target.max * (combat and 1 - down * 0.97 or 1), "UNIT_HEALTH")
-    set("target", "power", combat and 50 + 50 * math.sin(clock) or 0, "UNIT_POWER_UPDATE", "RAGE")
+    if math.floor((clock - 1000) / ROUND) ~= round then
+        round = round + 1
+        pl.level, leveled = 42, false
+        fire("PLAYER_TARGET_CHANGED")
+    end
+    local was = combat
+    combat = t >= 2 and t < 34
+    if combat and not was then fire("PLAYER_REGEN_DISABLED") drive() elseif was and not combat then fire("PLAYER_REGEN_ENABLED") drive() end
+    running = t < 3 or t >= 35
+    if resting ~= (t >= 36) then resting = t >= 36 fire("PLAYER_UPDATE_RESTING") end
+    set("player", "hp", pl.max * along(HP, t), "UNIT_HEALTH")
+    set("player", "power", pl.pmax * along(POWER, t), "UNIT_POWER_UPDATE", "MANA")
+    set("target", "hp", units.target.max * along(THEIRS, t), "UNIT_HEALTH")
+    set("target", "power", 100 * along(RAGE, t), "UNIT_POWER_UPDATE", "RAGE")
+    local turn = 2 * math.pi / ROUND   -- (whole turns a round: the round's end meets its start)
     for i = 1, 4 do
         local u = "party" .. i
-        set(u, "hp", units[u].max * (combat and 0.62 + 0.38 * math.cos(clock * (0.5 + i * 0.13) + i) or 1), "UNIT_HEALTH")
-        set(u, "power", units[u].pmax * (0.6 + 0.4 * math.sin(clock * (0.3 + i * 0.1) + i)), "UNIT_POWER_UPDATE", units[u].token)
+        set(u, "hp", units[u].max * (combat and 0.62 + 0.38 * math.cos(turn * (t - 2) * (2 + i)) or 1), "UNIT_HEALTH")
+        set(u, "power", units[u].pmax * (0.6 + 0.4 * math.cos(turn * t * (1 + i))), "UNIT_POWER_UPDATE", units[u].token)
     end
     set("focus", "hp", units.focus.max * (units.party1.hp / units.party1.max), "UNIT_HEALTH")
-    set("pet", "hp", units.pet.max * (combat and 0.8 + 0.2 * math.sin(clock) or 1), "UNIT_HEALTH")
-    -- a spell of 2.5 seconds, a second between two
-    local c = combat and (t - 3) % 3.5 < 2.5
-    if c and not cast then
-        cast = { from = clock, to = clock + 2.5 }
-        fire("UNIT_SPELLCAST_START", "player", "c1", 116) fire("UNIT_SPELLCAST_START", "targettarget", "c1", 116)
-    elseif cast and (not c or clock > cast.to) then
-        cast = nil
-        fire("UNIT_SPELLCAST_STOP", "player", "c1", 116) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 116) fire("UNIT_SPELLCAST_STOP", "targettarget", "c1", 116)
+    set("pet", "hp", units.pet.max * (combat and 0.8 + 0.2 * math.cos(turn * (t - 2) * 5) or 1), "UNIT_HEALTH")
+    -- heals on their way, a shield
+    local heal, shield = during(HEALED, t) and math.floor(pl.max * 0.15) or 0, t >= 9 and t < 15 and math.floor(pl.max * 0.12) or 0
+    if pl.heal ~= heal then pl.heal = heal fire("UNIT_HEAL_PREDICTION", "player") end
+    if pl.shield ~= shield then pl.shield = shield fire("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
+    -- who has something new on them, or something less
+    for u in pairs(LATER) do
+        local now = ""
+        for _, h in ipairs({ true, false }) do for _, a in ipairs(auras(u, h)) do now = now .. a.spellId .. "," end end
+        if had[u] ~= now then had[u] = now fire("UNIT_AURA", u, { isFullUpdate = true }) if u == "player" then fire("UNIT_AURA", "targettarget", { isFullUpdate = true }) end end
     end
-    local x = 5200 + math.floor((clock - began) / 24) * 900 + (t > 20 and 900 or 0)
-    if x % 10000 ~= xp then local up1 = x % 10000 < xp xp = x % 10000 fire("PLAYER_XP_UPDATE", "player") if up1 then pl.level = pl.level + 1 fire("PLAYER_LEVEL_UP", pl.level) end end
+    -- casts, a channel, and the target's own
+    local c = during(CASTS, t)
+    if cast and cast.w ~= c then
+        local e = cast.channel and "UNIT_SPELLCAST_CHANNEL_STOP" or "UNIT_SPELLCAST_STOP"
+        local channel = cast.channel
+        cast = nil
+        for _, u in ipairs({ "player", "targettarget" }) do fire(e, u, "c1", 116) end
+        if not channel then fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 116) end
+    end
+    if c and not cast then
+        cast = { w = c, from = clock - (t - c[1]), to = clock - t + c[2], channel = c[3] }
+        for _, u in ipairs({ "player", "targettarget" }) do fire(c[3] and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", u, "c1", 116) end
+    end
+    local f = during(FOES, t)
+    if foe and foe.w ~= f then foe = nil fire("UNIT_SPELLCAST_STOP", "target", "c2", 686) end
+    if f and not foe then foe = { w = f, from = clock - (t - f[1]), to = clock - t + f[2] } fire("UNIT_SPELLCAST_START", "target", "c2", 686) end
+    -- a proc, experience, a level
+    if lit ~= (t >= 15 and t < 20) then lit = not lit fire(lit and "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 116) end
+    local k = math.max(0, math.min(1, t - 35.6))
+    local x = math.floor(4200 + 1600 * k * k * (3 - 2 * k))
+    if x ~= xp then xp = x fire("PLAYER_XP_UPDATE", "player") end
+    if t >= 37 and not leveled then leveled, pl.level = true, 43 fire("PLAYER_LEVEL_UP", 43) end
 end
 
 local broken = {}

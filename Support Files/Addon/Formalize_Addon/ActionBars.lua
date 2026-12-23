@@ -431,6 +431,10 @@ local function MakeButton(holder, size, secure, layout)
     checked:Hide()
     if b.SetCheckedTexture then pcall(b.SetCheckedTexture, b, checked) end
     b.FormalizeCheckedTex = checked
+    b.FormalizeKitOf = kit
+    if S.Style and S.Style.MaskShape then
+        for _, t in ipairs({ hl, pushed, checked }) do S.Style.MaskShape(t, b, kit) end
+    end
     return b
 end
 
@@ -530,6 +534,7 @@ function A.AddPressFeedback(b)
     ov:SetAllPoints(b.FormalizeIcon or b)
     ov:SetColorTexture(0, 0, 0, 1)
     ov:SetAlpha(0)
+    if S.Style and S.Style.MaskShape then S.Style.MaskShape(ov, b, b.FormalizeKitOf) end
     b.FormalizePressOverlay = ov
     local d = CreateFrame("Frame", nil, b)
     d.button = b

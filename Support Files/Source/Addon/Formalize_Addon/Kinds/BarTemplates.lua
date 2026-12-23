@@ -19,6 +19,37 @@ function R.FindTemplate(p, source)
     return nil
 end
 
+-- Any row template of a layout: lists without one of their own look like its other lists.
+function R.AnyTemplate(layout)
+    for _, source in ipairs({ "meter.row", "aura.time" }) do
+        for _, p in ipairs(type(layout) == "table" and type(layout.parents) == "table" and layout.parents or {}) do
+            local tl = R.FindTemplate(p, source)
+            if tl then return tl end
+        end
+    end
+    return nil
+end
+
+-- Where the parts of a list's row stand: icon, name, bar, value next to each other, so no word is ever on a bar.
+-- listW = the row's width, iconW = what its icon takes, tl = the template (its place inside the list `def` is where the
+-- design wants the bar), fsize = the text's size, chars = how many characters the value may have.
+-- Answers barX, barW, nameX, nameW, valueW.
+function R.RowLane(listW, iconW, tl, def, fsize, chars)
+    iconW = iconW or 0
+    local value = math.ceil(fsize * 0.62 * (chars or 5) + 4)
+    local full = tl and def and tonumber(def.w)
+    if full and full > 0 then
+        local k = listW / full
+        local x, w = ((tonumber(tl.x) or 0) - (tonumber(def.x) or 0)) * k, (tonumber(tl.w) or 0) * k
+        if w >= 6 and x - iconW >= fsize * 3 and listW - x - w >= fsize * 1.6 then
+            return x, w, iconW + 3, x - iconW - 7, listW - x - w - 4
+        end
+    end
+    local name = math.floor((listW - iconW) * 0.46)
+    local x = iconW + name + 4
+    return x, math.max(4, listW - x - value - 4), iconW + 3, name - 3, value
+end
+
 function R.CloneBar(host, layout, tl, w, h, level)
     w, h = math.max(1, w or 1), math.max(1, h or 1)
     local f = CreateFrame("Frame", nil, host)
@@ -78,6 +109,7 @@ function R.KitBar(host, layout, kit, w, h, level, bgAlpha)
     sb:SetValue(0)
     local r, g, b = R.KitAccent(kit)
     sb:GetStatusBarTexture():SetVertexColor(r, g, b, 0.8)
+    if S.Style and S.Style.MaskShape then S.Style.MaskShape(sb:GetStatusBarTexture(), sb, kit) end
     return { frame = f, widget = { bar = sb }, w = w, h = h, colorFill = true, bg = bg, kit = true }
 end
 

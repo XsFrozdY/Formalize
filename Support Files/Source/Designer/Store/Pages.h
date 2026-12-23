@@ -27,11 +27,18 @@ std::vector<UserRow> Users(const std::vector<Entry>& all, const std::wstring& se
 // ------------------------------------------------------------------ posts (Home)
 struct Post {
     std::string id, tree, part, title, time, chapter, file, hash;   // tree: News / Guide / Wiki / Change Log
+    std::string summary, banner, code;   // two lines for the list; a picture; what changed in the code (Store/CodeLog.h)
+    bool shipped = false;                // came with this Designer (Support Files\Data\posts); the store adds the newer ones
 };
+// The posts that came with this Designer: there without the internet too.
+std::vector<Post> ShippedPosts();
 bool FetchPosts(std::vector<Post>& out, std::string& error);
 bool FetchPostText(const Post& p, std::string& text, std::string& error);
 const std::vector<std::string>& Trees();          // News, Guide, Wiki, Change Log
-const std::vector<std::string>& Parts();          // Designer, Addon, Bridge, Author Projects
+// Designer and Addon; News also has the Author Projects.
+std::vector<std::string> Parts(const std::string& tree);
+// A file a post names (its text, pictures, code), from this Designer or from the store.
+bool FetchPostFile(const Post& p, const std::string& file, size_t most, std::string& data, std::string& error);
 // Read state, kept in Support Files\Settings\store_read.json: a post is new until read, and
 // again when its hash changes.
 bool IsNew(const Post& p);

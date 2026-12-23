@@ -72,34 +72,6 @@ void StorePanel::PaintMyStuff(Gfx& g, Rect r) {
         y += 34;
     }
     y += 10;
-    // In game: what the installed registry says is in each WoW folder (exports and the addon)
-    g.Text(L"In game", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
-    y += 26;
-    auto inGame = installed::List("design");
-    auto addons = installed::List("addon");
-    if (inGame.empty() && addons.empty()) { g.Text(L"Nothing exported yet.", { r.l, y, r.r, y + 20 }, 12.f, t.muted); y += 24; }
-    for (auto& a : addons) {
-        Rect row{ r.l, y, r.r, y + 28 };
-        g.FillRound(row, 3, t.panel2);
-        g.Text(L"Formalize Addon " + Widen(a.version) + L"  \u2022  " + Widen(a.wow), { row.l + 10, row.t, row.r - 10, row.b }, 12.f, t.text);
-        y += 32;
-    }
-    for (auto& d : inGame) {
-        Rect row{ r.l, y, r.r, y + 28 };
-        g.FillRound(row, 3, t.panel2);
-        g.Text(Widen(d.name) + L"  \u2022  exported " + When(d.when) + L"  \u2022  " + Widen(d.wow), { row.l + 10, row.t, row.r - 180, row.b }, 12.f, t.text);
-        installed::Item item = d;
-        ui.Button(g, { row.r - 170, row.t + 2, row.r - 4, row.b - 2 }, L"Remove from game", [this, item] {
-            if (!dialogs::Confirm(hwnd(), L"Remove from game", L"Take '" + Widen(item.name) + L"' out of " + Widen(item.wow) + L"?\n\nYour project file stays as it is.")) return;
-            std::wstring report;
-            bool ok = exporter::RemoveFromGame(item.id, item.folder, report);
-            status_ = Narrow(report);
-            (void)ok;
-            Invalidate();
-        });
-        y += 32;
-    }
-    y += 10;
     g.Text(L"Uploads", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
     y += 26;
     auto box = store::Outbox();

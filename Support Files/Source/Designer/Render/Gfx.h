@@ -51,6 +51,9 @@ public:
     float Text(const std::wstring& s, const Rect& r, float size, Color c, Align a = Align::Left,
                bool bold = false, bool vcenter = true, bool wrap = false);
     float TextWidth(const std::wstring& s, float size, bool bold = false);
+    // Code: one line in a fixed-width face; every character is CodeWidth() wide.
+    void Code(const std::wstring& s, const Rect& r, Color c, bool right);
+    double CodeWidth();
     float TextHeight(const std::wstring& s, float width, float size, bool bold = false);
 
     // An SVG icon from Support Files\Icons (or built in), drawn into r.

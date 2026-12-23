@@ -118,7 +118,7 @@ bar.bg:SetColorTexture(0.05, 0.06, 0.09, 0.8)
 bar.route = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 bar.route:SetPoint("BOTTOM", bar, "TOP", 0, 2)
 bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-bar.time:SetPoint("CENTER", bar, "CENTER", 0, 0)
+bar.time:SetPoint("RIGHT", bar, "LEFT", -6, 0)
 bar.place = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 bar.place:SetPoint("TOP", bar, "BOTTOM", 0, -2)
 bar.ticks = {}

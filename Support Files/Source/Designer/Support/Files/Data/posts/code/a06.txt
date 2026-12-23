@@ -1,0 +1,4636 @@
+@file Addon/ActionBars.lua|changed|69|0
+@@ 54|54
+     stance = { commands = { "SHAPESHIFTBUTTON" }, stance = true, max = NUM_STANCE },
+ }
+ A.BARS = BARS
++    local out, seen = {}, {}
+ ---------------------------------------------------------------------------
+ -- Firing: which half of a click (or key press) acts. See the top of this file.
+ ---------------------------------------------------------------------------
+@@ 279|278
+     b.FormalizeSlotNow = slot
+     local tex = GetActionTexture and GetActionTexture(slot)
+     if type(tex) ~= "nil" then
++        b.FormalizeIcon:SetTexture(tex)
++        b.FormalizeIcon:Show()
++        Border(b, 0, 0, 0, 0.8)
++    else
++        b.FormalizeIcon:Hide()
++        Border(b, 0, 0, 0, 0.45)
++    end
++    -- empty buttons: shown with actionbars.showgrid, or while something is dragged (alpha only:
++    -- the buttons are secure and may not be hidden in combat)
++    b:SetAlpha((type(tex) ~= "nil" or Setting("actionbars.showgrid", false) or Dragging()) and 1 or 0)
++    local macroName = ""
++    if type(tex) ~= "nil" and Setting("actionbars.macronames", false) and GetActionText then
++        local ok, t = pcall(GetActionText, slot)
++        if ok and type(t) == "string" then macroName = t end
++    end
++    if b.FormalizeMacro and not pcall(b.FormalizeMacro.SetText, b.FormalizeMacro, macroName) then b.FormalizeMacro:SetText("") end
++    SetCooldown(b, ActionCooldown(slot))
++    local text = ""
++    if type(tex) ~= "nil" then
++        b.FormalizeIcon:SetTexture(tex)
++        b.FormalizeIcon:Show()
++        local usable = not GetPetActionSlotUsable or GetPetActionSlotUsable(i)
++        Tint(b.FormalizeIcon, usable, false, false)
++        if GetPetActionCooldown then SetCooldown(b, GetPetActionCooldown(i)) end
++    else
++        b.FormalizeIcon:Hide()
++        SetCooldown(b, 0, 0, 0)
++    end
++    if b.SetChecked then b:SetChecked(active and true or false) end
++    b.FormalizeCount:SetText(enabled and "auto" or "")
++    Border(b, allowed and 0.55 or 0, allowed and 0.45 or 0, 0, name and 0.8 or 0.45, allowed and true or false)
++    -- right-click toggles autocast (attributes can only change out of combat)
++    if b.SetAttribute and not InCombatLockdown() then
++        if name and allowed then
++            b:SetAttribute("type2", "macro")
++            b:SetAttribute("macrotext2", "/petautocasttoggle " .. tostring(name))
++        else
++            b:SetAttribute("type2", nil)
++        end
++    end
++end
++
++local function UpdateStanceButton(b, i, numForms)
++    if i > numForms then
++        b.FormalizeIcon:Hide()
++        if not InCombatLockdown() then b:Hide() end
++        return
++    end
++    local icon, name, active, castable, spellID = A.StanceInfo(i)
+     if not InCombatLockdown() then
+         b:Show()
+         if b.SetAttribute then
+@@ 415|365
+         if b.RegisterForDrag then b:RegisterForDrag("LeftButton", "RightButton") end
+         if not def.stance then
+             b:SetScript("OnDragStart", function(self)
++                if InCombatLockdown() then return end
++                if Locked() and not (IsModifiedClick and IsModifiedClick("PICKUPACTION")) then return end
++                if def.pet then
++                    if PickupPetAction then PickupPetAction(i) end
++                elseif PickupAction then
++                    PickupAction(self.FormalizeSlotNow or A.Slot(bar, hdr, i))
++                end
+                 S.Bindings.Update(w)
+             end)
+             b:SetScript("OnReceiveDrag", function(self)
++                if InCombatLockdown() then return end
++                if def.pet then
++                    if PickupPetAction then PickupPetAction(i) end
++                elseif PlaceAction then
++                    PlaceAction(self.FormalizeSlotNow or A.Slot(bar, hdr, i))
++                end
+                 S.Bindings.Update(w)
+             end)
+         end
+@@ 573|510
+                             lf.FormalizeUnchosenHidden = true
+                         elseif chosen and lf.FormalizeUnchosenHidden then
+                             lf.FormalizeUnchosenHidden = nil
++local watcher = CreateFrame("Frame")
++watcher:RegisterEvent("UPDATE_BINDINGS")
++watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
++watcher:RegisterEvent("PLAYER_LOGIN")
++watcher:SetScript("OnEvent", function(_, event)
++    for _, layout in ipairs(S.layouts) do
+         for _, f in ipairs(layout.frames or {}) do
+             if f.FormalizeOn then
+                 for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
+@file Addon/Adjust.lua|new|545|0
+@@ 1|1
++-- The player changes what a design set (checklist 0.9): everything a design sets is a starting
++-- value. Positions and sizes were already the player's (unlock and drag; the settings window's
++-- size per frame); this adds, per frame, its opacity, Stack level, "shown when", font, text size,
++-- text colour, picture colour and each text's format. Unlock the frames (/formalize unlock) and
++-- right-click one for its Adjust window. Every row has "Reset to the design's default"; a row the
++-- designer fixed (the frame's fixed settings name it: frame.size, frame.alpha, frame.stack,
++-- frame.showWhen, frame.font, frame.textSize, frame.textColor, frame.color, frame.text) is greyed
++-- out with the lock and "Locked by the designer".
++-- Saved in FormalizeDB.adjust[frame key] = { alpha, stack, showWhen, font, textScale, textColor,
++-- tint, formats = { [text id] = template } }.
++local S = Formalize
++local A = {}
++S.Adjust = A
++
++A.FIELDS = {
++    size = "frame.size", alpha = "frame.alpha", stack = "frame.stack", showWhen = "frame.showWhen", font = "frame.font",
++    textScale = "frame.textSize", textColor = "frame.textColor", tint = "frame.color", formats = "frame.text",
++}
++A.SHOWN = { { "always", "Always" }, { "target", "With a target" }, { "combat", "In combat" }, { "group", "In a group" } }
++A.FONTS = { { nil, "The design's font" }, { "Fonts\\FRIZQT__.TTF", "Friz Quadrata" }, { "Fonts\\ARIALN.TTF", "Arial Narrow" },
++            { "Fonts\\MORPHEUS.TTF", "Morpheus" }, { "Fonts\\SKURRI.TTF", "Skurri" } }
++
++local function DB()
++    FormalizeDB.adjust = FormalizeDB.adjust or {}
++    return FormalizeDB.adjust
++end
++local function Of(f, make)
++    local t = DB()[f.FormalizeKey]
++    if not t and make then t = {}; DB()[f.FormalizeKey] = t end
++    return t
++end
++function A.Value(f, field)
++    if field == "size" then return tonumber(FormalizeDB.parentScale and FormalizeDB.parentScale[f.FormalizeKey]) end
++    local t = Of(f)
++    return t and t[field]
++end
++
++-- The design that fixed this field of the frame, or nil (its `fixed` list names it).
++function A.Fixed(f, field)
++    local p = f.FormalizeDef
++    local want = A.FIELDS[field]
++    if type(p) ~= "table" or type(p.fixed) ~= "table" or not want then return nil end
++    for _, k in ipairs(p.fixed) do
++        if k == want then return tostring(f.FormalizeLayout and (f.FormalizeLayout.designName or f.FormalizeLayout.name) or "the design") end
++    end
++    return nil
++end
++
++local function Clean(f)
++    local t = Of(f)
++    if t and next(t) == nil then DB()[f.FormalizeKey] = nil end
++    if t and t.formats and next(t.formats) == nil then t.formats = nil; Clean(f) end
++end
++
++local function Hex(c)
++    if type(c) ~= "string" then return nil end
++    local r, g, b = c:match("^#?(%x%x)(%x%x)(%x%x)")
++    if not r then return nil end
++    return tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255
++end
++local function ToHex(r, g, b)
++    return string.format("#%02X%02X%02X", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
++end
++A.Hex, A.ToHex = Hex, ToHex
++
++---------------------------------------------------------------------------
++-- Applying a frame's changes (after every build, and at once when one changes)
++---------------------------------------------------------------------------
++local function TextLayers(f)
++    local list = {}
++    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local l = lf.FormalizeLayerDef
++        if lf.FormalizeFS and type(l) == "table" then list[#list + 1] = lf end
++    end
++    return list
++end
++A.TextLayers = TextLayers
++
++local function Textures(fr, out, depth)
++    out = out or {}
++    depth = depth or 0
++    if depth > 6 or not fr then return out end
++    for _, r in ipairs({ fr:GetRegions() }) do
++        if r.IsObjectType and r:IsObjectType("Texture") then out[#out + 1] = r end
++    end
++    for _, c in ipairs({ fr:GetChildren() }) do Textures(c, out, depth + 1) end
++    return out
++end
++
++function A.TextId(lf)
++    local l = lf.FormalizeLayerDef
++    return tostring(l.id or l.name or "")
++end
++
++local function ApplyText(f, t)
++    for _, lf in ipairs(TextLayers(f)) do
++        local fs, l = lf.FormalizeFS, lf.FormalizeLayerDef
++        if not lf.FormalizeOrigFont then
++            local path, size, flags = fs:GetFont()
++            local r, g, b, a = fs:GetTextColor()
++            lf.FormalizeOrigFont = { path = path, size = size or l.size or 14, flags = flags or "" }
++            lf.FormalizeOrigColor = { r or 1, g or 1, b or 1, a or 1 }
++        end
++        local o = lf.FormalizeOrigFont
++        local size = math.max(4, math.floor((o.size or 14) * (tonumber(t.textScale) or 1) + 0.5))
++        if not fs:SetFont(t.font or o.path, size, o.flags) then fs:SetFont(o.path, size, o.flags) end
++        local r, g, b = Hex(t.textColor)
++        local oc = lf.FormalizeOrigColor
++        if not r then r, g, b = oc[1], oc[2], oc[3] end
++        fs:SetTextColor(r, g, b, oc[4])
++        local w = lf.FormalizeTextW
++        if w then w.baseColor = { r, g, b, oc[4] }; w.playerColor = t.textColor ~= nil or nil end
++        -- the text's format (a template with {tokens}, or plain text); bound values keep their own
++        if not l.bind then
++            local want = t.formats and t.formats[A.TextId(lf)] or l.text or ""
++            if lf.FormalizeShownFormat ~= want then
++                lf.FormalizeShownFormat = want
++                if w and S.Bindings.SetTemplate then
++                    S.Bindings.SetTemplate(w, want)
++                elseif want:find("{", 1, true) and S.Bindings.AttachText then
++                    fs:SetText("")
++                    lf.FormalizeTextW = S.Bindings.AttachText(fs, lf, want, l.name or l.id, { nameFormat = l.nameFormat, color = { r, g, b, oc[4] } })
++                    lf.FormalizeTextW.playerColor = t.textColor ~= nil or nil
++                else
++                    fs:SetText(want)
++                end
++            elseif w and S.Bindings.Update then
++                pcall(S.Bindings.Update, w)
++            end
++        end
++    end
++end
++
++local function ApplyTint(f, t)
++    local r, g, b = Hex(t.tint)
++    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local l = lf.FormalizeLayerDef
++        local kind = type(l) == "table" and tostring(l.kind or "shape"):lower() or ""
++        if kind == "shape" or kind == "picture" then
++            for _, tex in ipairs(Textures(lf)) do pcall(tex.SetVertexColor, tex, r or 1, g or 1, b or 1) end
++        end
++    end
++end
++
++function A.ApplyFrame(f)
++    local p = f.FormalizeDef
++    if type(p) ~= "table" then return end
++    local t = Of(f) or {}
++    if InCombatLockdown() and f.IsProtected and f:IsProtected() then
++        A.pending = true
++        return
++    end
++    pcall(f.SetAlpha, f, tonumber(t.alpha) or tonumber(p.alpha) or 1)
++    local stack = t.stack ~= nil and tonumber(t.stack) or tonumber(p.stack)
++    f.FormalizeStack = stack and stack >= 1 and math.floor(stack) or nil
++    -- shown when: a frame that now has a condition joins the ones watched for it
++    if t.showWhen and not f.FormalizeShowWhen and S.Render.conditional then
++        f.FormalizeShowWhen = true
++        S.Render.conditional[#S.Render.conditional + 1] = f
++    end
++    pcall(ApplyText, f, t)
++    pcall(ApplyTint, f, t)
++    if S.Render.ApplyShowWhen then pcall(S.Render.ApplyShowWhen, f) end
++end
++
++function A.ApplyAll()
++    for _, f in ipairs(S.parents or {}) do pcall(A.ApplyFrame, f) end
++    if S.Stack and S.Stack.Restack then pcall(S.Stack.Restack) end
++end
++
++-- "Shown when": the player's choice for the frame comes before the design's.
++local keyOfDef = setmetatable({}, { __mode = "k" })
++local prevShowWhen = S.Render.ShowWhenOf
++S.Render.ShowWhenOf = function(p)
++    local f = keyOfDef[p]
++    local t = f and Of(f)
++    if t and t.showWhen then return t.showWhen end
++    return prevShowWhen(p)
++end
++-- (and what the design itself says, for the window and Reset)
++function A.DesignShowWhen(f) return prevShowWhen(f.FormalizeDef) end
++
++local prevApply = S.ApplyActive
++if prevApply then
++    S.ApplyActive = function(...)
++        local r = { prevApply(...) }
++        for _, f in ipairs(S.parents or {}) do if f.FormalizeDef then keyOfDef[f.FormalizeDef] = f end end
++        pcall(A.ApplyAll)
++        if A.window and A.window:IsShown() then pcall(A.Refresh) end
++        return unpack(r, 1, table.maxn(r))
++    end
++end
++
++local combatEnd = CreateFrame("Frame")
++combatEnd:RegisterEvent("PLAYER_REGEN_ENABLED")
++combatEnd:SetScript("OnEvent", function()
++    if A.pending then A.pending = nil; pcall(A.ApplyAll) end
++end)
++
++-- Changes one field (nil = back to the design's), then applies it.
++function A.Set(f, field, value)
++    if A.Fixed(f, field) then
++        S.Print("That is locked by the designer.")
++        return false
++    end
++    if InCombatLockdown() and f.IsProtected and f:IsProtected() then
++        S.Print("This frame can't be changed in combat.")
++        return false
++    end
++    if field == "size" then
++        FormalizeDB.parentScale = FormalizeDB.parentScale or {}
++        if value ~= nil then
++            value = math.floor((tonumber(value) or 1) * 100 + 0.5) / 100
++            if value < 0.5 then value = 0.5 elseif value > 2 then value = 2 end
++            if value == 1 then value = nil end
++        end
++        FormalizeDB.parentScale[f.FormalizeKey] = value
++        pcall(S.Render.Position, f)
++        for _, other in ipairs(f.FormalizeLayout and f.FormalizeLayout.frames or {}) do
++            if other ~= f and type(other.FormalizeDef and other.FormalizeDef.anchor) == "table" then pcall(S.Render.Position, other) end
++        end
++    else
++        local t = Of(f, true)
++        t[field] = value
++        Clean(f)
++        keyOfDef[f.FormalizeDef] = f
++        A.ApplyFrame(f)
++        if field == "stack" and S.Stack and S.Stack.Restack then pcall(S.Stack.Restack) end
++    end
++    if A.window and A.window:IsShown() then pcall(A.Refresh) end
++    return true
++end
++
++function A.SetFormat(f, id, template)
++    if A.Fixed(f, "formats") then S.Print("That is locked by the designer."); return false end
++    local t = Of(f, true)
++    t.formats = t.formats or {}
++    t.formats[id] = template
++    Clean(f)
++    A.ApplyFrame(f)
++    if A.window and A.window:IsShown() then pcall(A.Refresh) end
++    return true
++end
++
++-- Every change of the frame back to the design's.
++function A.ResetFrame(f)
++    DB()[f.FormalizeKey] = nil
++    if FormalizeDB.parentScale then FormalizeDB.parentScale[f.FormalizeKey] = nil end
++    pcall(S.Render.Position, f)
++    A.ApplyFrame(f)
++    if S.Stack and S.Stack.Restack then pcall(S.Stack.Restack) end
++    if A.window and A.window:IsShown() then pcall(A.Refresh) end
++end
++
++---------------------------------------------------------------------------
++-- The Adjust window
++---------------------------------------------------------------------------
++local FONT = "Fonts\\FRIZQT__.TTF"
++local function Label(parent, text, size)
++    local fs = parent:CreateFontString(nil, "OVERLAY")
++    pcall(fs.SetFont, fs, FONT, size or 11, "")
++    fs:SetText(text or "")
++    return fs
++end
++local function Button(parent, text, w, h)
++    local b = CreateFrame("Button", nil, parent)
++    b:SetSize(w or 24, h or 20)
++    local bg = b:CreateTexture(nil, "BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.16, 0.2, 0.27, 1)
++    b.label = Label(b, text, 11)
++    b.label:SetPoint("CENTER")
++    return b
++end
++
++local function OpenColour(start, done)
++    local r, g, b = Hex(start)
++    r, g, b = r or 1, g or 1, b or 1
++    local cp = ColorPickerFrame
++    if not cp then return end
++    local function picked()
++        local nr, ng, nb = cp:GetColorRGB()
++        done(ToHex(nr, ng, nb))
++    end
++    if cp.SetupColorPickerAndShow then
++        cp:SetupColorPickerAndShow({ r = r, g = g, b = b, swatchFunc = picked, cancelFunc = function() done(start) end })
++    else
++        cp.func, cp.cancelFunc, cp.hasOpacity = picked, function() done(start) end, false
++        if cp.SetColorRGB then cp:SetColorRGB(r, g, b) end
++        cp:Show()
++    end
++end
++
++local ROWS = {
++    { field = "size", label = "Size" },
++    { field = "alpha", label = "Opacity" },
++    { field = "stack", label = "Stack level" },
++    { field = "showWhen", label = "Shown" },
++    { field = "font", label = "Font" },
++    { field = "textScale", label = "Text size" },
++    { field = "textColor", label = "Text colour" },
++    { field = "tint", label = "Picture colour" },
++}
++
++local function Pct(v) return tostring(math.floor((v or 1) * 100 + 0.5)) .. "%" end
++local function Cycle(list, cur, step)
++    local i = 1
++    for k, e in ipairs(list) do if e[1] == cur then i = k end end
++    i = (i - 1 + step) % #list + 1
++    return list[i][1], list[i][2]
++end
++local function NameIn(list, cur)
++    for _, e in ipairs(list) do if e[1] == cur then return e[2] end end
++    return list[1][2]
++end
++
++-- What a row shows now, and its two step actions.
++local function RowValue(f, field)
++    local p = f.FormalizeDef
++    local v = A.Value(f, field)
++    if field == "size" then return Pct(v or 1) end
++    if field == "alpha" then return Pct(v or tonumber(p.alpha) or 1) end
++    if field == "stack" then local n = v or tonumber(p.stack); return (n and n >= 1) and tostring(math.floor(n)) or "None" end
++    if field == "showWhen" then return NameIn(A.SHOWN, v or A.DesignShowWhen(f)) end
++    if field == "font" then return NameIn(A.FONTS, v) end
++    if field == "textScale" then return Pct(v or 1) end
++    if field == "textColor" or field == "tint" then return v or "The design's" end
++    return ""
++end
++
++local function Step(f, field, dir)
++    local p = f.FormalizeDef
++    local v = A.Value(f, field)
++    if field == "size" then return A.Set(f, field, (v or 1) + 0.05 * dir) end
++    if field == "alpha" then
++        local n = math.floor(((v or tonumber(p.alpha) or 1) + 0.05 * dir) * 100 + 0.5) / 100
++        if n < 0.1 then n = 0.1 elseif n > 1 then n = 1 end
++        return A.Set(f, field, n)
++    end
++    if field == "stack" then
++        local n = math.floor((v or tonumber(p.stack) or 0) + dir)
++        if n < 0 then n = 0 end
++        return A.Set(f, field, n)
++    end
++    if field == "showWhen" then return A.Set(f, field, (Cycle(A.SHOWN, v or A.DesignShowWhen(f), dir))) end
++    if field == "font" then return A.Set(f, field, (Cycle(A.FONTS, v, dir))) end
++    if field == "textScale" then
++        local n = math.floor(((v or 1) + 0.05 * dir) * 100 + 0.5) / 100
++        if n < 0.5 then n = 0.5 elseif n > 2 then n = 2 end
++        return A.Set(f, field, n ~= 1 and n or nil)
++    end
++end
++A.Step, A.RowValue = Step, RowValue
++
++local function Build()
++    local w = CreateFrame("Frame", "FormalizeAdjustWindow", UIParent)
++    w:SetSize(360, 120)
++    w:SetPoint("CENTER")
++    w:SetFrameStrata("DIALOG")
++    w:SetMovable(true)
++    w:EnableMouse(true)
++    w:RegisterForDrag("LeftButton")
++    w:SetScript("OnDragStart", w.StartMoving)
++    w:SetScript("OnDragStop", w.StopMovingOrSizing)
++    local bg = w:CreateTexture(nil, "BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.06, 0.08, 0.11, 0.96)
++    w.title = Label(w, "", 13)
++    w.title:SetPoint("TOPLEFT", 12, -10)
++    local close = Button(w, "x", 20, 20)
++    close:SetPoint("TOPRIGHT", -6, -6)
++    close:SetScript("OnClick", function() w:Hide() end)
++    w.rows = {}
++    for i, def in ipairs(ROWS) do
++        local y = -34 - (i - 1) * 24
++        local row = { field = def.field }
++        row.name = Label(w, def.label, 11)
++        row.name:SetPoint("TOPLEFT", 12, y - 4)
++        row.minus = Button(w, "-", 22, 20)
++        row.minus:SetPoint("TOPLEFT", 120, y)
++        row.value = Label(w, "", 11)
++        row.value:SetPoint("TOPLEFT", 148, y - 4)
++        row.value:SetWidth(108)
++        row.plus = Button(w, "+", 22, 20)
++        row.plus:SetPoint("TOPLEFT", 258, y)
++        if def.field == "textColor" or def.field == "tint" then
++            row.minus:Hide()
++            row.plus.label:SetText("...")
++            row.plus:SetScript("OnClick", function()
++                local f = w.target
++                if not f then return end
++                OpenColour(A.Value(f, def.field), function(hex) A.Set(f, def.field, hex) end)
++            end)
++        else
++            row.minus:SetScript("OnClick", function() if w.target then Step(w.target, def.field, -1) end end)
++            row.plus:SetScript("OnClick", function() if w.target then Step(w.target, def.field, 1) end end)
++        end
++        row.reset = S.Defaults and S.Defaults.ResetButton and S.Defaults.ResetButton(w, "") or Button(w, "Reset", 46, 20)
++        row.reset:SetPoint("TOPLEFT", 286, y)
++        row.reset:SetScript("OnClick", function() if w.target then A.Set(w.target, def.field, nil) end end)
++        row.lock = S.Defaults and S.Defaults.LockBadge and S.Defaults.LockBadge(w, 14)
++        if row.lock then row.lock:SetPoint("TOPLEFT", 100, y - 3) end
++        w.rows[#w.rows + 1] = row
++    end
++    w.formats = {}
++    w.all = Button(w, "Reset everything", 120, 20)
++    w.all:SetScript("OnClick", function() if w.target then A.ResetFrame(w.target) end end)
++    if UISpecialFrames then table.insert(UISpecialFrames, "FormalizeAdjustWindow") end
++    w:Hide()
++    return w
++end
++
++local function FormatRow(w, i)
++    local r = w.formats[i]
++    if r then return r end
++    r = {}
++    r.name = Label(w, "", 11)
++    r.box = CreateFrame("EditBox", nil, w)
++    r.box:SetSize(200, 20)
++    r.box:SetAutoFocus(false)
++    pcall(r.box.SetFontObject, r.box, ChatFontNormal)
++    local bg = r.box:CreateTexture(nil, "BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.12, 0.15, 0.2, 1)
++    r.box:SetScript("OnEnterPressed", function(self)
++        self:ClearFocus()
++        if w.target and r.id then A.SetFormat(w.target, r.id, self:GetText()) end
++    end)
++    r.box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); A.Refresh() end)
++    r.reset = S.Defaults and S.Defaults.ResetButton and S.Defaults.ResetButton(w, "") or Button(w, "Reset", 46, 20)
++    r.reset:SetScript("OnClick", function() if w.target and r.id then A.SetFormat(w.target, r.id, nil) end end)
++    r.lock = S.Defaults and S.Defaults.LockBadge and S.Defaults.LockBadge(w, 14)
++    w.formats[i] = r
++    return r
++end
++
++function A.Refresh()
++    local w, f = A.window, A.window and A.window.target
++    if not f then return end
++    w.title:SetText("Adjust: " .. tostring(f.FormalizeDef.name or f.FormalizeDef.id or "Frame"))
++    for _, row in ipairs(w.rows) do
++        row.value:SetText(RowValue(f, row.field))
++        local who = A.Fixed(f, row.field)
++        if row.lock then row.lock.design = who; if who then row.lock:Show() else row.lock:Hide() end end
++        for _, b in ipairs({ row.minus, row.plus }) do
++            pcall(b.SetAlpha, b, who and 0.4 or 1)
++            pcall(b.EnableMouse, b, not who)
++        end
++        if A.Value(f, row.field) ~= nil and not who then row.reset:Show() else row.reset:Hide() end
++    end
++    local texts = {}
++    for _, lf in ipairs(TextLayers(f)) do if not lf.FormalizeLayerDef.bind then texts[#texts + 1] = lf end end
++    local y = -34 - #ROWS * 24 - 8
++    local t = Of(f)
++    local who = A.Fixed(f, "formats")
++    for i, lf in ipairs(texts) do
++        local r = FormatRow(w, i)
++        local l = lf.FormalizeLayerDef
++        r.id = A.TextId(lf)
++        r.name:SetText(tostring(l.name or l.id or "Text"))
++        r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT", 12, y - 4); r.name:Show()
++        r.box:ClearAllPoints(); r.box:SetPoint("TOPLEFT", 120, y); r.box:Show()
++        if not r.box:HasFocus() then r.box:SetText(t and t.formats and t.formats[r.id] or l.text or "") end
++        pcall(r.box.EnableMouse, r.box, not who)
++        pcall(r.box.SetAlpha, r.box, who and 0.4 or 1)
++        r.reset:ClearAllPoints(); r.reset:SetPoint("TOPLEFT", 326 - 40, y)
++        if t and t.formats and t.formats[r.id] and not who then r.reset:Show() else r.reset:Hide() end
++        if r.lock then r.lock:ClearAllPoints(); r.lock:SetPoint("TOPLEFT", 100, y - 3); r.lock.design = who; if who then r.lock:Show() else r.lock:Hide() end end
++        y = y - 24
++    end
++    for i = #texts + 1, #w.formats do
++        local r = w.formats[i]
++        r.id = nil
++        r.name:Hide(); r.box:Hide(); r.reset:Hide(); if r.lock then r.lock:Hide() end
++    end
++    w.all:ClearAllPoints()
++    w.all:SetPoint("TOPLEFT", 12, y - 6)
++    w:SetHeight(-y + 36)
++end
++
++function A.Open(f)
++    if not f or not f.FormalizeDef then return end
++    A.window = A.window or Build()
++    A.window.target = f
++    A.window:Show()
++    A.Refresh()
++end
++
++function A.Toggle(f)
++    if A.window and A.window:IsShown() and A.window.target == f then A.window:Hide() else A.Open(f) end
++end
++
++---------------------------------------------------------------------------
++-- For the Designer's "Import from game" (checklist Part 3): when the game saves (log out or
++-- /reload), every frame the player moved, resized or adjusted is written under the Designer's
++-- permanent ID, as one plain line the Designer reads without running Lua:
++--   FormalizeDB.forDesigner = { ["Wd000001"] = "dx=12;dy=-4;scale=1.2;alpha=0.8;stack=3;shown=combat" }
++-- and the settings the player chose: FormalizeDB.forDesignerSettings = "key=value;key=value".
++---------------------------------------------------------------------------
++local function Num(v) return string.format("%.4g", v) end
++local function Clean(v) return (tostring(v):gsub("[;=\r\n]", " ")) end
++
++function A.ForDesigner()
++    local out, seen = {}, {}
++    for _, layout in ipairs(S.layouts or {}) do
++        for _, f in ipairs(layout.frames or {}) do
++            local p, key = f.FormalizeDef, f.FormalizeKey
++            if type(p) == "table" and p.fzid and key and not seen[key] then
++                seen[key] = true
++                local parts = {}
++                local off = FormalizeDB.offsets and FormalizeDB.offsets[key]
++                if type(off) == "table" and ((off[1] or 0) ~= 0 or (off[2] or 0) ~= 0) then
++                    parts[#parts + 1] = "dx=" .. Num(off[1] or 0)
++                    parts[#parts + 1] = "dy=" .. Num(off[2] or 0)
++                end
++                local sc = tonumber(FormalizeDB.parentScale and FormalizeDB.parentScale[key])
++                if sc and sc ~= 1 then parts[#parts + 1] = "scale=" .. Num(sc) end
++                local t = Of(f)
++                if type(t) == "table" then
++                    if t.alpha ~= nil then parts[#parts + 1] = "alpha=" .. Num(t.alpha) end
++                    if t.stack ~= nil then parts[#parts + 1] = "stack=" .. Num(t.stack) end
++                    if t.showWhen ~= nil then parts[#parts + 1] = "shown=" .. Clean(t.showWhen) end
++                end
++                if #parts > 0 then out[p.fzid] = table.concat(parts, ";") end
++            end
++        end
++    end
++    FormalizeDB.forDesigner = out
++    local list = {}
++    if S.Config and S.Config.Chosen then
++        for k, v in pairs(S.Config.Chosen()) do
++            local tv = type(v)
++            if tv == "string" or tv == "number" or tv == "boolean" then list[#list + 1] = Clean(k) .. "=" .. Clean(v) end
++        end
++    end
++    table.sort(list)
++    FormalizeDB.forDesignerSettings = table.concat(list, ";")
++    return out
++end
++
++do
++    local ev = CreateFrame("Frame")
++    ev:RegisterEvent("PLAYER_LOGOUT")   -- (also fires on /reload, before the saved settings are written)
++    ev:SetScript("OnEvent", function() pcall(A.ForDesigner) end)
++end
+@file Addon/Bags.lua|changed|374|0
+@@ 20|20
+ local S = Formalize
+ local B = S.Bags or {}
+ S.Bags = B
++local FONT = "Fonts\\FRIZQT__.TTF"
++local GAP = 3            -- between slots
++local PAD = 6            -- inside the item area
++local HEAD_H = 18        -- section heading row
++local SECTION_GAP = 6
++local SCROLLBAR = 8
++local TITLE_H = 24
++local TOOLS_H = 24
++local FOOT_H = 24
++local BORDER = 4
++
++B.TEMPLATE = "ContainerFrameItemButtonTemplate"   -- (tests set it to false for plain buttons)
++
++local function Clamp(v, lo, hi)
++    v = tonumber(v) or lo
++    if v < lo then return lo end
++    if v > hi then return hi end
++    return v
++end
++
+ ---------------------------------------------------------------------------
+ -- Settings (S.Config registry, INTERACTION's Config.lua; a small fallback store when
+ -- it isn't there)
+@@ 240|220
+         catcher:SetFrameLevel(5)
+         catcher:EnableMouse(true)
+         catcher:SetScript("OnMouseDown", function() Menu.CloseAll() end)
++    if r then return r end
++    r = CreateFrame("Button", nil, m)
++    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
++    r.hl = CreateFrame("Frame", nil, r)
++    r.hl:SetAllPoints(r)
++    Art(r.hl, "menu.highlight")
++    r.hl:Hide()
++    r.check = r:CreateTexture(nil, "OVERLAY")
++    r.check:SetSize(8, 8)
++    r.check:SetPoint("LEFT", r, "LEFT", 5, 0)
++    r.text = Text(r, 12, "")
++    r.text:SetPoint("LEFT", r, "LEFT", 18, 0)
++    r.text:SetJustifyH("LEFT")
++    r.arrow = Text(r, 12, "")
++    r.arrow:SetPoint("RIGHT", r, "RIGHT", -5, 0)
++    for i, it in ipairs(items) do
++        local r = MenuRow(m, i)
++        r.item = it
++        r.text:SetText(it.text or "")
++        local tw = r.text.GetStringWidth and r.text:GetStringWidth() or nil
++        width = math.max(width, (tonumber(tw) or (#(it.text or "") * 7)) + 40)
++        if it.isTitle then r.text:SetTextColor(Muted()) else r.text:SetTextColor(TextColor()) end
++        local checked = it.checked
++        if type(checked) == "function" then checked = checked() end
++        if checked then r.check:SetColorTexture(Accent()); r.check:Show() else r.check:Hide() end
++        r.arrow:SetText(it.sub and ">" or "")
++        r:Show()
++    end
++    for i = #items + 1, #m.rows do m.rows[i]:Hide() end
++    for i = 1, #items do
++        local r = m.rows[i]
+ ---------------------------------------------------------------------------
+ -- Small controls
+ ---------------------------------------------------------------------------
+@@ 300|249
+         b.icon = b:CreateTexture(nil, "ARTWORK")
+         b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
+         b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
++        if S.Style and S.Style.Icon and type(icon) == "table" then S.Style.Icon(b.icon, icon[1], icon[2]) else b.icon:SetTexture(icon) end
++        if b.icon.SetTexCoord then b.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9) end
++    end
++    b.text = Text(b, 11, "")
+ ---------------------------------------------------------------------------
+ -- Item buttons
+ ---------------------------------------------------------------------------
+@@ 403|348
+ 
+ local function PutInto(bag)
+     if not (CursorHasItem and CursorHasItem()) then return false end
++    if bag == D.BACKPACK then
++        if PutItemInBackpack then pcall(PutItemInBackpack) end
++    elseif bag == D.KEYRING then
++        if PutKeyInKeyRing then pcall(PutKeyInKeyRing) end
++    else
++        local inv = D.InvSlot(bag)
++        if inv and PutItemInBag then pcall(PutItemInBag, inv) end
++    end
++    return true
++end
++B.PutInto = PutInto
++
++local function BagFree(bag)
+     local b = CreateFrame("Button", nil, parent)
+     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+     b:RegisterForDrag("LeftButton")
+@@ 424|356
+         local tt = Tooltip(self, "ANCHOR_TOP")
+         if tt then
+             local inv = D.InvSlot(bag)
++    local tex, own
++    if bag == D.BACKPACK then tex, own = BACKPACK_ICON, "backpack"
++    elseif bag == D.KEYRING then tex, own = KEYRING_ICON, "keyring"
++    else
++        local inv = D.InvSlot(bag)
++        if inv and GetInventoryItemTexture then
++            local ok, t = pcall(GetInventoryItemTexture, "player", inv)
++            if ok then tex = t end
++        end
++        if not tex and bag == D.ReagentBag() and D.NumSlots(bag) > 0 then tex, own = REAGENT_ICON, "reagent" end
++    end
++    -- Formalize's own pictures are vector (Media\Icons); a bag item's icon is the game's.
++    if S.Style and S.Style.Icon then S.Style.Icon(b.FormalizeIcon, own, tex) else b.FormalizeIcon:SetTexture(tex) end
++    if tex then b.FormalizeIcon:Show() else b.FormalizeIcon:Hide() end
++    local inv = D.InvSlot(bag)
++    local locked = inv and IsInventoryItemLocked and IsInventoryItemLocked(inv)
++    if b.FormalizeIcon.SetDesaturated then pcall(b.FormalizeIcon.SetDesaturated, b.FormalizeIcon, locked and true or false) end
++    local free = BagFree(bag)
++    if b.FormalizeBar.mode == "page" and bag == D.BACKPACK then free = InventoryFree() end
++    b.FormalizeCount:SetText(free and tostring(free) or "")
++    b.FormalizeCount:SetTextColor(Muted())
+     local list = {}
+     if bar.mode == "page" then
+         if D.NumSlots(D.KEYRING) > 0 then list[#list + 1] = D.KEYRING end
+@@ 478|389
+         local b = bar.buttons[i] or NewBagButton(bar.host, bar)
+         bar.buttons[i] = b
+         b.FormalizeBag = bag
++        b:ClearAllPoints()
+         b:SetSize(size, size)
+ ---------------------------------------------------------------------------
+ -- Views: one per window (the main one in the design's Bag Window or a standalone
+@@ 549|459
+             specs[#specs + 1] = { id = "reagent", bags = Concat(rb, B.bankOpen and rbank), title = "Reagents" }
+         end
+         if keysSep then specs[#specs + 1] = { id = "keys", bags = { kr }, title = "Keys" } end
++        if B.bankOpen then
++            specs[#specs + 1] = { id = "bank", bags = Concat(bank, not reagentSep and rbank), title = "Bank" }
++        end
++    end
++    return specs
++end
++
++-- The containers of a spec: live ones for this character, saved ones otherwise.
++local function ContainersFor(spec, charKey)
+     local list = {}
+     local current = charKey == D.CharKey()
+     for _, bag in ipairs(spec.bags or {}) do
+@@ 656|557
+     return "Sort"
+ end
+ local function SortItems()
++    local items = {}
++    for _, s in ipairs(F.SORTS) do
++        items[#items + 1] = { text = s.label, checked = function() return B.Get("bags.sort") == s.value end,
++            func = function() B.Set("bags.sort", s.value) end }
++    end
++    return items
++end
++
++local LOCATIONS = { { value = "bags", label = "Bags" }, { value = "bank", label = "Bank" },
++    { value = "reagentbank", label = "Reagent bank" }, { value = "keys", label = "Keys" }, { value = "all", label = "All" } }
++local function LocationLabel()
++    local cur = B.Get("bags.location")
++    for _, l in ipairs(LOCATIONS) do if l.value == cur then return l.label end end
++    return "Bags"
++end
++local function HasContainer(bag)
++    if D.NumSlots(bag) > 0 then return true end
++    local ch = D.CharData(CurrentCharKey())
++    return ch ~= nil and ch.containers[bag] ~= nil
++end
++local function LocationItems()
++    local items = {}
++    for _, l in ipairs(LOCATIONS) do
+         local ok = true
+         if l.value == "reagentbank" then ok = HasContainer(D.REAGENTBANK) end
+         if l.value == "keys" then ok = HasContainer(D.KEYRING) or true end
+@@ 722|600
+ end
+ 
+ local function NumberItems(key, values)
++    local items = {}
++    for _, n in ipairs(values) do
++        items[#items + 1] = { text = tostring(n), checked = function() return tonumber(B.Get(key)) == n end,
++            func = function() B.Set(key, n) end }
++    end
++    return items
++end
++
++local function SettingsItems()
++    local separate = {}
++    for _, c in ipairs(SPECS[2][2].choices) do
++        separate[#separate + 1] = { text = c.label, checked = function() return B.Get("bags.separate") == c.value end,
++            func = function() B.Set("bags.separate", c.value) end }
++    end
++    return {
++    end, { "settings", "Interface\\Icons\\INV_Misc_Gear_01" })   -- { vector icon, game picture without SVG }
++    v.junk = PushButton(host, "Sell junk", function() B.SellJunk() end)
++    v.junk:Hide()
++    -- the game's own bank window (bank tabs, buying slots), tucked away while the bank shows here
++    v.bankWin = PushButton(host, "Bank window", function() B.ToggleBlizzardBank() end)
++    v.bankWin:Hide()
++    if withSearch then v.searchHost = host end
++end
++
++local function LayoutTools(v, w, h)
++    local host = v.toolsHost
++    if not host then return end
++    h = math.max(16, math.min(h or TOOLS_H, 24))
++    local y = -math.floor(((v.toolsH or h) - h) / 2)
++    local widths = { gear = h, char = 92, loc = 78, sort = 104, junk = 72, bank = 86 }
++    local showJunk = B.merchantOpen and B.Get("bags.junkbutton") and (#(JunkList()) > 0)
++    local showBank = B.bankOpen and B.bankReady and v.bankWin ~= nil
++    local need = widths.gear + widths.char + widths.loc + widths.sort + 4 * 4 + (showJunk and (widths.junk + 4) or 0)
++        + (showBank and (widths.bank + 4) or 0)
++    local searchW = v.searchInTools and 120 or 0
++    local scale = 1
++    if need + searchW > w then scale = math.max(0.5, (w - searchW) / (need + searchW)) end
++    local x = w
++    local function place(b, bw)
++        bw = math.floor(bw * scale)
++        x = x - bw
++        b:ClearAllPoints()
++        b:SetPoint("TOPLEFT", host, "TOPLEFT", x, y)
++        b:SetSize(bw, h)
++        b:Show()
++        x = x - 4
++    end
++    place(v.gear, widths.gear)
++    place(v.charDD, widths.char)
++    place(v.locDD, widths.loc)
++    place(v.sortDD, widths.sort)
++    if showJunk then
++        local list = JunkList()
++        v.junk.text:SetText("Sell junk (" .. #list .. ")")
++        place(v.junk, widths.junk)
++    else
++        v.junk:Hide()
++    end
++    if v.bankWin then
++        if showBank then place(v.bankWin, widths.bank) else v.bankWin:Hide() end
++    end
++    v.sortDD:Update(); v.locDD:Update(); v.charDD:Update()
++    if v.searchBox and v.searchInTools then
++        v.searchBox:ClearAllPoints()
++        v.searchBox:SetPoint("TOPLEFT", host, "TOPLEFT", 0, y)
++        v.searchBox:SetSize(math.max(40, x), h)
++    end
++end
++
++local function BuildSearch(v, host, w, h)
++    local eb = CreateFrame("EditBox", nil, host)
++    eb:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
++    eb:SetSize(math.max(40, w or 120), math.max(16, math.min(h or 22, 24)))
++    if eb.SetAutoFocus then eb:SetAutoFocus(false) end
++    SetFont(eb, 12, "")
++    if eb.SetTextColor then eb:SetTextColor(TextColor()) end
++    if eb.SetTextInsets then eb:SetTextInsets(6, 6, 0, 0) end
++    Art(eb, "editbox")
++    eb.hint = Text(eb, 11, "")
++    eb.hint:SetPoint("LEFT", eb, "LEFT", 7, 0)
++    eb.hint:SetText("Search")
++    eb.hint:SetTextColor(Muted())
++    eb:SetScript("OnTextChanged", function(self)
+     f:EnableMouse(true)
+     f.text = Text(f, 12, "")
+     f.text:SetAllPoints(f)
+@@ 823|618
+     f.text = Text(f, 12, "")
+     f.text:SetAllPoints(f)
+     f:SetScript("OnEnter", function(self)
++    w:EnableMouse(true)
++    w:SetMovable(true)
++    pcall(w.SetClampedToScreen, w, true)
++    w:RegisterForDrag("LeftButton")
++    w:SetScript("OnDragStart", function(self) self:StartMoving() end)
++    w:SetScript("OnDragStop", function(self)
+     if L.bagbar then BuildWindowBagBar(v, L.bagbar.lf, L.bagbar.l.w or 200, L.bagbar.l.h or 30) end
+     -- the design's text look on its toolbar, search, money and currency parts (size, colour)
+     for _, k in ipairs({ "bagtools", "bagsearch", "bagmoney", "bagcurrency" }) do
+@@ 888|677
+         local keep = false
+         for _, v in ipairs(new) do if v == old then keep = true end end
+         if not keep and old.frame:IsShown() then
++            B.closingNow = true
++            HideFrame(old)
++            B.closingNow = false
++        end
++    end
++    B.views = new
++    return new
++end
++
++local function HeadingRow(v, i)
++    local r = v.rows[i]
++    if r then return r end
++    r = CreateFrame("Button", nil, v.content)
++    Art(r, "row")
++    r.text = Text(r, 11, "")
++    r.text:SetPoint("LEFT", r, "LEFT", 6, 0)
++    r.text:SetJustifyH("LEFT")
++    r.count = Text(r, 10, "")
++    r.count:SetPoint("RIGHT", r, "RIGHT", -6, 0)
++    r.count:SetTextColor(Muted())
++    r:RegisterForClicks("LeftButtonUp")
++                b:ClearAllPoints()
++                b:SetPoint("TOPLEFT", v.content, "TOPLEFT", x0 + col * (size + GAP), -(y + row * (size + GAP)))
+                 b:SetSize(size, size)
+                 b:Show()
+                 Paint(b, e, size)
+@@ 932|698
+ function B.IsOn()
+     if D.DB().off then return false end
+     if not S.built then return false end
++    for _, l in ipairs(S.layouts or {}) do
++        if S.IsActive(l) then return true end
++    end
++    return false
++end
++
++function B.Scan()
++    if B.bankOpen then
++        for _, b in ipairs(D.BankBags()) do list[#list + 1] = b end
++        list[#list + 1] = D.REAGENTBANK
++    end
++    for _, bag in ipairs(list) do
+ function B.Refresh()
+     if not B.IsOn() then return end
+     B.Scan()
+     B.setIDs = D.SetItemIDs()
+     if B.isOpen then B.LayoutAll() end
++        B.viewsDirty = true
++    end
++    if B.viewsDirty or #B.views == 0 or B.CurrentHost() ~= B.lastHost then B.RebuildViews() end
++    B.isOpen = false
++    B.closingNow = true
++    -- (closing the one-bag at the bank gives the game's bank window back)
++    if B.TuckBlizzardBank then B.TuckBlizzardBank(false) end
+ ---------------------------------------------------------------------------
+ -- Blizzard's bag frames: hidden (function kept) while the one-bag is on
+ ---------------------------------------------------------------------------
+@@ 977|724
+         if type(fr) == "table" and fr.SetParent and fr.GetParent and not blizzHomes[name] then
+             if not (InCombatLockdown() and fr.IsProtected and fr:IsProtected()) then
+                 blizzHomes[name] = fr:GetParent() or UIParent
++                pcall(fr.SetParent, fr, blizzParent)
++                if hooksecurefunc and not bagsWatched[fr] then
++                    bagsWatched[fr] = true   -- (side table: no keys written into Blizzard frames)
++                    hooksecurefunc(fr, "SetParent", function(self, p)
++                        if blizzHomes[name] and p ~= blizzParent and not InCombatLockdown() then
++                            self:SetParent(blizzParent)
++                        end
++                    end)
++                end
++            end
++        end
++    end
++end
++
++local function RestoreBlizzardBags()
++    for name, parent in pairs(blizzHomes) do
++        blizzHomes[name] = nil
++        local fr = _G[name]
++        if fr and not (InCombatLockdown() and fr.IsProtected and fr:IsProtected()) then pcall(fr.SetParent, fr, parent) end
++    end
++end
++
++-- The game's bank window (U1 1.5 / 1.6). Nothing of it is touched until the game has filled a bank
++-- slot after opening (touching it earlier taints its first-open set-up, which then has
++-- PurchaseBankTab() blocked). Then it is tucked away under a hidden parent, like the bag frames,
++-- so only one bank window shows; "Bank window" in the one-bag brings it back (bank tabs, buying
++-- slots), all of it Blizzard's own.
++local bankHome
++function B.TuckBlizzardBank(on)
++    local fr = _G.BankFrame
++    if type(fr) ~= "table" or not fr.SetParent or InCombatLockdown() then return false end
++    if on then
++        if not bankHome then
++            bankHome = fr:GetParent() or UIParent
++            pcall(fr.SetParent, fr, blizzParent)
++        end
++    elseif bankHome then
++        pcall(fr.SetParent, fr, bankHome)
++        bankHome = nil
++    end
++    return true
++end
++function B.ToggleBlizzardBank()
++    B.TuckBlizzardBank(not bankHome)
++end
++function B.BlizzardBankTucked() return bankHome ~= nil end
++local bankHidden = {}
++local function BankItemButtons()
+     local list = {}
+     for i = 1, (tonumber(_G.NUM_BANKGENERIC_SLOTS) or 28) do
+         local b = _G["BankFrameItem" .. i]
+@@ 1041|740
+         end
+     end
+ end
++-- A bank slot has updated since the bank opened: the game's bank set-up is done.
++function B.IsBankBagId(bag)
++    if bag == nil then return false end
++    if bag == D.BANK or bag == D.REAGENTBANK then return true end
++    for _, b in ipairs(D.BankBags and D.BankBags() or {}) do if b == bag then return true end end
++    return false
++end
++function B.BankReady()
++    if B.bankReady or not B.bankOpen then return end
+     if InCombatLockdown() then
++        if S.AfterCombat then S.AfterCombat("bank.ready", B.BankReady) end
++        return
++    end
++    B.bankReady = true
++    HideBankItems()
++    if B.isOpen then B.TuckBlizzardBank(true) end
++    if S.Skins and S.Skins.Generic and _G.BankFrame and _G.BankFrame.IsShown and _G.BankFrame:IsShown() then
++        pcall(S.Skins.Generic.Reskin, _G.BankFrame)
++    end
++    if B.LayoutAll then pcall(B.LayoutAll) end
++end
++
++local function RestoreBankItems()
++    for b in pairs(bankHidden) do
++        bankHidden[b] = nil
++        pcall(b.SetAlpha, b, 1)
++        pcall(b.EnableMouse, b, true)
++    end
++end
++
++local function HookBlizzard()
++    if hooked or not hooksecurefunc then return end
++    hooked = true
++    local function hook(name, what)
++    HookBlizzard()
++end
++
++-- Designs were turned on/off (or the Bag Window parent): where to draw, on or off.
++function B.OnDesignsChanged()
++        RestoreBankItems()
++        return
++    end
++    B.Restyle()
++    if B.CurrentHost() ~= B.lastHost then
++        B.viewsDirty = true
++        if B.isOpen then
++    B.ScheduleRefresh(0.1)
++end
++
+ ---------------------------------------------------------------------------
+ -- Layers (called by Render.Layer for kinds bagitems, bagsearch, bagmoney,
+ -- bagcurrency, bagbar, bagtools and the page's bag bar `bags`)
+@@ 1201|852
+         return
+     end
+         S.After(0, function()
++        or event == "PLAYER_EQUIPMENT_CHANGED" or event == "EQUIPMENT_SETS_CHANGED" or event == "BAG_SLOT_FLAGS_UPDATED" then
++        if B.bankOpen and event == "BAG_UPDATE" and B.IsBankBagId(a1) then B.BankReady() end
++        B.ScheduleRefresh(hasDelayed and 0.3 or 0.05)
++    elseif event == "ITEM_LOCK_CHANGED" then
++        local bag, slot = a1, a2
++        if bag and slot then
++            local b = real[bag .. ":" .. slot]
++            local info = D.SlotInfo(bag, slot)
++    elseif event == "BANKFRAME_OPENED" then
++        B.bankOpen = true
++        B.bankReady = false
++        B.viewsDirty = true
++        -- (the game's bank parts are left alone until a bank slot updates: B.BankReady)
++        B.Scan()
++        if B.isOpen then
++    elseif event == "BANKFRAME_CLOSED" then
++        B.bankOpen = false
++        B.bankReady = false
++        B.TuckBlizzardBank(false)
++        B.viewsDirty = true
++        B.Scan()
++        if B.isOpen then
++    elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERREAGENTBANKSLOTS_CHANGED" then
++        if B.bankOpen then B.BankReady(); B.ScheduleRefresh(0.1) end
++    elseif event == "MERCHANT_SHOW" then
+     elseif event == "PLAYER_REGEN_ENABLED" then
+         if B.pendingLayout and B.isOpen then B.LayoutAll() end
+         D.KickMover({ autofill = B.Get("bags.autofill") and true or false })
+@file Addon/BagsData.lua|changed|24|0
+@@ 306|306
+ end
+ 
+ function D.CharData(key)
++        local items = {}
++        for slot, it in pairs(con.slots) do
++            if it and it.link then items[slot] = { l = it.link, c = it.count } end
++        end
++        c.containers[bag] = { size = con.size, family = con.family, type = con.type, kind = con.kind, items = items }
++    end
++end
++
++function D.SaveMoney()
+     local list = {}
+     for key, c in pairs(D.DB().chars) do
+         list[#list + 1] = { key = key, name = c.name or key, realm = c.realm, class = c.class, money = c.money or 0 }
+@@ 450|441
+ 
+ function D.KickMover(opts)
+     D.moverOpts = opts or D.moverOpts
++    if InCombatLockdown() then return end
++    if not mover:IsShown() then
++        D.budget = D.MOVE_BUDGET
++        elapsedSince = 0
++        mover:Show()
++    end
++end
++
++function D.StopMover()
++    mover:Hide()
++end
++
++function D.MoverRunning()
++    return mover:IsShown()
++end
+@file Addon/BagsFlags.lua|changed|4|0
+@@ 77|77
+     end
+     -- empty slots: one per bag type, with the free count (not while searching)
+     if #emptyList > 0 and (o.query == nil or o.query == "") and not o.noEmpty then
++        local rank = {}
++        for i, t in ipairs(B.Data and B.Data.TYPE_ORDER or {}) do rank[t] = i end
++        table.sort(emptyList, function(a, b)
++            local ra, rb = rank[a.ctype] or 99, rank[b.ctype] or 99
+@file Addon/BagsRules.lua|changed|2|0
+@@ 1|1
+ local S = Formalize
++local B = S.Bags
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
+ ---------------------------------------------------------------------------
+@@ 13|12
+     table.sort(keys)
+     for _, k in ipairs(keys) do
+         table.sort(g, function(a, b)
++        local rank = {}
+ ---------------------------------------------------------------------------
+ -- Mail
+ ---------------------------------------------------------------------------
+@file Addon/BarLayout.lua|changed|1|0
+@@ 10|10
+     if InCombatLockdown and InCombatLockdown() then
+     local ok, err = pcall(function()
+         PutBack()
++        for _, n in ipairs(names) do
+ local prevApply = S.ApplyActive
+ if prevApply then
+     S.ApplyActive = function(...)
+@file Addon/BarSources.lua|changed|1|1
+@@ 95|95
+ local swing = { melee = 0, ranged = 0 }
+ local guid
+ local log = CreateFrame("Frame")
+>S.CombatLog(log)   -- (not on clients that refuse it to addons: the melee swing bar then stays empty)
+<log:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+ log:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+ log:SetScript("OnEvent", function(_, event, unit, _, spellID)
+     if event == "UNIT_SPELLCAST_SUCCEEDED" then
+@file Addon/Bindings.lua|changed|27|1
+@@ 1021|1021
+ function B.ColorName(w)
+     local c = w.baseColor
+     local r, g, b, a = c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1
+>    -- (a colour the player picked for this text in game wins over class colours: Adjust.lua)
+<    if Setting("unitframes.classcolors", true) ~= false and UnitIsPlayer then
++    if not w.playerColor and Setting("unitframes.classcolors", true) ~= false and UnitIsPlayer then
+         local ok, isPlayer = pcall(UnitIsPlayer, w.nameUnit)
+         if ok and isPlayer and not IsSecret(isPlayer) and UnitClass then
+             local _, class = UnitClass(w.nameUnit)
+@@ 1033|1032
+         end
+     end
+     w.fs:SetTextColor(r, g, b, a)
++end
++
++-- A text's format changed in game (Adjust.lua): the same widget, a new template.
++function B.SetTemplate(w, template)
++    local hadUnit, hadEvent, wasSetting = {}, {}, w.setting
++    for u in pairs(w.units or {}) do hadUnit[u] = true end
++    for e in pairs(w.events or {}) do hadEvent[e] = true end
++    w.parts = ParseTemplate(tostring(template or ""), w)
++    -- only what the new format newly needs is listened to (the widget is already listed)
++    for unit in pairs(w.units or {}) do
++        if not hadUnit[unit] then
++            B.byUnit[unit] = B.byUnit[unit] or {}
++            table.insert(B.byUnit[unit], w)
++            if POLLED[unit] then EnsurePolling() end
++        end
++    end
++    for e in pairs(w.events or {}) do
++        if not hadEvent[e] then
++            B.byEvent[e] = B.byEvent[e] or {}
++            table.insert(B.byEvent[e], w)
++            Listen(e)
++        end
++    end
++    if w.setting and not wasSetting then B.settingTexts[#B.settingTexts + 1] = w end
++    B.Update(w)
+ end
+ 
+ -- opts (optional): nameFormat = "full" | "first" | "last" (text.name; nil = the setting names.format),
+@file Addon/BlizzardSettings.lua|changed|1|0
+@@ 4|4
+     if type(fn) ~= "function" then return nil end
+     if ok then return a, b, c end
+ end
++    local out, seen = {}, {}
+@file Addon/Bugs.lua|changed|1|0
+@@ 187|187
+     f:SetScript("OnDragStart", function(self) Call(self, "StartMoving") end)
+     f:SetScript("OnDragStop", function(self)
+         Call(self, "StopMovingOrSizing")
++        f:ClearAllPoints()
+     Style(f, "panel", Kit())
+     f.title = Label(f, 14)
+     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+@file Addon/Chat.lua|changed|362|0
+@@ 53|53
+     return default
+ end
+ 
++local function Secret(v)
++    if S.Bindings and S.Bindings.IsSecret then return S.Bindings.IsSecret(v) == true end
++    if type(issecretvalue) == "function" then
++        local ok, s = pcall(issecretvalue, v)
++        return ok and s == true
++    end
++    return false
++end
++
++local function Protected(o)
++    if type(o) ~= "table" or not o.IsProtected then return false end
++    local ok, p = pcall(o.IsProtected, o)
++    return ok and p and true or false
++end
++
++-- May this Blizzard frame get non-cosmetic calls (mouse, points) right now?
++local function CanTouch(o)
++    return not (InCombatLockdown and InCombatLockdown() and Protected(o))
++end
++
+ local function Call(o, method, ...)
+     if type(o) ~= "table" or type(o[method]) ~= "function" then return nil end
+     local ok, a, b, c, d, e, f = pcall(o[method], o, ...)
+@@ 106|86
+     pcall(function()
+     return table.concat(out)
+ end
++    local ui = C.active
++    if not ui or not ui.smfs[src] then return end
++    local smf = ui.smfs[src]
++    pcall(smf.Clear, smf)
++    for _, line in ipairs(src.lines) do Show(ui, src, line) end
++end
++
++local function Trim(lines)
++    if #lines <= MAX_LINES + TRIM then return end
++    local drop = #lines - MAX_LINES
++    local n = #lines
++    for i = 1, n - drop do lines[i] = lines[i + drop] end
++    for i = n - drop + 1, n do lines[i] = nil end
++end
++
++local UpdateTab, LayoutTabs
++
++OnMessage = function(cf, text, r, g, b, id)
++    local src = sources[cf]
++    if not src or type(text) == "nil" then return end
++    local line = { text, r, g, b, id, time and time() or nil }
++    src.lines[#src.lines + 1] = line
++    Trim(src.lines)
++    local ui = C.active
++    if not ui then return end
++    Show(ui, src, line)
++    if src.dismissed then
++        src.dismissed = nil
++        pendingRefresh = true; Wake()
++    end
++    if ui.selected ~= src and not IsCombatLog(cf) and not src.unread then
++        src.unread = true
++        if UpdateTab then pcall(UpdateTab, ui, src) end
++    end
++end
++
++OnChanged = function(cf, what, text, r, g, b, id)
++    local src = sources[cf]
++    if not src then return end
++    if Readable(cf) then
++        -- copy the frame's history again (once per frame; Blizzard refilters in chunks)
++        if what == "Clear" then
++            src.lines = {}
++    local ui = C.active
++    local smf = ui and ui.smfs[src]
++    if smf then pcall(smf.UpdateColorByID, smf, id, r, g, b) end
++end
++
++-- Copies a Blizzard frame's whole history (keeping the times Formalize saw for known lines).
++local function Resync(src)
++    src.dirty = nil
++    local cf = src.frame
++    if not Readable(cf) then return end
++    local n = tonumber(Call(cf, "GetNumMessages")) or 0
++    local times = {}
++    for _, l in ipairs(src.lines) do
++        if l[6] and type(l[1]) == "string" and not Secret(l[1]) then times[l[1]] = l[6] end
++    end
+     local lines = {}
+     for i = math.max(1, n - MAX_LINES + 1), n do
+         local ok, text, r, g, b, id = pcall(cf.GetMessageInfo, cf, i)
+@@ 173|95
+             lines[#lines + 1] = { text, r, g, b, id, t }
+         end
+     end
++                    local ui = C.active
+ ---------------------------------------------------------------------------
+ -- The Blizzard side: invisible, click-through, never moved
+ ---------------------------------------------------------------------------
+@@ 228|149
+     guard = was
+ end
+ 
++local PointSig
++local function NoAlt(eb)
++    if eb.SetAltArrowKeyMode then Call(eb, "SetAltArrowKeyMode", false) end
++end
++
++local function PlaceEditBox(ui, eb)
++    local sv = ebSaved[eb]
++    if not sv then
++        sv = { points = {} }
+         pcall(function()
+             sv.parent = eb:GetParent()
+             sv.strata = eb:GetFrameStrata()
+@@ 274|186
+         end
+     end
+     NoAlt(eb)
++    sv.pinned = PointSig(eb)
++    -- Blizzard re-anchors the edit box / re-arms Alt mode: put right by C.Watch, Formalize's own
++    -- pass, never from code run inside Blizzard's chat-state execution. A hook or HookScript on the
++    -- edit box would run there and taint what it writes afterwards (its chat type), which every
++    -- later SendChatMessage reads: in a chat lockdown (encounters, PvP) such messages are dropped.
++    -- (The method EllesmereUI measured; Formalize's own code.) The game's EventRegistry runs its
++    -- callbacks through securecallfunction, so those are safe to listen to.
++    if not ebScripts[eb] then
++        ebScripts[eb] = true
++        if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
++            for _, ev in ipairs({ "ChatFrame.OnEditBoxShow", "ChatFrame.OnEditBoxFocusGained" }) do
++                pcall(EventRegistry.RegisterCallback, EventRegistry, ev, function() C.Soon() end, "Formalize_Chat_" .. ev)
++            end
++        end
++    end
++end
++
++-- Where the edit box hangs, as text (to see that Blizzard moved it).
++PointSig = function(eb)
++    local out = {}
+     pcall(function()
++        for i = 1, (eb:GetNumPoints() or 0) do
++            local pt, rel, rp, x, y = eb:GetPoint(i)
++            out[#out + 1] = tostring(pt) .. tostring(rel) .. tostring(rp) .. tostring(x) .. tostring(y)
++        end
++    end)
++    return table.concat(out, ";")
++end
++
++local function RestoreEditBoxes()
++    for eb, sv in pairs(ebSaved) do
++        ebSaved[eb] = nil
++        if CanTouch(eb) then
++            if sv.reparented and sv.parent then Call(eb, "SetParent", sv.parent) end
+             pcall(function()
+                 eb:ClearAllPoints()
+                 for _, p in ipairs(sv.points) do eb:SetPoint(unpack(p)) end
+@@ 432|311
+     local list = (ui.selected and IsCombatLog(ui.selected.frame)) and SubTabs(ui) or {}
+     ui.subList = list
+     local x = 0
++        b:ClearAllPoints()
++        b:SetPoint("BOTTOMLEFT", ui.subRow, "BOTTOMLEFT", x, 0)
++        x = x + w + 2
++        local Y = St()
++        if Y then
++            Y.Apply(b, "tab", ui.kit, { scope = "chat", hidden = e.selected })
++            Y.Apply(b, "tab.selected", ui.kit, { scope = "chat", hidden = not e.selected })
++            b.text:SetTextColor(Y.Color(ui.kit, e.selected and "text" or "muted"))
++        end
++        b:Show()
++    end
++    for i = #list + 1, #ui.subs do ui.subs[i]:Hide() end
++    return #list > 0
++end
++
++-- Places the tab strip, the combat log filters and the message area.
++local function LayoutBody(ui)
++    local lf = ui.lf
++    local top = 0
++    ui.tabRow:ClearAllPoints()
++    if ui.tabLayer then
++        ui.tabRow:SetAllPoints(ui.tabLayer)
++    else
++        ui.tabRow:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
++        ui.tabRow:SetPoint("TOPRIGHT", lf, "TOPRIGHT", 0, 0)
++        ui.tabRow:SetHeight(TAB_H)
++        top = TAB_H
++    end
++    local sub = LayoutSub(ui)
++    ui.subRow:ClearAllPoints()
++    ui.subRow:SetPoint("TOPLEFT", lf, "TOPLEFT", INSET, -(top + 2))
++    ui.subRow:SetPoint("TOPRIGHT", lf, "TOPRIGHT", -INSET, -(top + 2))
++    ui.subRow:SetHeight(SUB_H)
++    ui.subRow:SetShown(sub)
++    if sub then top = top + SUB_H + 2 end
++    ui.body:ClearAllPoints()
++    ui.body:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, -(top + 2))
++    ui.body:SetPoint("BOTTOMRIGHT", lf, "BOTTOMRIGHT", 0, 0)
++end
++
++function C.Select(src)
++    local ui = C.active
++    if not ui or not src then return end
++    ui.selected = src
++    src.unread = nil
++    for s, smf in pairs(ui.smfs) do smf:SetShown(s == src) end
++    for s in pairs(ui.tabs) do UpdateTab(ui, s) end
++    LayoutBody(ui)
++    UpdateScroll(ui)
++end
++
++LayoutTabs = function(ui)
+     local list = {}
+     for _, src in ipairs(order) do
+         if InUse(src) then list[#list + 1] = src end
+     end
+     -- the dock's order first (General, Combat Log, ...), then floating / whisper windows
++    local rank = {}
++    if type(FCFDock_GetChatFrames) == "function" and GENERAL_CHAT_DOCK then
++        local ok, docked = pcall(FCFDock_GetChatFrames, GENERAL_CHAT_DOCK)
++        if ok and type(docked) == "table" then
++            for i, cf in ipairs(docked) do rank[cf] = i end
++        end
++    end
++    local pos = {}
++    for i, src in ipairs(list) do pos[src] = i end
+     table.sort(list, function(a, b)
+         local ra, rb = rank[a.frame] or (100 + pos[a]), rank[b.frame] or (100 + pos[b])
+         return ra < rb
+@@ 602|420
+ end
+ 
+ function C.Copy(src)
++    local ui = C.active
++    src = src or (ui and ui.selected)
++    if not src then return end
++    local out = {}
++    local ui = C.active
+     f.edit:SetText(f.text)
+     Call(f.edit, "SetFocus")
+     Call(f.edit, "HighlightText")
+@@ 649|462
+             GameTooltip:Show()
+         end)
+         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
++    local ui = C.active
++    if not ui then return end
++    local ui = C.active
++    if not ui then return end
++    C.Discover()
++    if ui.legacy then
++        if C.LegacyApply then pcall(C.LegacyApply, ui) end
++        return
++    end
++    local was = guard
++    guard = true
++    local ok, err = pcall(BlizzardSide, ui)
++    if not ok then S.Debug("Chat: " .. tostring(err)) end
++    guard = was
++    ok, err = pcall(LayoutTabs, ui)
++    if not ok then S.Debug("Chat tabs: " .. tostring(err)) end
++    pcall(Decorate, ui)
++    pcall(C.ApplyText)
++    if ui.selected then C.Select(ui.selected) end
++end
++
++-- Blizzard re-lays its chat out after FCF_* calls and Edit Mode: once per frame, later.
++function C.Soon()
++    if not C.active then return end
++    pendingRefresh = true
++    Wake()
++end
++
++driver:SetScript("OnUpdate", function(self)
+     local busy = false
+     for _, src in ipairs(order) do
+         if src.dirty then pcall(Resync, src); busy = true end
+         if src.rerender then src.rerender = nil; pcall(Rerender, src) end
+     end
+     if pendingRefresh and C.active then pcall(C.Refresh) end
++-- Blizzard's chat layout (docking, windows opened or closed, names, font sizes, the combat log's
++-- quick buttons, Edit Mode) is WATCHED from Formalize's own pass, a few times a second while a
++-- design holds the chat; no FCF_* function is hooked. A hook body runs inside Blizzard's dock
++-- passes and taints the rest of them (the method EllesmereUI measured; Formalize's own code).
++local lastSig
++local function ChatSig()
++    local out = {}
++    local n = tonumber(NUM_CHAT_WINDOWS) or 10
++    for i = 1, n do
++        local cf = _G["ChatFrame" .. i]
++        if cf then
++            local shown = cf.IsShown and cf:IsShown()
++            local name, size, _, _, _, _, docked = "", 0, nil, nil, nil, nil, nil
++            if GetChatWindowInfo then
++                local ok, a, b, c, d, e, f, g = pcall(GetChatWindowInfo, i)
++                if ok then name, size, docked = a, b, g end
++            end
++            out[#out + 1] = tostring(shown) .. tostring(name) .. tostring(size) .. tostring(docked)
++        end
++    end
++    out[#out + 1] = tostring(type(CHAT_FRAMES) == "table" and #CHAT_FRAMES or 0)
++    local dock = GENERAL_CHAT_DOCK
++    if type(dock) == "table" and dock.selected then out[#out + 1] = tostring(dock.selected) end
++    out[#out + 1] = tostring(type(EditModeManagerFrame) == "table" and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown())
++    local qb = _G.CombatLogQuickButtonFrame_Custom
++    if type(qb) == "table" and qb.GetNumChildren then out[#out + 1] = tostring(qb:GetNumChildren()) end
+     return table.concat(out, "|")
+ end
++
++function C.Watch()
++    if not C.active then lastSig = nil; return end
++    local sig = ChatSig()
++    if sig ~= lastSig then
++        local first = lastSig == nil
++        lastSig = sig
++        if not first then C.Discover(); C.Soon() end
++    end
++    -- the edit box: back in its place, arrow keys without Alt
++    for eb, sv in pairs(ebSaved) do
++        if eb.GetAltArrowKeyMode and Call(eb, "GetAltArrowKeyMode") then NoAlt(eb) end
++        if sv.pinned and PointSig(eb) ~= sv.pinned and C.active then
++            PinEditBox(C.active, eb)
++            sv.pinned = PointSig(eb)
++        end
++    end
++end
++
++local watcher = CreateFrame("Frame")
++local watchAcc = 0
++watcher:SetScript("OnUpdate", function(_, elapsed)
++    watchAcc = watchAcc + (elapsed or 0)
++    if watchAcc < 0.25 then return end
++    watchAcc = 0
++    if C.active then pcall(C.Watch) end
++end)
++
++local function HookBlizzard()
++    -- (nothing of Blizzard's chat layout is hooked: C.Watch)
++end
++
++local events = CreateFrame("Frame")
++for _, e in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS", "PLAYER_ENTERING_WORLD",
++    "EDIT_MODE_LAYOUTS_UPDATED", "ADDON_LOADED", "PLAYER_REGEN_ENABLED" }) do
++    pcall(events.RegisterEvent, events, e)
++end
++events:SetScript("OnEvent", function(_, event, arg)
++    if not C.active then return end
++    if event == "ADDON_LOADED" then
++        if arg == "Blizzard_CombatLog" then HookBlizzard(); C.Soon() end
++        return
++    end
++    if event == "PLAYER_REGEN_ENABLED" and not C.queued then return end
++    C.Soon()
++end)
+ 
+ ---------------------------------------------------------------------------
+ -- Fallback (no hooksecurefunc / no ScrollingMessageFrame on this client): the 0.5 restyle,
+@@ 772|484
+ end
+ 
+ local function LegacyApply(ui)
++    C.Discover()
++    local Y = St()
++    local cf = ChatFrame1 or DEFAULT_CHAT_FRAME
++    if not cf or not CanTouch(cf) then C.queued = true; return end
++    local function save(f)
++        if legacy[f] then return end
++        local pts = {}
++        for i = 1, (Call(f, "GetNumPoints") or 0) do pts[i] = { f:GetPoint(i) } end
++        legacy[f] = pts
++    end
++    save(cf)
++    guard = true
+     pcall(function()
+         cf:ClearAllPoints()
+         cf:SetPoint("TOPLEFT", ui.lf, "TOPLEFT", INSET, -(TAB_H + INSET))
+@@ 842|542
+     ui.tabLayer = lf.FormalizeChatTab
+     local fresh = C.active ~= ui
+     C.active = ui
++    HookBlizzard()
++    if ui.legacy == nil then ui.legacy = not C.CanMirror() end
++    if ui.legacy then
++        ui.root:Hide()
++        LegacyApply(ui)
++        return
++    end
++    ui.root:Show()
++    C.Refresh()
++    if fresh then C.RerenderAll() end
++end
++
++function C.Restore(lf)
++    local ui = C.active
++    if not ui or (lf and ui.lf ~= lf) then return end
++    C.active = nil
++    ui.dragging = false
++    ui.root:Hide()
++    if copyWin then copyWin:Hide() end
++    for o, s in pairs(mouseSaved) do
++        mouseSaved[o] = nil
++        if CanTouch(o) then
++            if s[1] ~= nil then Call(o, "EnableMouse", s[1] and true or false) end
++            if s[2] ~= nil then Call(o, "EnableMouseWheel", s[2] and true or false) end
++        end
++    end
++    RestoreEditBoxes()
++    LegacyRestore()
++    if St() then St().Release("chat") end
++end
++
++-- The chat layer (called by Widgets.BuildChat after it drew the layer's picture).
++function C.Build(lf, layout, l, preview)
++    if preview then return end
++    lf.FormalizeChat = true
++    lf.FormalizeActivate = function(on)
++        if on then
++            -- the input box (and an old-style separate tab strip layer) of the same parent / design
++            local f = lf:GetParent()
++            lf.FormalizeChatTab, lf.FormalizeChatInput = nil, nil
++            for _, other in ipairs(f and f.FormalizeLayerFrames or {}) do
++                local d = other.FormalizeLayerDef
++                if other ~= lf and d then
++                    local k = tostring(d.kind or ""):lower()
++                    if k == "chatinput" and not other.FormalizeDisabled then lf.FormalizeChatInput = other
++                    elseif k ~= "chat" and tostring(d.name or d.id or ""):lower():find("tab", 1, true) then
++                        lf.FormalizeChatTab = lf.FormalizeChatTab or other
++                    end
++                end
++            end
++            if not lf.FormalizeChatInput and f and f.FormalizeLayout then
++                for _, pf in ipairs(f.FormalizeLayout.frames or {}) do
++                    for _, other in ipairs(pf.FormalizeLayerFrames or {}) do
++                        if other.FormalizeLayerDef and tostring(other.FormalizeLayerDef.kind or ""):lower() == "chatinput"
++                            and not other.FormalizeDisabled and pf.FormalizeOn then
++                            lf.FormalizeChatInput = lf.FormalizeChatInput or other
++                        end
++                    end
++                end
++            end
++            C.Place(lf)
++        else
+ ---------------------------------------------------------------------------
+ -- Settings
+ ---------------------------------------------------------------------------
+@file Addon/Config.lua|changed|58|0
+@@ 182|182
+     return C.DesignDefault(key)
+ end
+ 
++-- Has a value been chosen for this key (saved), rather than the default?
++function C.IsSet(key)
++    return Values()[key] ~= nil
++end
++
++-- Every value the player chose (a copy), for the Designer's "Import from game".
++function C.Chosen()
++    local out = {}
++    for k, v in pairs(Values()) do out[k] = v end
++    return out
++end
++
+ Fire = function(key, value)
+     for _, fn in ipairs(listeners[key] or {}) do
+         local ok, err = pcall(fn, value, key)
+@@ 205|193
+     end
+ end
+ 
++local pending, pendingQueued = {}, false   -- changes made in combat, set when it ends
++-- Is the setting pending (changed in combat, waiting)?
++function C.Pending(key) return pending[key] ~= nil end
++
++local function CombatBlocked(d)
++    if InCombatLockdown and InCombatLockdown() and not (d and d.combat) then
++        S.Print("That setting can't be changed in combat.")
++        return true
++    end
++    return false
++end
++
++-- Sets a value (validated). Returns true when it was accepted.
++function C.Set(key, value)
++    if type(key) ~= "string" or key == "" then return false end
+     local d = defs[key]
+     local nv = value
+     if d then
+@@ 231|204
+         S.Print("That setting is locked by the designer of " .. tostring(locks[key]) .. ".")
+         return false
+     end
++    if InCombatLockdown and InCombatLockdown() and not (d and d.combat) then
++        -- not marked safe for combat: it waits for the end of combat, then is set (the last wins)
++        pending[key] = { nv }
++        if not pendingQueued then
++            pendingQueued = true
+             S.AfterCombat(function()
++                pendingQueued = false
++                local list = pending
++                pending = {}
++                for k, v in pairs(list) do C.Set(k, v[1]) end
++            end)
++        end
++        S.Print("That setting changes when combat ends.")
++        return true, "after combat"
++    end
+     local old = C.Get(key)
+     Values()[key] = nv
+     if old ~= nv then Fire(key, C.Get(key)) end
+@@ 315|274
+     local keys = {}
+     for k in pairs(vals) do keys[k] = true end
+     for k in pairs(snap) do keys[k] = true end
++    for k in pairs(keys) do
++        if vals[k] ~= snap[k] then
++            local old = C.Get(k)
++            vals[k] = snap[k]
++            local new = C.Get(k)
++            if old ~= new then Fire(k, new) end
++        end
++    end
++end
++
++function C.Profiles()
++    local r = Root()
++    local out = {}
++    if not r then return out end
++    for name in pairs(r.profiles) do out[#out + 1] = name end
+     table.sort(out)
+     return out
+ end
+@@ 373|317
+     combat = true })
+     combat = true })
+ local ev = CreateFrame("Frame")
++ev:RegisterEvent("PLAYER_LOGIN")
++ev:SetScript("OnEvent", function()
+@file Addon/Controls.lua|changed|69|0
+@@ 30|30
+ end
+ 
+ function K.HasControls(p)
++    if S.Config and S.Config.Set then
++        local ok, res = pcall(S.Config.Set, key, v)
++        return ok and res
++    end
++    return false
++end
++local function Label(key, v)
++    if S.Config and S.Config.Label then
++        local ok, s = pcall(S.Config.Label, key, v)
++        if ok and s ~= nil then return tostring(s) end
++    end
++    if v == nil then v = Get(key) end
++    if type(v) == "boolean" then return v and "On" or "Off" end
++    return v == nil and "" or tostring(v)
++end
++local function Def(key)
++    return S.Config and S.Config.Def and S.Config.Def(key) or nil
++end
++
++-- The style kit of a design (S.Style), or nil.
++local function Kit(layout)
++    if S.Render and S.Render.Kit then
++        local ok, kit = pcall(S.Render.Kit, layout)
++        if ok and type(kit) == "table" then return kit end
++        return nil
++    end
++    local St = S.Style
++    if type(St) ~= "table" then return nil end
++    if St.Get and type(layout) == "table" then
++        local ok, kit = pcall(St.Get, layout.key)
++        if ok and type(kit) == "table" then return kit end
++    end
++    if St.Active then
++        local ok, kit = pcall(St.Active)
++        if ok and type(kit) == "table" then return kit end
++    end
++    return nil
++end
++K.Kit = Kit
++
++local function KitPart(frame, part, kit)
++    local St = S.Style
++    if not kit or type(St) ~= "table" or not St.Apply then return nil end
++    local ok, art = pcall(St.Apply, frame, part, kit)
+ ---------------------------------------------------------------------------
+ -- The dropdown menu (one for everything; also for other widgets: S.Controls.OpenMenu)
+ ---------------------------------------------------------------------------
+@@ 272|228
+         end
+     end
+     function row.Refresh()
++    for i, e in ipairs(entries) do
++        local row = list.rows[i]
++        if not row then
++            row = BuildRow(st, list, i)
++            list.rows[i] = row
++        end
++        row.entry = e
++        row.frame:ClearAllPoints()
++        row.frame:SetPoint("TOPLEFT", list.content, "TOPLEFT", 0, -(i - 1) * list.rowH)
++        row.frame:Show()
++        row.Refresh()
++    end
++    for i = #entries + 1, #list.rows do list.rows[i].frame:Hide() list.rows[i].entry = nil end
++    list.content:SetHeight(math.max(list.h, #entries * list.rowH))
++    if list.updateBar then list.updateBar() end
++    list.entries = entries
++end
++
+ ---------------------------------------------------------------------------
+ -- Pages and tabs
+ ---------------------------------------------------------------------------
+@@ 308|246
+ ---------------------------------------------------------------------------
+ -- Attach: f = the parent frame, p = its table
+ ---------------------------------------------------------------------------
++    local items = {}
+     for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
+         local c = Ctl(lf.FormalizeLayerDef)
+         if c and KindOf(c) ~= "" then items[#items + 1] = { lf = lf, c = c, l = lf.FormalizeLayerDef } end
+@@ 474|411
+         local x, y = Box(lf)
+         if not first or y < fy or (y == fy and x < fx) then first, fx, fy = g.bind, x, y end
+     end
++    if not first then
+         for _, it in ipairs(items) do
+             if st.pageOf[it.lf] then first = st.pageOf[it.lf] break end
+         end
+@@ 519|455
+     return keys
+ end
+ 
++            local changed = false
++            for _, name in ipairs(FRAME_TABLES) do
++                local now, was = FormalizeDB[name] or {}, st.frameSnap[name] or {}
++                for k, v in pairs(now) do if was[k] ~= v then changed = true end end
++                for k, v in pairs(was) do if now[k] ~= v then changed = true end end
+         local B = S.Bindings
+         for _, w in ipairs(B and B.settingTexts or {}) do B.Update(w) end
+     end)
+@file Addon/Cooldowns.lua|changed|49|0
+@@ 42|42
+ ---------------------------------------------------------------------------
+ function Cd.DesignInUse()
+     if not S.built or type(S.layouts) ~= "table" or not S.IsActive then return false end
++    for _, l in ipairs(S.layouts) do
++        local ok, on = pcall(S.IsActive, l)
++        if ok and on then return true end
++    end
++    return false
++end
++
+ ---------------------------------------------------------------------------
+ -- Blizzard's Cooldown Manager
+ ---------------------------------------------------------------------------
+@@ 64|57
+         local seen = {}
+         for _, n in ipairs(VIEWERS) do viewerNames[#viewerNames + 1] = n; seen[n] = true end
+         pcall(function()
++            for k, v in pairs(_G) do
++                if type(k) == "string" and not seen[k] and k:find("CooldownViewer$") and type(v) == "table"
++                    and type(v.SetAlpha) == "function" and type(v.GetObjectType) == "function" then
++        local ok, on = pcall(f.IsMouseEnabled, f)
++        if ok and on == false then return end
++    end
++    pcall(f.EnableMouse, f, false)
++end
++
++local function NoMouse(f)
++    if InCombatLockdown() then return end
++    MouseOff(f)
++    if f.GetChildren then
++        local ok, kids = pcall(function() return { f:GetChildren() } end)
++        if ok then
++            for _, c in ipairs(kids) do MouseOff(c) end
++        end
++    end
++end
++
++local function HideViewer(f)
++    local st = viewerState[f]
++    if not st then
++        st = { alpha = f.GetAlpha and f:GetAlpha() or 1, mouse = f.IsMouseEnabled and f:IsMouseEnabled() }
++        viewerState[f] = st
++        -- Blizzard fades / shows it on its own (Edit Mode, its fade options): back to 0
++        pcall(hooksecurefunc, f, "SetAlpha", function(self, a)
++            if Cd.hiding and not settingAlpha and a ~= 0 then
++                settingAlpha = true
++                pcall(self.SetAlpha, self, 0)
++                settingAlpha = false
++            end
++        end)
+ ---------------------------------------------------------------------------
+ -- Spells and their cooldowns
+ ---------------------------------------------------------------------------
+@@ 167|127
+         if art.SetFrameLevel then pcall(art.SetFrameLevel, art, math.max(0, b:GetFrameLevel() - 1)) end
+         inset = math.max(inset, math.floor(size * 0.08 + 0.5))
+     else
++        local bg = b:CreateTexture(nil, "BACKGROUND")
+         s:ClearAllPoints()
+         if host.vertical then
+             s:SetPoint("TOPLEFT", host.frame, "TOPLEFT", host.x or 0, -((host.y or 0) + off))
+@@ 228|187
+ local BAR_SIZE, BAR_GAP, BAR_MAX = 36, 4, 8
+ 
+ local function ActiveLayout()
++    for _, l in ipairs(S.layouts or {}) do
++        local ok, on = pcall(S.IsActive, l)
++        if ok and on then return l end
++    end
++    return nil
++end
++
++function Cd.FloatingBar()
+ ---------------------------------------------------------------------------
+ -- Refresh
+ ---------------------------------------------------------------------------
+@file Addon/Core.lua|changed|431|0
+@@ 332|332
+ 
+ local function ActiveCount()
+     local n = 0
++    for _, l in ipairs(S.layouts) do
++        if S.IsActive(l) then n = n + 1 end
++    end
++    return n
++end
++
++-- The default when nothing is chosen yet: the most recently exported design, or the first layout.
++local function DefaultLayout()
++    local best
++    for _, l in ipairs(S.layouts) do
++        if l.kind == "design" and (not best or (tonumber(l.exportedAt) or 0) > (tonumber(best.exportedAt) or 0)) then
++            best = l
++        end
++    end
++    return best or S.layouts[1]
++end
++
++-- Turns one design on or off, right away (not in combat).
++function S.SetActive(layout, on)
+     if InCombatLockdown() then
+         S.Print("You can't change designs in combat.")
+         return false
+@@ 410|391
+     if type(p.FormalizeMain) == "table" then return p.FormalizeMain end
+     local list, seen = {}, {}
+     local function add(s) if s and not seen[s] then seen[s] = true; list[#list + 1] = s end end
++    local t = tostring(p.type or ""):lower()
++    local layers = type(p.layers) == "table" and p.layers or {}
++    if type(p.skin) == "table" then
++        local names = S.Skins and S.Skins.Names and S.Skins.Names(p) or {}
++        add("skin." .. tostring(names[1] or (t ~= "" and t) or ParentId(p)))
++    elseif p.settings then
++        add("settings")
++    else
++        if TYPE_SLOT[t] then
++            add(TYPE_SLOT[t])
++        elseif t == "cast bar" then
++            add("castbar." .. tostring(type(p.unit) == "string" and p.unit:lower() or "player"))
++        elseif t ~= "action bars" then
++            local g = type(p.group) == "string" and p.group:lower() or nil
++            local u = type(p.unit) == "string" and p.unit:lower() or nil
++            if g and g ~= "" then add("group." .. g)
++            elseif u and u ~= "" then add("frame." .. u) end
++        end
++        local index = 0
++        for _, l in ipairs(layers) do
+         if #list == 0 then
+             for _, l in ipairs(layers) do
++    for _, l in ipairs(S.layouts) do
++        if l.key == key then return l end
++    end
++    return nil
++end
++
++-- Is anything offered by more than one design (a slot with several providers)?
++function S.Contested()
+     local list = {}
++    for _, r in ipairs(S.ChoiceRows()) do if #r.providers > 1 then list[#list + 1] = r end end
++    return list
++end
++
++-- Does the chooser need to be shown? Only when something is offered by several designs and the
++-- player hasn't picked for it yet (no choice, or a new design offers it too). A thing only one
++-- design offers is used straight away, without asking (S.AutoChoice).
++function S.NeedsChoice()
++    if #S.layouts < 2 then return false end
++    local contested = S.Contested()
++    if #contested == 0 then return false end
++    local c = S.Choice()
++    if not c then return true end
++    local known = type(c.known) == "table" and c.known or {}
++    for _, r in ipairs(contested) do
++        if c.mode == "widget" and type(c.slots) == "table" and c.slots[r.slot] == nil then return true end
++        for _, e in ipairs(r.providers) do
++            if not known[e.layout.key] then return true end
++        end
++    end
++    return false
++end
++
++-- A per-widget choice from an ordered list of designs: each thing comes from the first design in
++-- the list that offers it ("none" when none does). Used for several whole UIs at once and for a
++-- creator's designs.
++function S.ChoiceFor(keys)
++    local rank = {}
++    for i, k in ipairs(keys or {}) do if rank[k] == nil then rank[k] = i end end
++    local c = { mode = "widget", slots = {} }
++    for _, r in ipairs(S.ChoiceRows()) do
++        local best, bi
++        for _, e in ipairs(r.providers) do
++            local i = rank[e.layout.key]
++            if i and (not bi or i < bi) then best, bi = e.layout.key, i end
++        end
++        c.slots[r.slot] = best or "none"
++    end
++    return c
++end
++
++-- The creators of the installed designs (the export's `author`; "Unknown creator" without one),
++-- each with their designs, newest export first: { { name =, keys = { ... } }, ... } by name.
++function S.Creators()
++    local by, list = {}, {}
++    for _, l in ipairs(S.layouts) do
++        local a = type(l.author) == "string" and l.author ~= "" and l.author or "Unknown creator"
++        local e = by[a]
++        if not e then e = { name = a, keys = {}, layouts = {} }; by[a] = e; list[#list + 1] = e end
++        e.layouts[#e.layouts + 1] = l
++    end
+     for _, e in ipairs(list) do
++        table.sort(e.layouts, function(x, y) return (tonumber(x.exportedAt) or 0) > (tonumber(y.exportedAt) or 0) end)
++        for _, l in ipairs(e.layouts) do e.keys[#e.keys + 1] = l.key end
++        e.layouts = nil
++    end
++    table.sort(list, function(x, y) return x.name < y.name end)
++    return list
++end
++
++-- Everything from one creator that's installed, in one click.
++function S.UseCreator(name)
++    for _, e in ipairs(S.Creators()) do
++        if e.name == name then return S.SetChoice(S.ChoiceFor(e.keys)) end
++    end
++    return false
++end
++
++-- Several designs and nothing offered twice, or an older per-widget choice and a new design that
++-- offers only new things: every slot only one design offers is used straight away. Returns true
++-- when it chose (and saved) something.
++function S.AutoChoice()
++    if #S.layouts < 2 then return false end
++    local c = S.Choice()
++    if c and c.mode ~= "widget" then
++        -- one whole UI: a new design that clashes with nothing is added beside it
++        local known = type(c.known) == "table" and c.known or {}
++        local fresh = false
++        for _, l in ipairs(S.layouts) do if not known[l.key] then fresh = true end end
++        if not fresh or S.NeedsChoice() then return false end
++        local keys = { c.ui }
++        for _, l in ipairs(S.layouts) do if l.key ~= c.ui then keys[#keys + 1] = l.key end end
++        c = S.ChoiceFor(keys)
++    elseif not c then
++        if S.NeedsChoice() then
++            -- something is offered twice: fill what isn't, the chooser asks for the rest
++            c = { mode = "widget", slots = {} }
++            for _, r in ipairs(S.ChoiceRows()) do
++                if #r.providers == 1 then c.slots[r.slot] = r.providers[1].layout.key end
++            end
++            c.known = {}
++            FormalizeDB.choices = FormalizeDB.choices or {}
++            FormalizeDB.choices[S.CharKey()] = c
++            return true
++        end
+         local keys = {}
++        for _, l in ipairs(S.layouts) do keys[#keys + 1] = l.key end
++        c = S.ChoiceFor(keys)
++    else
++        local changed = false
++        c.slots = type(c.slots) == "table" and c.slots or {}
++        for _, r in ipairs(S.ChoiceRows()) do
++            if c.slots[r.slot] == nil and #r.providers == 1 then c.slots[r.slot] = r.providers[1].layout.key; changed = true end
++        end
++        -- (a new design that also offers something already offered stays "unknown": the chooser asks)
+         return changed
+     end
+     c.known = {}
++    for _, l in ipairs(S.layouts) do c.known[l.key] = true end
++    FormalizeDB.choices = FormalizeDB.choices or {}
++    FormalizeDB.choices[S.CharKey()] = c
++    return true
++end
++
++-- In per-widget mode: is this parent picked? (A slot nobody picked yet: yes, if its design is in use.)
++function S.ParentChosen(layout, p, c)
++    c = c or S.Choice()
++    if not c or c.mode ~= "widget" or type(c.slots) ~= "table" then return true end
++    local slots = S.MainSlots(layout, p)
++    local check = OnlyBars(slots) and slots or { slots[1] }
++    for _, s in ipairs(check) do
++        local v = c.slots[s]
++        if v == nil or v == layout.key then return true end
++    end
++    return false
++end
++
++-- In per-widget mode: is this action bar (layer) picked from this design?
++function S.BarChosen(layout, bar)
++    local c = S.Choice()
++    if not c or c.mode ~= "widget" or type(c.slots) ~= "table" then return true end
++    local v = c.slots["actionbar." .. tostring(bar)]
++    return v == nil or v == layout.key
++end
++
++-- The packs of a design (export `packs`; without them one "UI" pack with every parent).
++function S.PacksOf(layout)
+     local list = {}
+     if type(layout.packs) == "table" then
+         for _, pk in ipairs(layout.packs) do
+@@ 598|419
+     onebag = 7, skin = 8, custom = 9 }
+ function S.ChoiceRows()
+     local rows, byslot = {}, {}
++    for _, layout in ipairs(S.layouts) do
+         for _, p in ipairs(type(layout.parents) == "table" and layout.parents or {}) do
+             for _, s in ipairs(S.MainSlots(layout, p)) do
+                 local r = byslot[s]
+@@ 619|439
+             end
+         end
+     end
++    FormalizeDB.choices = FormalizeDB.choices or {}
++    c.known = {}
++    for _, l in ipairs(S.layouts) do c.known[l.key] = true end
++    if c.mode ~= "widget" then c.mode = "ui"; c.slots = nil end
++    if c.mode == "widget" then c.slots = type(c.slots) == "table" and c.slots or {} end
++    FormalizeDB.choices[S.CharKey()] = c
++    S.UseChoice(c)
++    return S.ApplyActive(true)
++end
++
++-- Marks the designs a choice uses as active (nothing else), without rebuilding.
++function S.UseChoice(c)
++    c = c or S.Choice()
++    for _, l in ipairs(S.layouts) do
++        local on = want[l.key] == true
++        if on ~= S.IsActive(l) then MarkActive(l, on) end
++    end
++end
++
+ ---------------------------------------------------------------------------
+ -- Conflicts: two active designs that provide the same slot.
+ -- A slot is something only one frame should do: "frame.player" (a player unit
+@@ 714|515
+     local owners = {}   -- slot -> list of { layout, p }
+     local choice = S.Choice()
+     local perWidget = choice and choice.mode == "widget" and type(choice.slots) == "table"
++    for _, layout in ipairs(S.layouts) do
++        if type(layout.parents) == "table" then
++            for _, p in ipairs(layout.parents) do p.FormalizeSuppressed = nil; p.FormalizeUnchosen = nil end
++        end
++        if S.IsActive(layout) and type(layout.parents) == "table" then
++            for _, p in ipairs(layout.parents) do
++                -- a parent that is turned off (disabled in the designer) provides nothing
++                local off = p.disabled and S.IsParentOff(layout.key .. "/" .. tostring(p.id or p.name), p)
++                local slots
++                if perWidget then
++                    -- per widget: only the slots picked from this design (or not picked yet) count
++                    slots = {}
++                    if S.ParentChosen(layout, p, choice) then
++                        for _, s in ipairs(S.MainSlots(layout, p)) do
++                            local v = choice.slots[s]
++                            if v == nil or v == layout.key then slots[s] = true end
++                        end
++                    else
++                        p.FormalizeSuppressed, p.FormalizeUnchosen = true, true
++                    end
++                else
++                    slots = {}
++                    for s in pairs(S.SlotsOf(p)) do slots[s] = true end
++                    for _, s in ipairs(S.MainSlots(layout, p)) do slots[s] = true end
++                end
++                for slot in pairs(off and {} or slots) do
++                    owners[slot] = owners[slot] or {}
++                    table.insert(owners[slot], { layout = layout, p = p })
++                end
++            end
++        end
++    end
++    local byPair, list = {}, {}
++    for slot, entries in pairs(owners) do
++        for i = 1, #entries do
++            for j = i + 1, #entries do
++                local a, b = entries[i], entries[j]
++                if a.layout ~= b.layout then
++                    if a.layout.key > b.layout.key then a, b = b, a end
++                    local key = a.layout.key .. "/" .. tostring(a.p.id or a.p.name) .. "|"
++                        .. b.layout.key .. "/" .. tostring(b.p.id or b.p.name)
++                    local c = byPair[key]
++                    if not c then
++                        c = { a = a, b = b, slots = {}, key = key }
++                        byPair[key] = c
+ ---------------------------------------------------------------------------
+ -- Per-frame settings (Settings window): hidden and scale
+ ---------------------------------------------------------------------------
+ -- Is a parent turned off: hidden in the settings window, or disabled in the designer
++    for _, layout in ipairs(S.layouts) do
+         for _, f in ipairs(layout.frames or {}) do
+             if f.FormalizeKey == key then return f.FormalizeDef end
+         end
+@@ 777|532
+     if f.FormalizeDef and f.FormalizeDef.offscreen and not f.FormalizeSkin and not f.FormalizeSettings and not S.opened[f.FormalizeKey] then
+         return true
+     end
++    for _, sec in ipairs(f.FormalizeSections or {}) do
++        if FormalizeDB.sectionHidden[sec] then return true end
++    end
++    return false
++end
++
++function S.FrameScale(f)
++    local s = tonumber(FormalizeDB.parentScale[f.FormalizeKey]) or 1
++    for _, sec in ipairs(f.FormalizeSections or {}) do
++        s = s * (tonumber(FormalizeDB.sectionScale[sec]) or 1)
++    end
++    -- the size of the whole UI (U1 3.6): every frame grows and shrinks around its own anchor
++    -- (R.HomeXY), so the UI doesn't shrink towards the middle of the screen
++    s = s * S.GlobalScale()
++    if s < 0.25 then s = 0.25 elseif s > 4 then s = 4 end
++    return s
++end
++
++-- Opens or closes a parent that lies outside the page ("hidden until opened"). It
++-- opens centred on the screen and closes again at the next login.
++function S.SetOpened(key, on)
+     if InCombatLockdown() then
+         S.Print("You can't open or close frames in combat.")
+         return false
+@@ 840|574
+     return SettingNumber("general.opacity", 1)
+ end
+ 
++local function ScaleRoot(root, w, h, extra)
++    -- the page only fits the screen; the size of the whole UI is applied per frame (S.FrameScale)
++    root:SetScale(math.min(w / root.FormalizeW, h / root.FormalizeH))
++    root:SetAlpha(S.GlobalAlpha())
++end
++
++function S.UpdateRootScale()
++    if not S.root then return end
+     if InCombatLockdown() then
+         -- The roots hold secure unit buttons, so they can't be rescaled in combat.
+         S.pendingScale = true
+@@ 855|581
+     end
+     local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+     if not w or w <= 0 or not h or h <= 0 then return end
++    local extra = S.GlobalScale()
++    for _, root in pairs(S.roots) do ScaleRoot(root, w, h, extra) end
++    -- every frame takes the new size around its anchor
++    if S.Render and S.Render.Position then
+         for _, layout in ipairs(S.layouts or {}) do
++            for _, f in ipairs(layout.frames or {}) do pcall(S.Render.Position, f) end
++        end
++    end
++end
++
++-- The root frame for a layout's page size (made the first time it is needed).
++function S.RootFor(layout)
++    local pw, ph = S.PageSize(layout)
++    local key = pw .. "x" .. ph
++    local root = S.roots[key]
++    if root then return root end
++    root = CreateFrame("Frame", nil, UIParent)
++    root:SetSize(pw, ph)
++    root:SetPoint("CENTER")
++    root.FormalizeW, root.FormalizeH = pw, ph
++    S.roots[key] = root
++    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
++    if w and w > 0 and h and h > 0 and not InCombatLockdown() then
++        ScaleRoot(root, w, h, S.GlobalScale())
++    end
++    return root
++end
++
+ function S.BuildLayout(layout)
+     -- (marked while building: a fault inside asks for a rebuild, which must not build it twice)
+     if layout.built or layout.building then return end
+@@ 912|611
+     -- Blizzard frames: only those no parent in use hides any more are given back (at the end)
+     local partial = S.Render.BeginHide and S.Render.EndHide
+     if partial then S.Render.BeginHide() else S.Render.RestoreBlizzard() end
++    S.ComputeConflicts()
++    S.parents = {}
++    -- turn off first, then on: a parent of another design that takes over the same Blizzard
++    -- frames (minimap, micro buttons, chat) gets them last
++    for _, layout in ipairs(S.layouts) do
++        if not S.IsActive(layout) and layout.built then S.Render.HideLayout(layout) end
++    end
++    for _, layout in ipairs(S.layouts) do
++        if S.IsActive(layout) then
+             S.BuildLayout(layout)
+             S.Render.ShowLayout(layout)
+             for _, f in ipairs(layout.frames or {}) do
+@@ 977|667
+         S.root.FormalizeW, S.root.FormalizeH = S.DESIGN_W, S.DESIGN_H
+         S.roots[S.DESIGN_W .. "x" .. S.DESIGN_H] = S.root
+     end
++    S.UpdateRootScale()
+     S.built = true
+ 
+     if #S.layouts == 0 then
+@@ 988|677
+     -- Saved choice: which designs are active. Older saves had one "active" layout.
+     local firstTime = false
+     if FormalizeDB.activeSet == nil then
++            for _, l in ipairs(S.layouts) do
++                if l.key == FormalizeDB.active then MarkActive(l, true) end
++            end
++        end
++        firstTime = true
++    end
++    FormalizeDB.seen = FormalizeDB.seen or {}
++    FormalizeDB.choices = FormalizeDB.choices or {}
++    S.AutoChoice()   -- what only one design offers is used straight away
++    if S.Choice() then
++        -- the player's choice (a design that appeared since stays off until chosen)
++        S.UseChoice()
++    elseif #S.layouts == 1 then
++        if ActiveCount() == 0 then MarkActive(S.layouts[1], true) end
++    elseif ActiveCount() ~= 1 then
++        -- several designs and no choice yet: one whole UI (the newest export) until the player
++        -- chooses, never two at once (0.5 turned every new design on, so they overlapped)
++        local d = DefaultLayout()
++        for _, l in ipairs(S.layouts) do
++            if S.IsActive(l) and l ~= d then MarkActive(l, false) end
++        end
++        if d and not S.IsActive(d) then MarkActive(d, true) end
++    end
++    if ActiveCount() == 0 then
++        local d = DefaultLayout()
++        if d then MarkActive(d, true) end
++    end
++    for _, l in ipairs(S.layouts) do FormalizeDB.seen[l.key] = true end
++
+     S.ApplyActive(true)
+     pcall(S.Bindings.DetectPercentScale)
+     if S.NeedsChoice() then S.PromptChoice() end
+@@ 1057|717
+ ---------------------------------------------------------------------------
+ S.taintLog = {}
+ 
++-- The combat log (COMBAT_LOG_EVENT_UNFILTERED), asked for in one place. Clients with their own
++-- meter (C_DamageMeter) refuse it to addons, and asking there is a blocked action, so it is never
++-- asked for on them, nor again on a client that refused it once (FormalizeDB.cleuRefused = build).
++-- Frames that ask before the saved settings are read wait for them. S.CombatLog(frame) returns
++-- true when the frame was registered (or will be), false when the client won't give it.
++local cleuWaiting = {}
++local function Build() return GetBuildInfo and select(4, GetBuildInfo()) or 0 end
++function S.CombatLogAllowed()
++    if C_DamageMeter ~= nil then return false end
++    if type(FormalizeDB) == "table" and FormalizeDB.cleuRefused == Build() then return false end
++    return true
++end
++local function TryCleu(frame)
++    if not S.CombatLogAllowed() then return false end
++    S.tryingCleu = true
++    local ok = pcall(frame.RegisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED") == true
++    S.tryingCleu = nil
++    return ok and S.CombatLogAllowed()
++end
++function S.CombatLog(frame)
++    if not S.CombatLogAllowed() then return false end
++    if type(FormalizeDB) ~= "table" then cleuWaiting[#cleuWaiting + 1] = frame; return true end
++    return TryCleu(frame)
++end
++function S.CombatLogFlush()
++    local list = cleuWaiting
++    cleuWaiting = {}
++    for _, f in ipairs(list) do TryCleu(f) end
++end
++
++function S.OnActionBlocked(event, addon, fn)
++    if addon ~= ADDON_NAME then return end
++    -- any part of Formalize asking for the combat log on a client that refuses it
++    local st = debugstack and select(2, pcall(debugstack, 2, 12, 0))
++    local fromCleu = type(st) == "string" and (st:find("TryCleu", 1, true) or (st:find("Meter.lua", 1, true) and st:find("Need", 1, true)))
++    -- (the event may come at once or a moment later: the stack names the asking code then)
++    if (S.tryingCleu or (S.Meter and S.Meter.tryingCleu) or fromCleu) and type(FormalizeDB) == "table" then
++        FormalizeDB.cleuRefused = Build()
++        S.tryingCleu = nil
++        if S.Meter then S.Meter.cleu = false end
++        return
++    end
++    local e = { event = event, fn = tostring(fn or "?"), combat = InCombatLockdown() and true or false,
++        at = date and date("%H:%M:%S") or "", version = S.VERSION }
++    if debugstack then
++        local ok, st = pcall(debugstack, 2, 8, 0)
++        if ok and type(st) == "string" then e.stack = st end
++    end
++    table.insert(S.taintLog, e)
++    while #S.taintLog > 20 do table.remove(S.taintLog, 1) end
+     if type(FormalizeDB) == "table" then
+         FormalizeDB.taintLog = FormalizeDB.taintLog or {}
+         table.insert(FormalizeDB.taintLog, e)
+@@ 1158|768
+     elseif event == "ADDON_LOADED" then
+         if arg1 == ADDON_NAME then
+             FormalizeDB = FormalizeDB or {}
++            FormalizeDB.offsets = FormalizeDB.offsets or {}
++            FormalizeDB.activeOrder = FormalizeDB.activeOrder or {}
++            FormalizeDB.winner = FormalizeDB.winner or {}
++            FormalizeDB.parentHidden = FormalizeDB.parentHidden or {}
++            FormalizeDB.parentShown = FormalizeDB.parentShown or {}
++            FormalizeDB.parentScale = FormalizeDB.parentScale or {}
++            FormalizeDB.sectionHidden = FormalizeDB.sectionHidden or {}
++            FormalizeDB.sectionScale = FormalizeDB.sectionScale or {}
++            if FormalizeDB.hideBlizzard == nil then FormalizeDB.hideBlizzard = true end
++            pcall(S.CombatLogFlush)
++        end
++    elseif event == "PLAYER_LOGIN" then
++        S.TryBuild()
++    elseif event == "PLAYER_ENTERING_WORLD" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
++        ReHideSoon()
+     elseif event == "PLAYER_REGEN_ENABLED" then
+         S.RunAfterCombat()
+         if S.pendingBuild then S.TryBuild() end
+@@ 1181|776
+         if S.pendingChooser then S.PromptChoice() end
+         if S.pendingScale then
+             S.pendingScale = false
++            S.UpdateRootScale()
++        end
++    else -- UI_SCALE_CHANGED, DISPLAY_SIZE_CHANGED
++        S.UpdateRootScale()
++    end
++end)
++
+ ---------------------------------------------------------------------------
+ -- Slash commands: /formalize
+ ---------------------------------------------------------------------------
+@@ 1217|805
+     elseif cmd == "lock" then
+         S.Render.SetUnlocked(false)
+     elseif cmd == "reset" then
++        if InCombatLockdown() then S.Print("You can't do that in combat.") return end
++        wipe(FormalizeDB.offsets)
++        for _, layout in ipairs(S.layouts) do
+     elseif cmd == "bugs" or cmd == "bug" or cmd == "errors" or cmd == "reports" then
+         if S.Bugs then S.Bugs.Toggle(cmd == "reports" and "reports" or nil) end
+     elseif cmd == "taint" or cmd == "blocked" then
+         S.PrintTaint((msg:match("^%s*%S+%s+(%S+)") or ""):lower())
+     elseif cmd == "conflicts" or cmd == "conflict" then
+         if not S.built then return end
++        S.ComputeConflicts()
++        if #S.conflicts == 0 then S.Print("The designs in use don't conflict.") return end
++        if not (S.Designs and pcall(S.Designs.ShowConflicts, true)) then S.Print("Could not open the window.") end
++    elseif cmd == "settings" or cmd == "options" or cmd == "config" then
++        if not (S.Settings and S.Settings.Toggle) then return end
++        local ok, err = pcall(S.Settings.Toggle)
++        if not ok then S.Print("Could not open the settings window: " .. tostring(err)) end
++            for _, layout in ipairs(S.layouts) do
++                if layout.name:lower() == arg or tostring(layout.id or ""):lower() == arg then pick = layout end
++            end
++        end
++        if not pick then S.Print("Nothing called '" .. arg .. "'. Type /formalize list to see them all.") return end
++        S.SwitchLayout(pick)
++    elseif cmd == "blizzard" then
++        if InCombatLockdown() then S.Print("You can't do that in combat.") return end
++        FormalizeDB.hideBlizzard = not FormalizeDB.hideBlizzard
+         S.ApplyActive(true)
+         S.Print("The Blizzard frames your designs replace are now "
+             .. (FormalizeDB.hideBlizzard and "hidden." or "shown."))
+@file Addon/Designs.lua|changed|264|0
+@@ 15|15
+ local D = {}
+ S.Designs = D
+ 
++local FONT = "Fonts\\FRIZQT__.TTF"
++local compare, chooser
++
+ ---------------------------------------------------------------------------
+ -- Kit helpers
+ ---------------------------------------------------------------------------
+@@ 26|23
+     if not Y then return nil end
+     local ok, kit = pcall(Y.Active)
+     if ok and kit then return kit end
++    for _, l in ipairs(S.layouts) do
++        if type(l.style) == "table" and Y.Get then
++            local ok2, k = pcall(Y.Get, l)
++            if ok2 and k then return k end
++        end
++    end
++    return nil
++end
++
++-- Kit art for `part` over `frame` (S.Style.Apply: the kit's, or its flat look), else a plain colour.
++local function Art(frame, part, kit, opts, r, g, b, a)
+     local fs = parent:CreateFontString(nil, "OVERLAY")
+     if not fs:SetFont(FONT, size or 12, "") then fs:SetFont(FONT, size or 12, "") end
+     fs:SetJustifyH("LEFT")
+@@ 73|59
+ 
+ -- The draft the player edits (applied with "Use").
+ local function NewDraft()
++    local c = S.Choice()
++    local d = { mode = c and c.mode or "ui", ui = c and c.ui, slots = {} }
++    if c and type(c.slots) == "table" then for k, v in pairs(c.slots) do d.slots[k] = v end end
++    if not d.ui or not S.LayoutByKey(d.ui) then
++        for _, l in ipairs(S.layouts) do if S.IsActive(l) then d.ui = l.key break end end
++    end
++    d.uis = { d.ui }   -- "whole UI": one or more, the first picked wins where two offer the same thing
++    -- per widget, rows not chosen yet: the design in use that provides it, else the first one
++    for _, r in ipairs(S.ChoiceRows()) do
++        if d.slots[r.slot] == nil then
++            local pick
++            for _, e in ipairs(r.providers) do
++                if S.IsActive(e.layout) and not e.p.FormalizeUnchosen and not e.p.FormalizeSuppressed and not pick then pick = e.layout.key end
++            end
++            d.slots[r.slot] = pick or (r.providers[1] and r.providers[1].layout.key) or "none"
++        end
++    end
++    return d
++end
++
++local function ProviderName(key)
++    if key == "none" then return "None" end
++    local l = S.LayoutByKey(key)
++    return l and l.name or "None"
++end
++
++-- Every slot a pack's parents provide (for the one-click pack buttons).
++function D.PackSlots(layout, pack)
++    local ids = {}
++    for _, id in ipairs(type(pack.parents) == "table" and pack.parents or {}) do ids[tostring(id)] = true end
+     for _, p in ipairs(type(layout.parents) == "table" and layout.parents or {}) do
+         if ids[tostring(p.id or p.name or "?")] then
+             for _, s in ipairs(S.MainSlots(layout, p)) do slots[#slots + 1] = s end
+@@ 151|107
+ local function Row(i)
+     local f = chooser
+     local r = f.rows[i]
++    if r then return r end
++    r = CreateFrame("Button", nil, f.content)
++    r:SetSize(CW - 40, ROW - 2)
++    if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp") end
++    r.mark = r:CreateTexture(nil, "ARTWORK")
++    r.mark:SetSize(10, 10)
++    r.mark:SetPoint("LEFT", r, "LEFT", 6, 0)
++    r.label = Text(r, 12, "text")
++    r.label:SetPoint("LEFT", r, "LEFT", 22, 0)
++    r.label:SetWidth(260)
++    r.info = Text(r, 11, "muted")
++    r.info:SetPoint("RIGHT", r, "RIGHT", -8, 0)
++    r.info:SetWidth(280)
++    r.info:SetJustifyH("RIGHT")
++    r.pick = Button(r, "", 210, ROW - 4)
++    r.pick:SetPoint("RIGHT", r, "RIGHT", -2, 0)
++    local c = S.Choice()
++    for _, l in ipairs(S.layouts) do
++        if c and not (type(c.known) == "table" and c.known[l.key]) then newOnes[#newOnes + 1] = l.name end
++    end
++    local sub = ui and "Pick one or more designs (the first picked wins where two offer the same thing); the rest is turned off."
++        or "Pick the design that provides each frame (or none). Packs fill their rows in one click."
++    if #newOnes > 0 then sub = "New: " .. table.concat(newOnes, ", ") .. ". " .. sub end
++    f.sub:SetText(sub)
++    local ar, ag, ab = Color(kit, "accent")
++    local n, y = 0, 0
++    local function nextRow()
++        n = n + 1
++        local r = Row(n)
++        -- a creator: everything of theirs in one click
++        local creators = S.Creators and S.Creators() or {}
++        if #S.layouts > 1 then
++            for _, e in ipairs(creators) do
++                local r = nextRow()
++                r.mark:Hide()
++                r.label:SetText("Everything by " .. e.name)
++                r.info:Hide()
++                r.pick:Show()
++                r.pick:SetLabel("Use all " .. #e.keys .. (#e.keys == 1 and " design" or " designs"))
++                r.pick:Skin(kit)
++                r.pick:SetScript("OnClick", function()
++                    d.uis = {}
++                    for i, k in ipairs(e.keys) do d.uis[i] = k end
++                    d.ui = d.uis[1]
++                    D.DrawChooser()
++                end)
++                r:SetScript("OnClick", nil)
++            end
++            if #creators > 0 then y = y + 6 end
++        end
++        for _, l in ipairs(S.layouts) do
++            local r = nextRow()
++            local at
++            for i, k in ipairs(d.uis or {}) do if k == l.key then at = i end end
++            local chosen = at ~= nil
++            r.label:SetText(((chosen and #d.uis > 1) and (at .. ". ") or "") .. l.name)
++            Restyle(r.label, kit, chosen and "accent" or "text")
++            r.info:SetText(DesignInfo(l))
++            r.mark:SetColorTexture(ar, ag, ab, chosen and 1 or 0.2)
+             r:SetScript("OnClick", function()
++                -- tick / untick; at least one stays picked
++                if at then
++                    if #d.uis > 1 then table.remove(d.uis, at) end
++                else
++                    d.uis[#d.uis + 1] = l.key
++                end
++                d.ui = d.uis[1]
++                D.DrawChooser()
++            end)
++        end
++    else
++        -- packs: one click fills their rows
++        for _, l in ipairs(S.layouts) do
++            for _, pk in ipairs(S.PacksOf(l)) do
++                local r = nextRow()
++                r.mark:Hide()
++                r.label:SetText(tostring(pk.name or pk.id or "Pack"))
++                r.info:Hide()
++                r.pick:Show()
++                r.pick:SetLabel("Use " .. tostring(pk.kind or "pack") .. " of " .. l.name)
++                r.pick:Skin(kit)
++                r.pick:SetScript("OnClick", function()
++                    for _, s in ipairs(D.PackSlots(l, pk)) do d.slots[s] = l.key end
++                    D.DrawChooser()
++                end)
++                r:SetScript("OnClick", nil)
++            end
++        end
++        y = y + 6
++        for _, row in ipairs(S.ChoiceRows()) do
++            local r = nextRow()
++            r.mark:SetColorTexture(ar, ag, ab, d.slots[row.slot] ~= "none" and 0.9 or 0.15)
++            r.label:SetText(row.label)
++            r.info:Hide()
++            r.pick:Show()
++            r.pick:SetLabel(ProviderName(d.slots[row.slot] or "none"))
++            r.pick:Skin(kit)
++            local items = {}
++            for _, e in ipairs(row.providers) do items[#items + 1] = { value = e.layout.key, label = e.layout.name } end
++            items[#items + 1] = { value = "none", label = "None" }
++            r.pick:SetScript("OnClick", function(self)
++                local function pick(v) d.slots[row.slot] = v; D.DrawChooser() end
++                if S.Controls and S.Controls.OpenMenu then
++                    S.Controls.OpenMenu(self, items, d.slots[row.slot], pick, kit, nil)
++                else
++                    -- no menu: cycle through the choices
++                    local cur = 1
++                    for i, it in ipairs(items) do if it.value == d.slots[row.slot] then cur = i end end
++                    pick(items[cur % #items + 1].value)
++                end
++            end)
++            r:SetScript("OnClick", nil)
++        end
++    end
++    for i = n + 1, #f.rows do f.rows[i]:Hide() end
++    f.contentH = y
++    f.content:SetHeight(math.max(10, y))
++    local max = math.max(0, y - (CH - LIST_TOP - LIST_BOTTOM))
++    if f.scroll > max then f.scroll = max end
++    f.content:ClearAllPoints()
++    f.content:SetPoint("TOPLEFT", f.clip, "TOPLEFT", 0, f.scroll)
++    f.use:SetOn(not InCombatLockdown())
++end
++
++-- Saves the draft (one whole UI, or per widget) and uses it.
++function D.ApplyDraft()
++    local f = chooser
++    if not f then return false end
++    if InCombatLockdown() then S.Print("You can't change designs in combat.") return false end
++    local d = f.draft
++    local c
++    if d.mode == "widget" then
++        c = { mode = "widget", slots = {} }
++        for k, v in pairs(d.slots) do c.slots[k] = v end
++    elseif type(d.uis) == "table" and #d.uis > 1 then
++        c = S.ChoiceFor(d.uis)   -- several whole UIs: per widget, the first picked wins
++    else
++        c = { mode = "ui", ui = d.ui }
++    end
++    S.SetChoice(c)
++    f:Hide()
++    if d.mode == "widget" then
++        S.Print("Saved: frames chosen per widget. Type /formalize designs to change it.")
++    else
+         local names = {}
++        for _, k in ipairs(type(d.uis) == "table" and #d.uis > 0 and d.uis or { d.ui }) do
++            local l = S.LayoutByKey(k)
++            names[#names + 1] = "'" .. tostring(l and l.name or "?") .. "'"
++        end
++        S.Print("Now using " .. table.concat(names, " + ") .. ". Type /formalize designs to change it.")
++    end
++    return true
++end
++
++-- Opens the chooser (fresh draft from the saved choice).
++function D.ShowChooser()
++    if #S.layouts == 0 then return end
++    chooser = chooser or BuildChooser()
++    chooser.draft = NewDraft()
++    chooser.scroll = 0
++    D.DrawChooser()
++    chooser:Show()
++end
++D.Show = D.ShowChooser   -- (older callers: /formalize designs used to open a checkbox list)
++D.chooser = function() return chooser end
++
++function D.Refresh()
++    if chooser and chooser:IsShown() then D.DrawChooser() end
++end
++
+ ---------------------------------------------------------------------------
+ -- Conflict window
+ ---------------------------------------------------------------------------
+@@ 337|125
+     s.box:SetPoint("TOPLEFT", f, "TOPLEFT", anchorX, -106)
+     s.box:SetClipsChildren(true)
+     local bg = s.box:CreateTexture(nil, "BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.02, 0.03, 0.04, 1)
++    s.pick = Button(f, "Use this one", 160, 26)
++    s.pick:SetPoint("TOP", s.box, "BOTTOM", 0, -8)
++    s.state = Text(f, 11, "text")
++    s.state:SetPoint("TOP", s.pick, "BOTTOM", 0, -4)
++    return s
++end
++
++local function BuildCompare()
++    local f = Window("FormalizeConflictWindow", PANEL_W * 2 + 48, PANEL_H + 200, "Two designs want the same frame")
++    f.what = Text(f, 12, "text")
++    f.what:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -40)
++    f.what:SetWidth(PANEL_W * 2 + 20)
++    f.counter = Text(f, 11, "muted")
++    f.counter:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -62)
++    f.left = MakeSide(f, 16)
++    f.right = MakeSide(f, PANEL_W + 32)
++    f.prev = Button(f, "<", 30, 22, function() f.index = f.index - 1; D.DrawConflict() end)
+     f.prev:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
+     f.nextB = Button(f, ">", 30, 22, function() f.index = f.index + 1; D.DrawConflict() end)
+     f.nextB:SetPoint("LEFT", f.prev, "RIGHT", 4, 0)
+@@ 398|167
+             if self.disabled then return end
+             if InCombatLockdown() then S.Print("You can't change designs in combat.") return end
+             S.ChooseWinner(c, entry)
++            S.ComputeConflicts()
++            -- move on to the next conflict that still needs a choice
++            local keep = {}
++            for _, other in ipairs(S.conflicts) do
++                if f.all or not other.resolved then keep[#keep + 1] = other end
++            end
++            f.items = keep
++            if #keep == 0 then
++                f:Hide()
++                S.Print("Choice saved. Type /formalize conflicts to change it.")
++                return
++            end
++            D.DrawConflict()
++        end)
++    end
++    f:Show()
++end
++
++-- all = true: show every conflict (also those already decided); else only undecided ones.
++function D.ShowConflicts(all)
++    S.ComputeConflicts()
++    local items = {}
++    for _, c in ipairs(S.conflicts or {}) do
++        if all or not c.resolved then items[#items + 1] = c end
++    end
++    if #items == 0 then
++        if all then S.Print("The designs in use don't conflict.") end
++        return
++    end
++    compare = compare or BuildCompare()
++    compare.items, compare.index, compare.all = items, 1, all and true or false
++    D.DrawConflict()
++end
+@file Addon/ErrorFilter.lua|new|64|0
+@@ 1|1
++-- Formalize: error-message filter (checklist 4.22). Native: works without any design.
++-- A red error message ("Not enough energy", "Spell is not ready yet" ...) repeated too fast is
++-- hidden for a while, then shown again. The game's own error frame does the showing: its event
++-- is handed to it as it is (its own OnEvent), Formalize only decides whether it is shown now.
++-- errors.filter off = Blizzard's standard behaviour (the error frame gets its event back).
++--   errors.filter  (bool, def true)   errors.hold  seconds a repeated message stays hidden (def 5)
++local S = Formalize
++local E = {}
++S.ErrorFilter = E
++local C = S.Config
++
++if C then
++    C.Define("errors.filter", { kind = "bool", default = true, label = "Hide error messages repeated too fast", section = "errors", combat = true })
++    C.Define("errors.hold", { kind = "number", default = 5, min = 1, max = 30, step = 1, label = "Hide repeats for (seconds)", section = "errors", combat = true })
++end
++
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
++local last = {}       -- message -> time it was last shown
++E.hidden = 0
++
++-- Should this message be shown now?
++function E.Pass(msg, now)
++    if type(msg) ~= "string" or IsSecret(msg) then return true end
++    now = now or (GetTime and GetTime() or 0)
++    local hold = tonumber(C and C.Get("errors.hold")) or 5
++    local t = last[msg]
++    if t and now - t < hold then E.hidden = E.hidden + 1; return false end
++    last[msg] = now
++    return true
++end
++
++local taken = false
++local own = CreateFrame("Frame")
++own:SetScript("OnEvent", function(_, event, ...)
++    if event ~= "UI_ERROR_MESSAGE" then return end
++    local f = UIErrorsFrame
++    if type(f) ~= "table" then return end
++    local msg = select(2, ...)            -- (UI_ERROR_MESSAGE: messageType, message)
++    if type(msg) ~= "string" then msg = select(1, ...) end
++    if not E.Pass(msg) then return end
++    local h = f.GetScript and f:GetScript("OnEvent")
++    if h then pcall(h, f, event, ...) end
++end)
++
++function E.Apply()
++    local f = UIErrorsFrame
++    if type(f) ~= "table" or not f.UnregisterEvent then return end
++    local want = not C or C.Get("errors.filter") ~= false
++    if want and not taken then
++        taken = true
++        pcall(f.UnregisterEvent, f, "UI_ERROR_MESSAGE")
++        pcall(own.RegisterEvent, own, "UI_ERROR_MESSAGE")
++    elseif not want and taken then
++        taken = false
++        pcall(own.UnregisterEvent, own, "UI_ERROR_MESSAGE")
++        pcall(f.RegisterEvent, f, "UI_ERROR_MESSAGE")
++    end
++end
++function E.Taken() return taken end
++
++if C and C.OnChange then C.OnChange("errors.filter", function() E.Apply() end) end
++local ev = CreateFrame("Frame")
++ev:RegisterEvent("PLAYER_LOGIN")
++ev:SetScript("OnEvent", function() E.Apply() end)
+@file Addon/Extras.lua|changed|3|1
+@@ 91|91
+ -- switches that element off with a report, like a binding.
+ function X.Listen(e, events, handler)
+     local f = CreateFrame("Frame", nil, e.lf)
+>    for _, ev in ipairs(events) do
+<    for _, ev in ipairs(events) do pcall(f.RegisterEvent, f, ev) end
++        if ev == "COMBAT_LOG_EVENT_UNFILTERED" then S.CombatLog(f) else pcall(f.RegisterEvent, f, ev) end
++    end
+     f:SetScript("OnEvent", function(_, ...)
+         if e.faulted or e.lf.FormalizeDisabled then return end
+         local ok, err = pcall(handler, e, ...)
+@file Addon/FlightMap.lua|changed|4|0
+@@ 5|5
+ 
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
++    local ok, a, b, c, d = pcall(fn, ...)
++    if ok then return a, b, c, d end
++end
+ ---------------------------------------------------------------------------
+ ---------------------------------------------------------------------------
++        t:ClearAllPoints()
+ ---------------------------------------------------------------------------
+ -- Quests
+ ---------------------------------------------------------------------------
+@file Addon/Formalize_Addon.toc|changed|5|0
+@@ 43|43
+ Stack.lua
+ Adjust.lua
+ Idle.lua
++FrameMenu.lua
+ BagsData.lua
+ BagsFlags.lua
+ Bags.lua
+@@ 53|52
+ Chat.lua
+ Meter.lua
+ Cooldowns.lua
++Social.lua
++ErrorFilter.lua
++NativeStatus.lua
++NativeCombatText.lua
+ Skins.lua
+ Policy.lua
+ StoreKey.lua
+@file Addon/FrameMenu.lua|new|97|0
+@@ 1|1
++-- Formalize: the in-game right-click menu of every widget and window (checklist 4.1).
++--   Open this widget's / window's settings   (the settings window, at its row)
++--   Move unlock / Move lock                  (whichever fits: /formalize unlock / lock)
++--   Adjust its look...                       (the starting values the player can change, 0.9)
++--   Reset its position
++-- Right-click opens it. On unit frames right-click stays the game's own unit menu (nothing
++-- Blizzard provides is taken away), so there it's Shift+right-click. Frames that don't take the
++-- mouse (pure pictures, so camera turning still works over them) get it through their mover
++-- while unlocked. There is no undock in game: a frame only moves and locks inside WoW's window.
++
++local S = Formalize
++local M = {}
++S.FrameMenu = M
++
++local function IsWindow(f)
++    local p = f.FormalizeDef or {}
++    if f.FormalizeSettings or f.FormalizeSkin or p.settings or p.skin then return true end
++    local t = tostring(p.type or ""):lower()
++    return t:find("window", 1, true) ~= nil
++end
++M.IsWindow = IsWindow
++
++function M.Items(f)
++    local kind = IsWindow(f) and "window" or "widget"
++    return {
++        { value = "settings", label = "Open this " .. kind .. "'s settings" },
++        { value = S.unlocked and "lock" or "unlock", label = S.unlocked and "Move lock" or "Move unlock" },
++        { value = "adjust", label = "Adjust its look..." },
++        { value = "reset", label = "Reset its position" },
++    }
++end
++
++function M.Do(f, v)
++    if v == "settings" then
++        if S.Settings and S.Settings.OpenFor then S.Settings.OpenFor(f.FormalizeKey) end
++    elseif v == "unlock" or v == "lock" then
++        if InCombatLockdown() then S.Print("You can't do that in combat.") return end
++        S.Render.SetUnlocked(v == "unlock")
++    elseif v == "adjust" then
++        if S.Adjust then S.Adjust.Open(f) end
++    elseif v == "reset" then
++        if InCombatLockdown() then S.Print("You can't do that in combat.") return end
++        if FormalizeDB.offsets then FormalizeDB.offsets[f.FormalizeKey] = nil end
++        S.Render.Position(f)
++    end
++end
++
++function M.Open(f, anchor)
++    if not (f and f.FormalizeDef) then return end
++    local items = M.Items(f)
++    M.last = { frame = f, items = items }
++    if S.Controls and S.Controls.OpenMenu then
++        local kit = S.Style and S.Style.Get and (S.Style.Get(f.FormalizeLayout) or (S.Style.Active and S.Style.Active())) or nil
++        S.Controls.OpenMenu(anchor or f, items, nil, function(v) M.Do(f, v) end, kit, f.FormalizeLayout)
++    end
++end
++
++-- The right-click (Shift+right-click on unit frames) of a frame that takes the mouse.
++function M.Attach(f)
++    if type(f) ~= "table" or f.FormalizeMenuHooked or not f.HookScript then return end
++    local unit = false
++    if f.GetAttribute then
++        local ok, t2 = pcall(f.GetAttribute, f, "type2")
++        unit = ok and t2 == "togglemenu"
++    end
++    local mouse = unit
++    if not mouse and f.IsMouseEnabled then
++        local ok, on = pcall(f.IsMouseEnabled, f)
++        mouse = ok and on == true
++    end
++    if not mouse then return end
++    if unit then
++        if InCombatLockdown() then return end   -- (tried again at the next build)
++        -- Shift+right-click does nothing secure, so it opens this menu instead of the unit menu
++        pcall(f.SetAttribute, f, "shift-type2", "")
++    end
++    f.FormalizeMenuHooked = true
++    f.FormalizeMenuShift = unit
++    f:HookScript("OnMouseUp", function(self, button)
++        if button ~= "RightButton" then return end
++        if self.FormalizeMenuShift and not (IsShiftKeyDown and IsShiftKeyDown()) then return end
++        M.Open(self)
++    end)
++end
++
++function M.AttachAll()
++    for _, f in ipairs(S.parents or {}) do pcall(M.Attach, f) end
++end
++
++local prevApply = S.ApplyActive
++if prevApply then
++    S.ApplyActive = function(...)
++        local r = { prevApply(...) }
++        pcall(M.AttachAll)
++        return unpack(r, 1, table.maxn(r))
++    end
++end
+@file Addon/FxPlay.lua|changed|2|0
+@@ 5|5
+         end
+         pool[i] = t
+     end
++    t:ClearAllPoints()
++    local now = GetTime and GetTime() or 0
+@file Addon/GearButton.lua|changed|1|0
+@@ 2|2
+ local G = {}
+ S.Gear = G
+ local C = S.Config
++    for _, f in ipairs(S.parents or {}) do
+     b.icon = b:CreateTexture(nil, "ARTWORK")
+     b.icon:SetAllPoints()
+     b:SetScript("OnEnter", function(self)
+@file Addon/GearScore.lua|changed|4|0
+@@ 5|5
+ if C then
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
+     local db = FormalizeDB
+             out[#out + 1] = e
+     GameTooltip:Show()
+     return a, b
+ end
+     if not f then return end
++                t:SetText(text)
++            end
++        end
+         local eb = CreateFrame("EditBox", nil, sf)
+ local ev = CreateFrame("Frame")
+@file Addon/Kills.lua|changed|1|0
+@@ 4|4
+ local B = S.Bindings
+ 
+ local f = CreateFrame("Frame")
++S.CombatLog(f)   -- (not on clients that refuse it to addons)
+ f:SetScript("OnEvent", function()
+     if not CombatLogGetCurrentEventInfo then return end
+     local ok, _, sub, _, sourceGUID, _, sourceFlags, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
+@file Addon/Kinds/Auras.lua|changed|13|0
+@@ 1|1
+ -- Formalize: layer kind "aura": the unit's buffs (filter HELPFUL) or debuffs (HARMFUL).
+ local S = Formalize
++local W = S.Widgets
++local FONT, IsSecret, NUMBER_FONT, Setting, Vector = W.FONT, W.IsSecret, W.NUMBER_FONT, W.Setting, W.Vector
++
++-- The aura filter of a layer. Exports from before 0.4.0 have none: a layer in a
++-- "Debuff Bar" parent, or whose name says "debuff", shows debuffs.
++function W.AuraFilter(l, parentType)
++    local f = type(l.filter) == "string" and l.filter:upper() or nil
++    if f == "HELPFUL" or f == "HARMFUL" then return f end
++    local name = tostring(l.name or l.id or ""):lower()
++    if tostring(parentType or ""):lower() == "debuff bar" or name:find("debuff", 1, true) then return "HARMFUL" end
++    return "HELPFUL"
++end
++
+         if preview then
+             tex:SetColorTexture(0.3, 0.3, 0.35, 0.8)
+         else
+@file Addon/Kinds/Buttons.lua|changed|3|0
+@@ 1|1
+ -- Formalize: layer kind "button": a clickable picture that opens a game or a Formalize window.
+ local S = Formalize
++local W = S.Widgets
++local Vector = W.Vector
++
+ ---------------------------------------------------------------------------
+ -- button: a clickable picture. Game windows open through a secure "/click
+ -- <MicroButton>" when the client has that micro button (no taint), else through
+@file Addon/Kinds/ChatBox.lua|changed|3|0
+@@ 1|1
+ -- Formalize: layer kinds "chat" and "chatinput".
+ local S = Formalize
++local W = S.Widgets
++local Vector = W.Vector
++
+ ---------------------------------------------------------------------------
+ -- chat / chatinput: Formalize's own chat lives in Chat.lua (S.Chat); here only the layer's picture.
+ ---------------------------------------------------------------------------
+@file Addon/Kinds/MicroMenu.lua|changed|28|0
+@@ 1|1
+ -- Formalize: layer kind "micromenu": Formalize's own micro menu buttons.
+ local S = Formalize
++local W = S.Widgets
++local ACTIONS, Vector = W.ACTIONS, W.Vector
++
+ ---------------------------------------------------------------------------
+ -- micromenu (Formalize 0.5.0): Formalize's own buttons (kit `slot` + `slot.border`, the game's icons),
+ -- packed side by side in 1 or 2 rows (micromenu.rows; columns when the box is taller than wide). Forever's
+@@ 31|28
+     { key = "collections", label = "Collections", icon = "Interface\\Icons\\Ability_Mount_RidingHorse",
+         micro = { "CollectionsMicroButton" }, avail = function() return ToggleCollectionsJournal end },
+     local list = {}
++        b:ClearAllPoints()
+         b:SetSize(size, size)
+     local Y = S.Style
+     return Y and (Y.Get(st.layout) or Y.Active()) or nil
+@@ 42|38
+ function W.RefreshMicroMenu(st)
+     local Y = S.Style
+     local kit = W.MicroKit(st)
++        elseif Y and Y.Icon then
++            Y.Icon(it.icon, it.e.faction and "pvp" or it.e.key, MicroIcon(it.e))   -- Media\Icons\<key>.svg
++        else
++            it.icon:SetTexture(MicroIcon(it.e))
++        end
++        if Y then
++            Y.Apply(it.b, "slot", kit, { levelOffset = -2 })
++            if kit and kit.parts and kit.parts["slot.border"] then
++                Y.Apply(it.b, "slot.border", kit, { levelOffset = -1 })
++            end
++            if Y.PlaceSlotIcon then Y.PlaceSlotIcon(it.icon, it.b, kit) end
++        end
++        local _, mb = MicroButtonOf(it.e)
++        local en = true
++        if mb and mb.IsEnabled then
++            local ok, v = pcall(mb.IsEnabled, mb)
++            en = not ok or v ~= false
++        end
++        if it.icon.SetDesaturated then pcall(it.icon.SetDesaturated, it.icon, not en) end
++        if Y and Y.IconAlpha then Y.IconAlpha(it.icon, en and 1 or 0.5) else it.icon:SetAlpha(en and 1 or 0.5) end
++    end
++end
++
++function W.BuildMicroMenu(lf, layout, l, preview)
+                     b:SetAttribute("type", "macro")
+                     b:SetAttribute("macrotext", "/click " .. micro)
+                     if not (S.ActionBars and S.ActionBars.SetupClicks and S.ActionBars.SetupClicks(b, "mouse")) then
+@file Addon/Kinds/Movers.lua|changed|20|0
+@@ 1|1
+ -- Formalize: layer kind "bags" (and the micro buttons' own places): real Blizzard buttons moved into the box.
+ local S = Formalize
++local W = S.Widgets
++local RestoreHome, SaveHome, Vector = W.RestoreHome, W.SaveHome, W.Vector
++
+ ---------------------------------------------------------------------------
+ -- micromenu / bags: real Blizzard buttons moved into the box.
+ ---------------------------------------------------------------------------
+@@ 22|19
+         names = MICRO_NAMES
+         if type(MICRO_BUTTONS) == "table" and #MICRO_BUTTONS > 0 then names = MICRO_BUTTONS end
+     end
++    for _, n in ipairs(names) do
++        local b = type(n) == "string" and _G[n] or nil
++        if type(b) == "table" and b.SetPoint then list[#list + 1] = b end
++    end
++    return list
++end
++
++local moving = false
++local function LayoutMover(what)
++    local m = movers[what]
++    if not m or moving then return end
++    moving = true
+     pcall(function()
+         local lf = m.lf
++            b:ClearAllPoints()
++            b:SetPoint("CENTER", lf, "TOPLEFT", cx / s, -cy / s)
++            if b.SetFrameLevel then b:SetFrameLevel(lf:GetFrameLevel() + 3) end
++        end
++    end)
+     pcall(function()
+         if what == "micromenu" then
+             if MicroMenu and MicroMenu.Layout then MicroMenu:Layout() end
+@file Addon/Kinds/QuestList.lua|changed|7|0
+@@ 1|1
+ -- Formalize: layer kind "questlist": every quest in the quest log, by zone, scrollable.
+ local S = Formalize
++local W = S.Widgets
++local FONT, IsSecret, NUMBER_FONT, Setting, Vector = W.FONT, W.IsSecret, W.NUMBER_FONT, W.Setting, W.Vector
++
+ ---------------------------------------------------------------------------
+ -- questlist: "[25] The Hermit" coloured by difficulty under its zone, then the
+ -- objectives ("0/10 Ghoul Fang", or "Quest Complete!" in green). Mouse wheel scrolls,
+@@ 38|35
+ 
+ -- Every quest in the log: { { zone = "Duskwood", quests = { {title, level, id, index, complete, objectives={...}} } } }
+     if type(fn) ~= "function" then return nil end
++    local ok, a, b, c, d = pcall(fn, ...)
++    if ok then return a, b, c, d end
++end
+     b.icon = b:CreateTexture(nil, "ARTWORK")
+     b:SetScript("OnEnter", function(self)
+     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+     if InCombatLockdown() then
+                 b:SetAttribute("type", "item")
++                b:ClearAllPoints()
+     pcall(function()
+         if QuestLogFrame and not QuestLogFrame:IsShown() then
+             if ShowUIPanel then ShowUIPanel(QuestLogFrame) elseif ToggleQuestLog then ToggleQuestLog() end
+@file Addon/Kinds/WidgetSettings.lua|changed|2|0
+@@ 1|1
+ -- Formalize: the settings of the widget kinds.
+ local S = Formalize
++local W = S.Widgets
++
+ ---------------------------------------------------------------------------
+ -- Settings this file owns (buffs, quest tracker)
+ ---------------------------------------------------------------------------
+@file Addon/Kinds/WidgetShared.lua|changed|8|0
+@@ 1|1
+ -- Formalize: what the widget kinds share.
+ local S = Formalize
++local W = S.Widgets
++
++local FONT = "Fonts\\FRIZQT__.TTF"
++local NUMBER_FONT = "Fonts\\ARIALN.TTF"
++
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
++local function Vector(lf, layout, l)
++    local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
+     if back then back:SetAllPoints(lf) end
+     return back
+ end
+@file Addon/MapExplore.lua|changed|1|0
+@@ 4|4
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
+ local ev = CreateFrame("Frame")
++ev:RegisterEvent("PLAYER_LOGIN")
+ pcall(ev.RegisterEvent, ev, "ADDON_LOADED")
+@file Addon/Meter.lua|changed|104|0
+@@ 54|54
+ function M.ScanRoster()
+     local d = M.data
+     local units = { "player", "pet" }
++    for _, u in ipairs(units) do
++        if UnitExists and UnitExists(u) and UnitGUID then
++            local guid = UnitGUID(u)
++            if type(guid) == "string" and not IsSecret(guid) then
++                if u:find("pet", 1, true) then
++                    local og = UnitGUID(owner(u))
++                    if type(og) == "string" and not IsSecret(og) then d.pets[guid] = og end
++                else
++        -- (a GUID the game withholds is never used as a key or compared)
++        if InGroup(srcFlags) and type(dstGUID) == "string" and not IsSecret(dstGUID) and not IsSecret(srcGUID) then
++            local og = M.data.pets[srcGUID] or srcGUID
++            M.data.pets[dstGUID] = og
++        end
++        return
++    end
++    local at = DAMAGE[sub]
++    if at then
++        local amount, overkill, _, _, blocked, absorbed = select(at, ...)
++        local hit = Plain(amount)
++        if hit then
++            local ok = Plain(overkill)
++            if ok then hit = hit - ok end
++            if hit > 0 then
++                if sub ~= "ENVIRONMENTAL_DAMAGE" and InGroup(srcFlags) then
+     if sub == "SPELL_AURA_APPLIED" or sub == "SPELL_AURA_REFRESH" then
+ ---------------------------------------------------------------------------
+ -- Movement impaired time (no combat log needed)
+@@ 143|119
+     -- the whole group only while someone looks (or in a party); a raid is too many auras to read
+     if (IsInGroup and IsInGroup()) and (not (IsInRaid and IsInRaid()) or ShowingImpaired()) then
+         units = {}
++            for i = 1, 40 do units[#units + 1] = "raid" .. i end
++        else
++            for i = 1, 4 do units[#units + 1] = "party" .. i end
++        end
++    end
++    for _, u in ipairs(units) do
++        if UnitExists and UnitExists(u) then
++            local guid = UnitGUID and UnitGUID(u)
++            if type(guid) == "string" and not IsSecret(guid) and M.IsImpaired(u) then
+ ---------------------------------------------------------------------------
+ -- Rows for a mode and segment: list of { name, class, value, text }, plus a message.
+ ---------------------------------------------------------------------------
+@@ 281|248
+                          "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_THREAT_LIST_UPDATE" }) do
+         pcall(ev.RegisterEvent, ev, e)
+     end
++    -- the combat log adds what the client's own meter doesn't have (mitigation, utility). Clients
++    -- with their own meter (C_DamageMeter) refuse it to addons: registering it there is a blocked
++    -- action (U1 1.1, "UNKNOWN()"), so it isn't tried; nor again on a client that refused it once.
++    M.cleu = false
++    local refusedBefore = type(FormalizeDB) == "table" and FormalizeDB.cleuRefused == (GetBuildInfo and select(4, GetBuildInfo()) or 0)
++    if C_DamageMeter == nil and not refusedBefore then
++        M.tryingCleu = true
++        M.cleu = S.CombatLog(ev) == true
++        M.tryingCleu = nil
++    end
++    pcall(M.ScanRoster)
++    local last, acc = GetTime(), 0
+         if CombatLogGetCurrentEventInfo then
+             M.OnCombatEvent(CombatLogGetCurrentEventInfo())
+         else
+@@ 345|300
+     catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+     catcher:SetFrameLevel(1)
+     t:SetAllPoints(frame)
++        local items = {}
++        for i, mode in ipairs(M.MODES) do items[i] = { value = mode, label = M.Title(mode, m.segment) } end
++        K.OpenMenu(anchor, items, m.mode, function(mode) M.SetMode(m, mode) end, Rr and Rr.Kit(m.layout) or nil, m.layout)
++        return
++    end
++    local f = MenuFrame()
++    if f:IsShown() and f.owner == m then f:Hide() return end
++    local Rr = R()
++    local kit = Rr and Rr.Kit(m.layout) or nil
++    if f.kit ~= kit or not f.bg then
++        f.kit = kit
++        f.bg = Skin(f, "menu", kit, 0.07, 0.08, 0.1, 0.96)
++    end
++    local rowH, pad, width = 20, 4, 200
++    local current = m.mode
++    for i, mode in ipairs(M.MODES) do
++        local row = f.rows[i]
++        if not row then
++            row = CreateFrame("Button", nil, f)
++            row:SetHeight(rowH)
++            if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp") end
++            row.text = row:CreateFontString(nil, "OVERLAY")
++            row.text:SetPoint("LEFT", row, "LEFT", 8, 0)
++            row.text:SetPoint("RIGHT", row, "RIGHT", -8, 0)
++            row.text:SetJustifyH("LEFT")
++            row:SetScript("OnEnter", function(self) if self.hl then self.hl:Show() end end)
++            row:SetScript("OnLeave", function(self) if self.hl then self.hl:Hide() end end)
++            f.rows[i] = row
++        end
++        if row.kit ~= kit or not row.hl then
++            row.kit = kit
++            if row.hl then row.hl:Hide() end
++            local ar, ag, ab = 0.21, 0.65, 0.67
++            if Rr then ar, ag, ab = Rr.KitAccent(kit) end
++            row.hl = Skin(row, "menu.highlight", kit, ar, ag, ab, 0.25)
++            row.hl:Hide()
++        end
++        if Rr then Rr.KitFont(row.text, m.layout, kit, 12, "") else row.text:SetFont(FONT, 12, "") end
++        row:ClearAllPoints()
++        row:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -pad - (i - 1) * rowH)
++        row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -pad - (i - 1) * rowH)
++        row:SetWidth(width - 2 * pad)
++        row.text:SetText(M.Title(mode, m.segment))
++        if mode == current then
++            if Rr then row.text:SetTextColor(Rr.KitAccent(kit)) else row.text:SetTextColor(0.21, 0.65, 0.67, 1) end
++        elseif Rr then
++            row.text:SetTextColor(Rr.KitTextColor(kit))
++        else
++            row.text:SetTextColor(0.92, 0.94, 0.96, 1)
++        end
++        local w = row.text.GetStringWidth and tonumber(row.text:GetStringWidth()) or nil
++        if w and w + 2 * pad + 20 > width then width = w + 2 * pad + 20 end
++        row:SetScript("OnClick", function()
++            f:Hide()
++            M.SetMode(m, mode)
++        end)
++        row:Show()
++    end
++    f:SetSize(width, #M.MODES * rowH + 2 * pad)
+     f:ClearAllPoints()
+     f:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+     local scale = anchor.GetEffectiveScale and anchor:GetEffectiveScale() or 1
+@file Addon/NativeCombatText.lua|new|111|0
+@@ 1|1
++-- Formalize: native floating combat text (checklist 4.3, U1 5.11). Works without any design:
++-- damage taken (red, "-1234") and incoming heals (green, "+567") rise and fade beside your
++-- character. A design's own Floating combat text element (ExtrasCombat.lua, kind "floattext")
++-- takes over when there is one, and the game's own combat text (CVar enableFloatingCombatText)
++-- is never doubled: while it is on, this stays off.
++-- An amount the game keeps secret is shown through the font string's own formatting, never
++-- read or compared.
++--   fct.native  (bool, def true)
++local S = Formalize
++local F = {}
++S.NativeCombatText = F
++local C = S.Config
++
++if C then
++    C.Define("fct.native", { kind = "bool", default = true, label = "Floating combat text (damage taken and heals) when the design has none",
++        section = "general", combat = true })
++end
++
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
++local function Now() return (GetTime and GetTime()) or 0 end
++local MAX, LIFE = 12, 1.5
++
++function F.DesignHasOne()
++    local X = S.Extras
++    for _, e in ipairs(X and X.built or {}) do
++        if e.kind == "floattext" and not e.preview and not (e.lf and e.lf.FormalizeDisabled)
++            and (not e.layout or not S.IsActive or S.IsActive(e.layout)) then
++            return true
++        end
++    end
++    return false
++end
++
++function F.GameShowsIt()
++    if C_CVar and C_CVar.GetCVarBool then
++        local ok, on = pcall(C_CVar.GetCVarBool, "enableFloatingCombatText")
++        if ok and on then return true end
++    elseif GetCVarBool then
++        local ok, on = pcall(GetCVarBool, "enableFloatingCombatText")
++        if ok and on then return true end
++    end
++    return false
++end
++
++function F.Wanted()
++    if C and C.Get("fct.native") == false then return false end
++    return not F.DesignHasOne() and not F.GameShowsIt()
++end
++
++local host = CreateFrame("Frame", nil, UIParent)
++host:SetSize(160, 200)
++host:SetPoint("BOTTOM", UIParent, "CENTER", 140, 0)
++host:SetFrameStrata("MEDIUM")
++local pool, live = {}, {}
++F.live = live
++
++local function Take()
++    local fs = table.remove(pool)
++    if not fs then
++        fs = host:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
++        fs:SetShadowOffset(1, -1)
++    end
++    return fs
++end
++
++host:SetScript("OnUpdate", function()
++    if #live == 0 then return end
++    local now = Now()
++    for i = #live, 1, -1 do
++        local t = live[i]
++        local age = now - t.born
++        if age > LIFE then
++            t.fs:Hide(); table.remove(live, i); pool[#pool + 1] = t.fs
++        else
++            t.fs:ClearAllPoints()
++            t.fs:SetPoint("BOTTOM", host, "BOTTOM", t.x, age / LIFE * 160)
++            t.fs:SetAlpha(1 - math.max(0, age - 0.9) / 0.6)
++        end
++    end
++end)
++
++-- One number: heal = true for incoming healing.
++function F.Show(amount, heal)
++    if not F.Wanted() then return false end
++    if not IsSecret(amount) then
++        amount = tonumber(amount)
++        if not amount or amount <= 0 then return false end
++    end
++    if #live >= MAX then
++        local old = table.remove(live, 1)
++        old.fs:Hide(); pool[#pool + 1] = old.fs
++    end
++    local fs = Take()
++    local ok = pcall(fs.SetFormattedText, fs, heal and "+%s" or "-%s", amount)
++    if not ok then fs:SetText(heal and "+" or "-") end
++    if heal then fs:SetTextColor(0.3, 1, 0.35) else fs:SetTextColor(1, 0.3, 0.25) end
++    fs:SetAlpha(1)
++    fs:Show()
++    live[#live + 1] = { fs = fs, born = Now(), x = (math.random() - 0.5) * 80 }
++    F.last = { heal = heal and true or false }
++    return true
++end
++
++local ev = CreateFrame("Frame")
++if ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player") else pcall(ev.RegisterEvent, ev, "UNIT_COMBAT") end
++ev:SetScript("OnEvent", function(_, event, unit, action, _, amount)
++    if event ~= "UNIT_COMBAT" or unit ~= "player" then return end
++    if IsSecret(action) then return end
++    if action == "HEAL" then pcall(F.Show, amount, true)
++    elseif action == "WOUND" then pcall(F.Show, amount, false) end
++end)
+@file Addon/NativeStatus.lua|new|115|0
+@@ 1|1
++-- Formalize: the native combat / rested / PvP indicator (checklist 4.3, U1 5.9). A design shows it
++-- with a Status indicator Component (ExtrasInfo.lua, kind "status"). When a design replaces the
++-- game's player frame (and with it the game's own combat and rest icons) but has no status
++-- Component, this small badge is shown instead, beside the design's player frame: "Combat" (red),
++-- "Rested" (blue) or "PvP" (orange), hidden when none applies.
++--   status.native  (bool, def true)
++local S = Formalize
++local N = {}
++S.NativeStatus = N
++local C = S.Config
++
++if C then
++    C.Define("status.native", { kind = "bool", default = true, label = "Show a combat / rested / PvP badge when the design has none",
++        section = "general", combat = true })
++end
++
++local function Call(fn, ...)
++    if type(fn) ~= "function" then return nil end
++    local ok, a = pcall(fn, ...)
++    if ok then return a end
++end
++
++-- What applies now: text and colour, or nil.
++function N.State()
++    if Call(UnitAffectingCombat, "player") then return "Combat", 1, 0.25, 0.2 end
++    if Call(IsResting) then return "Rested", 0.35, 0.6, 1 end
++    if Call(UnitIsPVP, "player") then return "PvP", 1, 0.55, 0.15 end
++    return nil
++end
++
++-- Does the design in use show its own status Component?
++function N.DesignHasOne()
++    local X = S.Extras
++    for _, e in ipairs(X and X.built or {}) do
++        if e.kind == "status" and not e.preview and not (e.lf and e.lf.FormalizeDisabled)
++            and (not e.layout or not S.IsActive or S.IsActive(e.layout)) then
++            return true
++        end
++    end
++    return false
++end
++
++-- Is the game's player frame (with its own icons) hidden by a design?
++function N.PlayerFrameReplaced()
++    local h = S.Render and S.Render.hidden
++    return type(h) == "table" and h.PlayerFrame ~= nil
++end
++
++function N.Wanted()
++    if C and C.Get("status.native") == false then return false end
++    return N.PlayerFrameReplaced() and not N.DesignHasOne()
++end
++
++-- The design's player frame (to sit beside), or nil.
++local function PlayerFrameOfDesign()
++    for _, l in ipairs(S.layouts or {}) do
++        if not S.IsActive or S.IsActive(l) then
++            for _, f in ipairs(l.frames or {}) do
++                local t = f.FormalizeDef and tostring(f.FormalizeDef.type or ""):lower()
++                if t == "player unit frame" and f.FormalizeOn ~= false then return f end
++            end
++        end
++    end
++end
++
++local badge
++local function Badge()
++    if badge then return badge end
++    badge = CreateFrame("Frame", nil, UIParent)
++    badge:SetSize(64, 18)
++    badge:SetFrameStrata("MEDIUM")
++    badge.bg = badge:CreateTexture(nil, "BACKGROUND")
++    badge.bg:SetAllPoints(badge)
++    badge.bg:SetColorTexture(0.05, 0.06, 0.09, 0.8)
++    badge.text = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
++    badge.text:SetPoint("CENTER", badge, "CENTER", 0, 0)
++    badge:Hide()
++    return badge
++end
++
++function N.Update()
++    local b = Badge()
++    if not N.Wanted() then b:Hide(); N.shown = nil; return end
++    local what, r, g, bl = N.State()
++    if not what then b:Hide(); N.shown = nil; return end
++    -- (placing it moves nothing of Blizzard's: it is Formalize's own frame)
++    if not InCombatLockdown() or not b:IsShown() then
++        b:ClearAllPoints()
++        local pf = PlayerFrameOfDesign()
++        if pf then b:SetPoint("BOTTOMLEFT", pf, "TOPLEFT", 0, 4)
++        else b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -20) end
++    end
++    if S.Style and S.Style.Active and S.Style.Apply then
++        local kit = S.Style.Active()
++        if kit then pcall(S.Style.Apply, b, "tooltip", kit, { scope = "own" }) end
++    end
++    b.text:SetText(what)
++    b.text:SetTextColor(r, g, bl)
++    b:Show()
++    N.shown = what
++end
++
++local ev = CreateFrame("Frame")
++for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING", "UNIT_FACTION",
++                     "PLAYER_FLAGS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_LOGIN" }) do
++    pcall(ev.RegisterEvent, ev, e)
++end
++ev:SetScript("OnEvent", function(_, event, unit)
++    if event == "UNIT_FACTION" and unit ~= "player" then return end
++    pcall(N.Update)
++end)
++if hooksecurefunc and type(S.ApplyActive) == "function" then
++    hooksecurefunc(S, "ApplyActive", function() pcall(N.Update) end)
++end
++if C and C.OnChange then C.OnChange("status.native", function() pcall(N.Update) end) end
+@file Addon/Picker.lua|changed|10|0
+@@ 14|14
+     if ok and b then return b end
+     -- Fallback if the template is missing: a plain button with a label.
+     b = CreateFrame("Button", nil, parent)
++    local bg = b:CreateTexture(nil, "BACKGROUND")
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.16, 0.2, 0.25, 1)
+     fs:SetPoint("CENTER")
+     b:SetFontString(fs)
+     return b
+@@ 27|24
+     f:SetSize(WIDTH, 120)
+     f:SetFrameStrata("DIALOG")
+     f:EnableMouse(true)
++    bg:SetAllPoints()
++    bg:SetColorTexture(0.08, 0.1, 0.13, 0.95)
++    local line = f:CreateTexture(nil, "BORDER")
++    line:SetPoint("TOPLEFT")
++    line:SetPoint("TOPRIGHT")
++    close:SetPoint("TOPRIGHT", -6, -6)
++    close:SetText("X")
+     close:SetScript("OnClick", function() f:Hide() end)
+ 
+     f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+@file Addon/Recipes.lua|changed|1|0
+@@ 10|10
+ ---------------------------------------------------------------------------
+ -- Colours
+ ---------------------------------------------------------------------------
++local function Pattern(fmt)
+ ---------------------------------------------------------------------------
+ -- Tooltips
+ ---------------------------------------------------------------------------
+@file Addon/Render.lua|changed|30|3
+@@ 1283|1283
+         end
+         local ox, oy = PointFrac(a.point)
+         local w, h = (p.w or 100) * s, (p.h or 100) * s
+>        -- the gap to the anchor follows the size of the whole UI only; a frame made bigger on
+>        -- its own grows in place from its anchor point
+<        return math.floor(tx + ox * tw + (tonumber(a.x) or 0) * s - ox * w + 0.5),
+<               math.floor(ty + oy * th + (tonumber(a.y) or 0) * s - oy * h + 0.5)
++        local g = S.GlobalScale and S.GlobalScale() or 1
++        return math.floor(tx + ox * tw + (tonumber(a.x) or 0) * g - ox * w + 0.5),
++               math.floor(ty + oy * th + (tonumber(a.y) or 0) * g - oy * h + 0.5)
+     end
+     if p.offscreen then
+         local root = f.FormalizeRoot or S.root
+         local pw, ph = root.FormalizeW or S.DESIGN_W, root.FormalizeH or S.DESIGN_H
+         return math.floor((pw - (p.w or 100) * s) / 2 + 0.5), math.floor((ph - (p.h or 100) * s) / 2 + 0.5)
+     end
+>    local g = S.GlobalScale and S.GlobalScale() or 1
+<    return p.x or 0, p.y or 0
++    -- No anchor set: the frame keeps to the part of the page it's in (a corner, an edge or the
++    -- middle), so a bigger or smaller UI scale grows and shrinks it from there (U1 3.6).
++    local root = f.FormalizeRoot or S.root
++    local pw, ph = root.FormalizeW or S.DESIGN_W, root.FormalizeH or S.DESIGN_H
++    local ox, oy = R.AutoPoint(x0, y0, w0, h0, pw, ph)
++    local ax, ay = (x0 + ox * w0) - ox * pw, (y0 + oy * h0) - oy * ph
++    -- (the gap to that point follows the size of the whole UI; the frame's own size grows in place)
++    return math.floor(ox * pw + ax * g - ox * w0 * s + 0.5), math.floor(oy * ph + ay * g - oy * h0 * s + 0.5)
++end
++
++-- The point (as fractions: 0 left / top, 0.5 middle, 1 right / bottom) a frame without an anchor
++-- grows from: the third of the page its middle is in.
++function R.AutoPoint(x, y, w, h, pw, ph)
++    local cx, cy = (x + w / 2) / pw, (y + h / 2) / ph
++    local ox = cx < 1 / 3 and 0 or (cx > 2 / 3 and 1 or 0.5)
++    local oy = cy < 1 / 3 and 0 or (cy > 2 / 3 and 1 or 0.5)
++    return ox, oy
+ end
+ 
+ function R.Position(f)
+@@ 2117|2097
+         }
+     end
+     pcall(f.SetUserPlaced, f, false)
++end
++    FormalizeDB.offsets = FormalizeDB.offsets or {}
+     -- group cells share one offset, and anchored frames follow what they hang on: place them all again
+     for _, other in ipairs(f.FormalizeLayout and f.FormalizeLayout.frames or {}) do
+         if other.FormalizeKey == f.FormalizeKey or type(other.FormalizeDef and other.FormalizeDef.anchor) == "table" then R.Position(other) end
+@@ 2144|2122
+     m:SetScript("OnDragStop", function()
+         f:StopMovingOrSizing()
+         if not InCombatLockdown() then SaveOffset(f) end
++    end)
++    -- right-click: the frame's menu (settings, move lock, adjust its look, reset; FrameMenu.lua)
++    m:SetScript("OnMouseUp", function(_, button)
++        if button ~= "RightButton" then return end
++        if S.FrameMenu then S.FrameMenu.Open(f, m) elseif S.Adjust then S.Adjust.Toggle(f) end
+     end)
+     f.FormalizeMover = m
+     return m
+@file Addon/Roles/PvpIcon.lua|changed|16|0
+@@ 9|9
+     Horde = "Interface\\TargetingFrame\\UI-PVP-Horde",
+     FFA = "Interface\\TargetingFrame\\UI-PVP-FFA",
+ }
++-- Formalize's own vector badges (Media\Icons); the game's pictures only without SVG
++local PVP_SVG = { Alliance = "pvp_alliance", Horde = "pvp_horde", FFA = "pvp_ffa" }
++local function ShowPvp(e, key)
++    if S.Style and S.Style.Icon then S.Style.Icon(e.tex, PVP_SVG[key], PVP_TEX[key])
++    else e.tex:SetTexture(PVP_TEX[key]) end
++end
+ X.Define("pvpicon", {
+     build = function(e)
+         e.tex = e.lf:CreateTexture(nil, "ARTWORK")
+         e.tex:SetAllPoints(e.lf)
+         e.tex:SetTexCoord(0, 0.625, 0, 0.625)   -- the icon sits in the top-left of the game's file
+     end,
++    preview = function(e) ShowPvp(e, "Alliance"); e.lf:SetAlpha(1) end,
+     events = { "UNIT_FACTION", "PLAYER_FLAGS_CHANGED", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_TARGET", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" },
+     poll = "slow",
+     update = function(e)
+         local u = UnitOf(e)
+         local key
+         if Call(UnitExists, u) then
++            if Call(UnitIsPVPFreeForAll, u) then key = "FFA"
+             elseif Call(UnitIsPVP, u) then
++                local f = Call(UnitFactionGroup, u)
++                if PVP_TEX[f or ""] then key = f end
++            end
++        end
++        if key then ShowPvp(e, key) end
++        e.lf:SetAlpha(key and 1 or 0)
++    end,
++})
+@file Addon/Roles/RaidMarkers.lua|changed|4|0
+@@ 11|11
+         local size = math.min(e.h - 4, (e.w - 4) / n - 2)
+         local function Place(b, i) b:SetPoint("LEFT", e.lf, "LEFT", 2 + (i - 1) * (size + 2), 0) end
+         local ready = IconButton(e, nil, size)
++        if S.Style and S.Style.Icon then S.Style.Icon(ready.icon, "ready", "Interface\\RaidFrame\\ReadyCheck-Ready")
++        else ready.icon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready") end
+         ready:SetScript("OnClick", function() Call(DoReadyCheck) end)
+         Tip(ready, function(t) t:AddLine("Ready check") end)
+         Place(ready, 1)
+@@ 24|22
+             Place(m, i + 1)
+         end
+         local clear = IconButton(e, nil, size)
++        if S.Style and S.Style.Icon then S.Style.Icon(clear.icon, "clear", "Interface\\Buttons\\UI-GroupLoot-Pass-Up")
++        else clear.icon:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up") end
+         clear:SetScript("OnClick", function() Call(SetRaidTarget, "target", 0) end)
+         Tip(clear, function(t) t:AddLine("Clear marker") end)
+         Place(clear, 10)
+@file Addon/Settings.lua|changed|35|0
+@@ 1|1
+ local S = Formalize
+ local T = {}
++local fallback
++
+ ---------------------------------------------------------------------------
+ ---------------------------------------------------------------------------
+ local function Change(fn)
+@@ 37|35
+         return
+     end
+     Change(function()
++        if S.Config and S.Config.Set then
++            S.Config.Set("general.scale", v)
++        else
++            FormalizeDB.globalScale = v
++            S.UpdateRootScale()
++        end
++        return
++    end
++    Change(function()
++        v = math.floor((tonumber(v) or 1) * 100 + 0.5) / 100
++        if v < 0.5 then v = 0.5 elseif v > 2 then v = 2 end
++        if v == 1 then v = nil end
++    for _, layout in ipairs(S.layouts) do
++        if S.IsActive(layout) then
+             for _, f in ipairs(layout.frames or {}) do
+                 local def = f.FormalizeDef
+                 if not seen[f.FormalizeKey] and not f.FormalizeSettings and not def.FormalizeSuppressed and not f.FormalizePartyCell then
++            seen[key] = true
++            entries[#entries + 1] = { kind = "parent", label = tostring(key), key = key }
++        end
++    end
++    return entries
++end
++
+ ---------------------------------------------------------------------------
+ ---------------------------------------------------------------------------
+ local function FindLayer(p, word)
+@@ 84|61
+     return close
+ end
+ 
++local function EnsurePanel(f)
++    if f.FormalizePanel then return end
+ ---------------------------------------------------------------------------
+ ---------------------------------------------------------------------------
+     f:SetFrameStrata("DIALOG")
+@@ 93|68
+ ---------------------------------------------------------------------------
+ -- Opening
+ ---------------------------------------------------------------------------
++    for _, layout in ipairs(S.layouts) do
++        if S.IsActive(layout) then
+             for _, f in ipairs(layout.frames or {}) do
++    EnsurePanel(f)
++    S.Render.Position(f)
++    f:Show()
++    if window then
+     if InCombatLockdown() then
++        S.Print("The settings window can't open in combat.")
++        return false
++    end
++        EnsurePanel(f)
+@file Addon/Skins.lua|changed|291|0
+@@ 108|108
+ K.Generic = G
+ 
+     f:ClearAllPoints()
++    if InCombatLockdown() and f.IsProtected and f:IsProtected() then
++        K.waiting = true
++        return
++    end
+     local ok = pcall(function()
+         if f:GetParent() ~= t then f:SetParent(t) end
+         f:SetScale(1)
++        for _, layout in ipairs(S.layouts) do
++            for _, other in ipairs(layout.frames or {}) do
++                if other.FormalizeSkin and other.FormalizeSkinOn and other.FormalizeSkinTarget == self then
++                    owners[self] = other
++                    K.Attach(other)
++                    return
++                end
++            end
++        end
++    end)
++    t:HookScript("OnSizeChanged", function(self)
++        local owner = owners[self]
+     f.FormalizeOn = false
+     pending[f] = nil
+     pcall(function()
+@@ 166|150
+     "StaticPopup4", "ChatConfigFrame", "AddonList", "ColorPickerFrame", "QuestLogPopupDetailFrame", "TabardFrame",
+     "PetitionFrame", "TaxiFrame", "ItemTextFrame", "ReadyCheckFrame", "LFGDungeonReadyDialog", "RaidInfoFrame",
+     local busy = false
++    if not G.on then return end
++    if not G.on then return end
+     for _, r in ipairs({ f:GetRegions() }) do
++    depth = depth or 0
++    if depth > 14 or not frame.GetChildren then return end
++    for _, c in ipairs({ frame:GetChildren() }) do
++        if type(c) == "table" and not IsOurs(c) and not G.IsDecorFrame(c, frame) then
++            local ot = ObjType(c)
++            if ot and not SKIP[ot] then
++                local kind = G.Classify(c)
++                if kind == "scrollbox" then
++                    G.HookScrollBox(c)
++                    G.Walk(c, kit, depth + 1)
++                elseif kind then
+     local list, seen = {}, {}
+         if type(f) ~= "table" then return end
+         for _, k in ipairs(G.PIECE_KEYS) do add(rawget(f, k)) end
+@@ 206|177
+ -- the border pieces took (so it follows every size change, e.g. Edit Mode's Advanced Options).
+ function G.PlacePanel(win, kit)
+     local Y = St()
++    local name = NameOf(win) or ""
++    local spec = G.SPECIAL[name] or {}
++    local af = spec.frame and type(rawget(win, spec.frame)) == "table" and rawget(win, spec.frame) or nil
++    local l, t, r, b = Y.Outset(win, G.Pieces(win, af))
++    return Y.Apply(win, "panel", kit, { scope = SCOPE, inset = { -l, -t, -r, -b } })
++end
++
++-- Kit panel (+ title bar) behind a window, its art stripped, its controls reskinned.
++function G.Reskin(win)
++    if not G.on or type(win) ~= "table" or not win.GetObjectType then return end
++    local Y = St()
++    local name = NameOf(win) or ""
++    -- the bank window waits until the game has finished opening it (Bags.lua B.BankReady, U1 1.5)
++    if name == "BankFrame" and S.Bags and not S.Bags.bankReady then return end
++    local spec = G.SPECIAL[name] or {}
++    -- the frame holding the window's art, title and close button (the window itself, or the
++    -- map's BorderFrame: then only that frame is stripped, the map canvas stays)
++    local af = spec.frame and type(rawget(win, spec.frame)) == "table" and rawget(win, spec.frame) or win
++    Y.StripBlizzard(af, { scope = SCOPE })
++    if InCombatLockdown() and IsProtected(win) then
++        -- only alpha changes now; our frames are made when combat ends
++        queue[win] = true
++        return
++    end
++    queue[win] = nil
++    local kit = G.Kit()
++    local designed = owners[win] and owners[win].FormalizeSkinOn
++    local tc = rawget(af, "TitleContainer") or rawget(af, "TitleBg") or (name ~= "" and _G[name .. "TitleBg"]) or nil
++    local name = NameOf(win) or ""
+     local list = {}
+     for _, k in ipairs({ "button1", "button2", "button3", "button4", "extraButton" }) do
+         list[#list + 1] = rawget(win, k)
+@@ 276|218
+         if type(o) == "table" and o.GetObjectType and not IsOurs(o) then Y.StripBlizzard(o, { scope = SCOPE }) end
+     end
+     Y.Apply(nav, "titlebar", kit, { scope = SCOPE })
++    -- (never inside the show itself: OnShow runs inside the game's ShowUIPanel, and art made
++    -- there taints the rest of the panel layout. Next frame, then once more for late rows.)
++    win:HookScript("OnShow", function(self)
++        if not G.on then return end
++        S.After(0, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
++        S.After(0.05, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
++    end)
++    if win:IsShown() then pcall(G.Reskin, win) end
++end
++
++-- Edit Mode: the dialog refills its controls per system; the selection boxes get kit hover art.
++local emHooked = false
++function G.EditModeSelections(kit)
++    local m = EditModeManagerFrame
++    if InCombatLockdown() or type(m) ~= "table" then return end
++    local Y = St()
++    kit = kit or G.Kit()
++    local list = rawget(m, "registeredSystemFrames")
++    for _, sys in ipairs(type(list) == "table" and list or {}) do
++        local sel = type(sys) == "table" and rawget(sys, "Selection")
++        if type(sel) == "table" and sel.GetObjectType then
++            Y.StripBlizzard(sel, { scope = SCOPE })
++            Y.Apply(sel, "button.hover", kit, { scope = SCOPE, levelOffset = 0 })
++            local label = rawget(sel, "Label")
++            if type(label) == "table" and label.SetTextColor then Y.StyleText(label, kit, "text") end
++        end
++    end
++    if not emHooked and hooksecurefunc then
++        emHooked = true
++        local d = EditModeSystemSettingsDialog
++        if type(d) == "table" then
++            for _, fn in ipairs({ "UpdateDialog", "AttachToSystemFrame" }) do
++                if type(d[fn]) == "function" then
++                    pcall(hooksecurefunc, d, fn, function(self)
++                        S.After(0, function() if G.on then pcall(G.Reskin, self) end end)
++                    end)
++                end
++            end
++        end
++    end
++end
++
++-- Tooltips: Blizzard's NineSlice / backdrop at alpha 0, kit `tooltip` behind the text.
++function G.Tooltip(tip)
++    if type(tip) ~= "table" or not tip.GetObjectType then return end
++    local Y = St()
++    Y.StripBlizzard(tip, { scope = SCOPE, regions = false })
++    Y.Apply(tip, "tooltip", G.Kit(), { scope = SCOPE })
++    local tn = NameOf(tip)
++    local bar = rawget(tip, "StatusBar") or (tn and _G[tn .. "StatusBar"])
++    if type(bar) == "table" and bar.SetStatusBarTexture and not itemHooked[bar] then
++        itemHooked[bar] = true
++        pcall(bar.SetStatusBarTexture, bar, "Interface\\Buttons\\WHITE8X8")
++    end
++end
++
++-- Menus. Modern Menu system (unit frame right-click, dropdowns): reskinned when a menu opens.
++-- (Cosmetic only: the secure "togglemenu" path of unit frames is untouched.)
++-- Blizzard_Menu's frames refuse CreateTexture / CreateFontString / CreateAnimationGroup (U1 1.2:
++-- "Use of function 'CreateTexture' is disallowed"), so nothing is ever created ON them: their own
++-- art is hidden and Formalize's own frames lie over them, a background covering the menu and a
++-- highlight that follows the hovered row.
++local covers = setmetatable({}, { __mode = "k" })
++local function Cover(m)
++    local c = covers[m]
++    if c then return c end
++    c = CreateFrame("Frame", nil, UIParent)
++    c.FormalizeOwn = true
++    c.menu = m
++    c.hl = CreateFrame("Frame", nil, c)
++    c.hl:Hide()
++    c:SetScript("OnUpdate", function(self)
++        local mm = self.menu
++        if not (mm and mm.IsShown and mm:IsShown()) then self:Hide() end
++    end)
++    covers[m] = c
++    return c
++end
++local function ShowCover(m, kit)
++    local Y = St()
++    local c = Cover(m)
++    c:ClearAllPoints()
++    c:SetPoint("TOPLEFT", m, "TOPLEFT", -2, 2)
++    c:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", 2, -2)
++    pcall(c.SetFrameStrata, c, m:GetFrameStrata())
++    pcall(c.SetFrameLevel, c, math.max(0, (m:GetFrameLevel() or 1) - 1))
++    Y.Apply(c, "menu", kit, { scope = SCOPE })
++    Y.Apply(c.hl, "menu.highlight", kit, { scope = SCOPE })
++    c:Show()
++    return c
++end
++local itemMenu = setmetatable({}, { __mode = "k" })   -- menu item -> its menu (side table)
++local function MenuItem(b, kit, m)
++    local Y = St()
++    for _, r in ipairs({ b:GetRegions() }) do
++        itemMenu[b] = m
++    else
++        Y.Apply(b, "menu.highlight", kit, { scope = SCOPE, hidden = true })   -- (old dropdown lists allow it)
++    end
++    if not itemHooked[b] then
++        itemHooked[b] = true
++        pcall(b.HookScript, b, "OnEnter", function(self)
++            local c = itemMenu[self] and covers[itemMenu[self]]
++            if c and G.on then
++                c.hl:ClearAllPoints()
++                c.hl:SetAllPoints(self)
++                c.hl:Show()
++            else
++                local h = Y.Art(self, "menu.highlight")
++                if h and G.on then h:Show() end
++            end
++            S.After(0.05, function() pcall(G.Menus) end)   -- a submenu may open
++        end)
++        pcall(b.HookScript, b, "OnLeave", function(self)
++            local c = itemMenu[self] and covers[itemMenu[self]]
++            if c then c.hl:Hide() end
++            local h = Y.Art(self, "menu.highlight")
++            if h then h:Hide() end
++        end)
++    end
++end
++
++local function IsMenu(f)
++    return type(f) == "table" and (type(rawget(f, "GetMenuDescription")) == "function"
++        or type(rawget(f, "SetMenuDescription")) == "function")
++end
++
++function G.Menu(m, kit)
++    local Y = St()
++    kit = kit or G.Kit()
++    Y.StripBlizzard(m, { scope = SCOPE })
++    for _, c in ipairs({ m:GetChildren() }) do
++        if not IsOurs(c) then
++            local ot = ObjType(c)
++            if IsMenu(c) then
++                G.Menu(c, kit)
++            elseif ot == "Button" or ot == "CheckButton" then
++                MenuItem(c, kit, m)
++            elseif ot then
++                -- the menu style's background frame
++                Y.StripBlizzard(c, { scope = SCOPE })
++            end
++        end
++    end
++    ShowCover(m, kit)
++end
++
++function G.Menus()
++    if not G.on then return end
++    local kit = G.Kit()
++    local man = G.manager
++    if man and man.GetOpenMenu then
++        local ok, m = pcall(man.GetOpenMenu, man)
++        if ok and type(m) == "table" and m.GetObjectType then pcall(G.Menu, m, kit) end
++    end
++    -- submenus and other open menus
++    if UIParent and UIParent.GetChildren then
++        for _, c in ipairs({ UIParent:GetChildren() }) do
++            if IsMenu(c) and c.IsShown and c:IsShown() then pcall(G.Menu, c, kit) end
++        end
++    end
++end
++
++-- Old UIDropDownMenu lists (DropDownList1..3).
++function G.OldMenu(list)
++    if not G.on or type(list) ~= "table" then return end
++    local Y = St()
++    local kit = G.Kit()
++    local name = NameOf(list)
++    if not name then return end
++    for _, k in ipairs({ "Backdrop", "MenuBackdrop" }) do
++        local o = _G[name .. k] or rawget(list, k)
++        if type(o) == "table" then Y.StripRegion(o, SCOPE) end
++    end
++    Y.StripBlizzard(list, { scope = SCOPE })
++    Y.Apply(list, "menu", kit, { scope = SCOPE })
++    for j = 1, tonumber(UIDROPDOWNMENU_MAXBUTTONS) or 32 do
++        local b = _G[name .. "Button" .. j]
++        if type(b) ~= "table" then break end
++        local hl = _G[name .. "Button" .. j .. "Highlight"]
++        if type(hl) == "table" then Y.StripRegion(hl, SCOPE) end
++        MenuItem(b, kit)
++    end
++end
++
++local menusHooked = false
++function G.HookMenus()
++    if menusHooked or not hooksecurefunc then return end
++    menusHooked = true
++    if type(Menu) == "table" and type(Menu.GetManager) == "function" then
++        local ok, man = pcall(Menu.GetManager)
++        if ok and type(man) == "table" then
++            G.manager = man
++            for _, fn in ipairs({ "OpenMenu", "OpenContextMenu" }) do
++                if type(man[fn]) == "function" then
++                    pcall(hooksecurefunc, man, fn, function() S.After(0, function() pcall(G.Menus) end) end)
++                end
++            end
++        end
++    end
++    if type(UnitPopup_OpenMenu) == "function" then
++        pcall(hooksecurefunc, "UnitPopup_OpenMenu", function() S.After(0, function() pcall(G.Menus) end) end)
++    end
++    for i = 1, tonumber(UIDROPDOWNMENU_MAXLEVELS) or 3 do
++        local list = _G["DropDownList" .. i]
++        if type(list) == "table" and list.HookScript and not listHooked[list] then
++            listHooked[list] = true
++            list:HookScript("OnShow", function(self) pcall(G.OldMenu, self) end)
++        end
++    end
++end
++
++-- Forever's own windows (names containing "Legacy").
++local lastScan = -1
++function G.ScanLegacy()
++    local now = GetTime and GetTime() or 0
++    if lastScan >= 0 and now - lastScan < 1 then return end
++    lastScan = now
++    for name, v in pairs(_G) do
++        if type(name) == "string" and type(v) == "table" and not tracked[v] and name:find("Legacy", 1, true) then
++            local ok, isFrame = pcall(function()
++                return v.GetObjectType ~= nil and v:GetObjectType() == "Frame" and v:GetParent() == UIParent
++            end)
++            if ok and isFrame then G.Track(v) end
++        end
++    end
++end
++
++    if not G.on then return end
++if hooksecurefunc and type(S.ApplyActive) == "function" then
++    hooksecurefunc(S, "ApplyActive", function() pcall(G.Refresh) end)
++end
++
+ local ev = CreateFrame("Frame")
+ ev:RegisterEvent("ADDON_LOADED")
+@file Addon/Social.lua|new|235|0
+@@ 1|1
++-- Formalize: social helpers (checklist 4.23). Native: they work without any design.
++--   social.declineduels    duels from strangers are declined (CancelDuel, the game's own)
++--   social.declineinvites  group invites from strangers are declined (DeclineGroup)
++--   social.acceptinvites   group invites from friends and guild members are accepted (AcceptGroup)
++--   social.toasts          a small toast when a friend or guild member comes online or goes offline
++--   social.spamfilter      gold-seller lines and lines repeated too fast are hidden from the chat
++-- "Stranger" = not on the friends list (character or Battle.net), not in the guild, not in the
++-- group. Everything goes through the game's own functions; nothing of Blizzard's is replaced.
++-- The chat filter is the game's own message-filter API (ChatFrame_AddMessageEventFilter), and a
++-- line the game keeps secret (chat lockdown) is never read: it is shown as it is.
++local S = Formalize
++local So = {}
++S.Social = So
++local C = S.Config
++
++local function Call(fn, ...)
++    if type(fn) ~= "function" then return nil end
++    local ok, a, b, c, d = pcall(fn, ...)
++    if ok then return a, b, c, d end
++end
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
++local function On(key) return not C or C.Get(key) ~= false end
++
++if C then
++    C.Define("social.declineduels", { kind = "bool", default = false, label = "Decline duels from strangers", section = "social", combat = true })
++    C.Define("social.declineinvites", { kind = "bool", default = false, label = "Decline group invites from strangers", section = "social", combat = true })
++    C.Define("social.acceptinvites", { kind = "bool", default = false, label = "Accept group invites from friends and guild", section = "social", combat = true })
++    C.Define("social.toasts", { kind = "bool", default = true, label = "Friend and guild online / offline toasts", section = "social", combat = true })
++    C.Define("social.spamfilter", { kind = "bool", default = true, label = "Hide gold sellers and repeated chat lines", section = "social", combat = true })
++end
++
++---------------------------------------------------------------------------
++-- Who is known
++---------------------------------------------------------------------------
++local function Short(name)
++    if type(name) ~= "string" or IsSecret(name) then return nil end
++    return (name:gsub("%-.*$", "")):lower()
++end
++
++function So.IsFriend(name, guid)
++    local n = Short(name)
++    if guid and not IsSecret(guid) and C_FriendList and C_FriendList.IsFriend and Call(C_FriendList.IsFriend, guid) then return true end
++    if n and C_FriendList and C_FriendList.GetNumFriends then
++        for i = 1, (Call(C_FriendList.GetNumFriends) or 0) do
++            local info = Call(C_FriendList.GetFriendInfoByIndex, i)
++            if type(info) == "table" and Short(info.name) == n then return true end
++        end
++    elseif n and GetNumFriends then
++        for i = 1, (Call(GetNumFriends) or 0) do
++            if Short((Call(GetFriendInfo, i))) == n then return true end
++        end
++    end
++    -- Battle.net friends playing a character of that name
++    if guid and not IsSecret(guid) and C_BattleNet and C_BattleNet.GetGameAccountInfoByGUID then
++        if Call(C_BattleNet.GetGameAccountInfoByGUID, guid) then return true end
++    end
++    if n and BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
++        for i = 1, (Call(BNGetNumFriends) or 0) do
++            local a = Call(C_BattleNet.GetFriendAccountInfo, i)
++            local g = type(a) == "table" and a.gameAccountInfo
++            if type(g) == "table" and Short(g.characterName) == n then return true end
++        end
++    end
++    return false
++end
++
++function So.IsGuild(name, guid)
++    if guid and not IsSecret(guid) and IsGuildMember and Call(IsGuildMember, guid) then return true end
++    local n = Short(name)
++    if not n or not (IsInGuild and Call(IsInGuild)) or not GetNumGuildMembers then return false end
++    for i = 1, (Call(GetNumGuildMembers) or 0) do
++        if Short((Call(GetGuildRosterInfo, i))) == n then return true end
++    end
++    return false
++end
++
++function So.IsGroup(name)
++    local n = Short(name)
++    if not n then return false end
++    local units = {}
++    if Call(IsInRaid) then for i = 1, 40 do units[#units + 1] = "raid" .. i end
++    else for i = 1, 4 do units[#units + 1] = "party" .. i end end
++    for _, u in ipairs(units) do
++        if Short((Call(UnitName, u))) == n then return true end
++    end
++    return false
++end
++
++function So.Known(name, guid)
++    return So.IsFriend(name, guid) or So.IsGuild(name, guid) or So.IsGroup(name)
++end
++
++---------------------------------------------------------------------------
++-- Duels and invites
++---------------------------------------------------------------------------
++local function HidePopup(which)
++    if StaticPopup_Hide then pcall(StaticPopup_Hide, which) end
++end
++
++function So.OnDuel(name)
++    if not On("social.declineduels") or IsSecret(name) then return end
++    if So.Known(name) then return end
++    if CancelDuel then pcall(CancelDuel) end
++    HidePopup("DUEL_REQUESTED")
++    S.Print("Declined a duel from " .. tostring(name) .. " (not a friend or guild member).")
++end
++
++function So.OnInvite(name, ...)
++    if IsSecret(name) then return end
++    -- the inviter's GUID: the 7th argument on clients that send it
++    local guid = select(6, ...)
++    if type(guid) ~= "string" then guid = nil end
++    local friend = So.IsFriend(name, guid) or So.IsGuild(name, guid)
++    if friend and On("social.acceptinvites") then
++        if AcceptGroup then pcall(AcceptGroup) end
++        HidePopup("PARTY_INVITE")
++        S.Print("Accepted the group invite from " .. tostring(name) .. ".")
++    elseif not friend and not So.IsGroup(name) and On("social.declineinvites") then
++        if DeclineGroup then pcall(DeclineGroup) end
++        HidePopup("PARTY_INVITE")
++        S.Print("Declined a group invite from " .. tostring(name) .. " (not a friend or guild member).")
++    end
++end
++
++---------------------------------------------------------------------------
++-- Online / offline toasts
++---------------------------------------------------------------------------
++local toast
++local function Toast(text)
++    if not toast then
++        toast = CreateFrame("Frame", nil, UIParent)
++        toast:SetSize(260, 26)
++        toast:SetPoint("TOP", UIParent, "TOP", 0, -120)
++        toast:SetFrameStrata("HIGH")
++        toast.bg = toast:CreateTexture(nil, "BACKGROUND")
++        toast.bg:SetAllPoints(toast)
++        toast.bg:SetColorTexture(0.05, 0.06, 0.09, 0.85)
++        toast.text = toast:CreateFontString(nil, "OVERLAY", "GameFontNormal")
++        toast.text:SetPoint("CENTER", toast, "CENTER", 0, 0)
++        toast:Hide()
++        toast:SetScript("OnUpdate", function(self, elapsed)
++            self.left = (self.left or 0) - (elapsed or 0)
++            if self.left <= 0 then self:Hide() elseif self.left < 0.6 then self:SetAlpha(self.left / 0.6) end
++        end)
++    end
++    if S.Style and S.Style.Active and S.Style.Apply then
++        local kit = S.Style.Active()
++        if kit then pcall(S.Style.Apply, toast, "tooltip", kit, { scope = "own" }) end
++    end
++    toast.text:SetText(text)
++    toast:SetWidth(math.max(160, (toast.text.GetStringWidth and toast.text:GetStringWidth() or 200) + 30))
++    toast.left = 4
++    toast:SetAlpha(1)
++    toast:Show()
++    So.lastToast = text
++end
++So.Toast = Toast
++
++-- "%s has come online." / "%s has gone offline." from the game's own strings
++local function Pattern(fmt)
++    if type(fmt) ~= "string" then return nil end
++    local p = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.-)")
++    return "^" .. p .. "$"
++end
++local function StripLinks(s) return (s:gsub("|H.-|h%[?(.-)%]?|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
++
++function So.OnSystem(msg)
++    if not On("social.toasts") or type(msg) ~= "string" or IsSecret(msg) then return end
++    local plain = StripLinks(msg)
++    local on = Pattern(StripLinks(ERR_FRIEND_ONLINE_SS or "%s has come online."))
++    local off = Pattern(StripLinks(ERR_FRIEND_OFFLINE_S or "%s has gone offline."))
++    local who = on and plain:match(on)
++    if who then
++        -- (ERR_FRIEND_ONLINE_SS has the name twice: link target and text; the match keeps the first)
++        Toast("|cff40d060" .. who .. "|r is online")
++        return
++    end
++    who = off and plain:match(off)
++    if who then Toast("|cffb0b0b0" .. who .. "|r went offline") end
++end
++
++---------------------------------------------------------------------------
++-- Chat spam filter
++---------------------------------------------------------------------------
++local SPAM = { "gold", "www", "%.com", "%.net", "cheap", "fast delivery", "discount", "powerlevel", "boost",
++               "wts", "sale", "%d+%s*g%s*=%s*%$", "%$%s*%d+", "paypal", "skype", "discord%.gg" }
++local recent = {}     -- author .. text -> time last seen
++local REPEAT = 30     -- seconds a repeated line stays hidden
++
++function So.IsSpam(text, author)
++    if type(text) ~= "string" or IsSecret(text) or IsSecret(author) then return false end
++    local t = text:lower():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " ")
++    if author and (So.IsFriend(author) or So.IsGuild(author) or So.IsGroup(author)) then return false end
++    local hits = 0
++    for _, p in ipairs(SPAM) do if t:find(p) then hits = hits + 1 end end
++    if hits >= 3 then return true end
++    -- repeated too fast
++    local now = GetTime and GetTime() or 0
++    local k = tostring(author) .. "\0" .. t
++    local last = recent[k]
++    recent[k] = now
++    if last and now - last < REPEAT then return true end
++    return false
++end
++
++local function Filter(_, _, msg, author)
++    if not On("social.spamfilter") then return false end
++    local ok, spam = pcall(So.IsSpam, msg, author)
++    return ok and spam == true
++end
++So.Filter = Filter
++
++local function AddFilter(event)
++    local add = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
++    if add then pcall(add, event, Filter) end
++end
++for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_WHISPER", "CHAT_MSG_EMOTE" }) do AddFilter(e) end
++
++-- (old entries are dropped now and then so the table stays small)
++local sweep = 0
++local function Sweep()
++    local now = GetTime and GetTime() or 0
++    if now - sweep < 60 then return end
++    sweep = now
++    for k, t in pairs(recent) do if now - t > REPEAT then recent[k] = nil end end
++end
++
++---------------------------------------------------------------------------
++local ev = CreateFrame("Frame")
++for _, e in ipairs({ "DUEL_REQUESTED", "PARTY_INVITE_REQUEST", "CHAT_MSG_SYSTEM" }) do pcall(ev.RegisterEvent, ev, e) end
++ev:SetScript("OnEvent", function(_, event, a1, ...)
++    if event == "DUEL_REQUESTED" then pcall(So.OnDuel, a1)
++    elseif event == "PARTY_INVITE_REQUEST" then pcall(So.OnInvite, a1, ...)
++    elseif event == "CHAT_MSG_SYSTEM" then pcall(So.OnSystem, a1); Sweep() end
++end)
+@file Addon/Style.lua|changed|173|0
+@@ 151|151
+ function Y.Get(designKey)
+     if type(designKey) == "table" then return KitOf(designKey) end
+     if type(designKey) ~= "string" then return nil end
++    for _, l in ipairs(S.layouts or {}) do
++        if l.key == designKey or l.designName == designKey or l.name == designKey or l.folder == designKey then
++            return KitOf(l)
++        end
++    end
++    return nil
++end
++
++local function IsActive(l)
++    if not S.IsActive or type(FormalizeDB) ~= "table" then return false end
++    local ok, on = pcall(S.IsActive, l)
++    return ok and on == true
++end
++
++-- The kit of the design in use (the newest export when several have one), or nil.
++function Y.Active()
++    local best, bt, bo
++    for _, l in ipairs(S.layouts or {}) do
++        if type(l.style) == "table" and IsActive(l) then
++            local t = tonumber(l.exportedAt) or 0
++            local o = type(FormalizeDB) == "table" and type(FormalizeDB.activeOrder) == "table" and tonumber(FormalizeDB.activeOrder[l.key]) or 0
++            if not best or t > bt or (t == bt and o > bo) then best, bt, bo = l, t, o end
++        end
++    end
++    return best and KitOf(best) or nil
++end
++
++-- kit, or the active kit (nil = the flat look).
++function Y.Kit(kit)
++    if type(kit) == "table" then return kit end
++    return Y.Active()
++end
++
++-- Is a complete UI in use (so Blizzard windows are reskinned)? A design with a style kit, a
++-- Settings Window or window skins. FormalizeDB.reskin = false turns the generic reskin off.
++function Y.InUse()
++    if type(FormalizeDB) == "table" and FormalizeDB.reskin == false then return false end
++    for _, l in ipairs(S.layouts or {}) do
++        if IsActive(l) then
++            if type(l.style) == "table" then return true end
++            for _, p in ipairs(type(l.parents) == "table" and l.parents or {}) do
++                if p.settings or p.skin then return true end
++            end
++        end
++    end
++    return false
++end
++
+ ---------------------------------------------------------------------------
+ -- Drawing
+ ---------------------------------------------------------------------------
+@@ 220|172
+     return vg
+ end
+ 
++-- Formalize's own icons are vector (Media\Icons\<name>.svg, the 100% vector rule): drawn over
++-- `tex` (same place and size, following it as it moves). The game picture `fallback` is used only
++-- where the client can't draw SVG, or for icons that are the game's own (an item, a portrait).
++-- Returns the vector graphic when it is the one shown.
++local iconVg = setmetatable({}, weak)
++Y.ICONS = "Interface\\AddOns\\Formalize_Addon\\Media\\Icons\\"
++function Y.Icon(tex, name, fallback)
++    if type(tex) ~= "table" then return nil end
++    local vg = iconVg[tex]
++    if type(name) == "string" and name ~= "" then
++        if vg == nil then
++            local host = tex.GetParent and tex:GetParent()
++            local layer = tex.GetDrawLayer and select(1, tex:GetDrawLayer()) or "ARTWORK"
++            vg = host and Vector(host, Y.ICONS .. name .. ".svg", layer) or false
++            if vg then pcall(vg.SetAllPoints, vg, tex) end
++            iconVg[tex] = vg
++        elseif vg and vg.FormalizeIcon ~= name then
++            if pcall(vg.SetSVG, vg, Y.ICONS .. name .. ".svg") == false then vg = false; iconVg[tex] = false end
++        end
++        if vg then
++            vg.FormalizeIcon = name
++            vg:Show()
++            tex:SetTexture(nil)
++            return vg
++        end
++        iconVg[tex] = nil   -- (no SVG in this client: try again next time, it costs nothing)
++    end
++    if vg then vg:Hide() end
++    tex:SetTexture(fallback)
++    return nil
++end
++
++-- The icon's alpha, for whichever of the two is shown.
++function Y.IconAlpha(tex, a)
++    if type(tex) ~= "table" then return end
+     tex:SetAlpha(a)
++    local vg = iconVg[tex]
++    if vg then vg:SetAlpha(a) end
++end
++
++-- Design pixels -> units of `frame` (the design page is drawn scaled to the screen).
++function Y.Unit(frame)
++    local root = S.root
++    local ok, fe = pcall(function() return frame:GetEffectiveScale() end)
++    if not ok or type(fe) ~= "number" or fe <= 0 then return 1 end
++    local re
++    if root and root.GetEffectiveScale then
++        re = root:GetEffectiveScale()
++    elseif UIParent and UIParent.GetEffectiveScale then
++        local w, h = UIParent:GetWidth(), UIParent:GetHeight()
++        if w and h and w > 0 and h > 0 then
++            re = UIParent:GetEffectiveScale() * math.min(w / (S.DESIGN_W or 1920), h / (S.DESIGN_H or 1080))
++        end
++    end
++    if type(re) ~= "number" or re <= 0 then return 1 end
++    return re / fe
++end
++
++-- Is the 9-piece slicing on? It had to be turned off once because the game ignores a viewBox offset
++-- and drew the whole picture in each piece. Formalize's pieces hold only their own geometry (cut
+ -- to the piece and moved to 0,0 by the exporter), so it is on; FormalizeDB.styleNine = false turns
+ -- it off (one stretched picture instead).
+ function Y.NineOn()
+@@ 399|292
+         pcall(host.HookScript, host, "OnSizeChanged", function()
+             local s2 = size()
+             for i, sp in ipairs(spec) do
++                    t:ClearAllPoints()
++                    t:SetPoint("CENTER", holder, "CENTER", sp[1] * s2, sp[2] * s2)
++                end
++            end
++        end)
++    end
+     return holder
+ end
+ 
+@@ 425|312
+             local function place()
+                 local w, h = art:GetWidth() or 0, art:GetHeight() or 0
+                 local p = math.max(1, math.floor(math.min(w, h) * pad + 0.5))
++                t:ClearAllPoints()
++                t:SetPoint("TOPLEFT", art, "TOPLEFT", p, -p)
++                t:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -p, p)
++            end
++            place()
++            regions.layout = place
++        else
++            t:SetAllPoints(art)
++        end
++        regions[#regions + 1] = t
++    end
++    local edge = spec.edge
++    if spec.edgeAccent then edge = { ar, ag, ab, 0.9 } end
++    if edge then
++        local function line(p1, p2, horiz)
++            local t = Tex(art, "BORDER", 0, edge[1], edge[2], edge[3], edge[4])
++            t:SetPoint(p1, art, p1, 0, 0)
++            t:SetPoint(p2, art, p2, 0, 0)
++            if horiz then t:SetHeight(1) else t:SetWidth(1) end
++            regions[#regions + 1] = t
++        end
++        line("TOPLEFT", "TOPRIGHT", true)
++        line("BOTTOMLEFT", "BOTTOMRIGHT", true)
++        line("TOPLEFT", "BOTTOMLEFT", false)
++        line("TOPRIGHT", "BOTTOMRIGHT", false)
++    end
++    if spec.line then
++        -- an accent line under a title bar / a selected tab
++        local t = Tex(art, "BORDER", 1, ar, ag, ab, 0.9)
++        t:SetPoint("BOTTOMLEFT", art, "BOTTOMLEFT", 0, 0)
++        t:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", 0, 0)
+ ---------------------------------------------------------------------------
+ -- Stripping Blizzard art
+ ---------------------------------------------------------------------------
+@@ 519|375
+     end)
+     pcall(w.HookScript, w, "OnLeave", function()
+         local h = art(hoverPart)
++        if h then h:Hide() end
++    end)
++    pcall(w.HookScript, w, "OnMouseDown", function(self)
++        local b = art(bgPart)
++        if b and on(self) then b:SetAlpha(0.72) end
++    end)
++    pcall(w.HookScript, w, "OnMouseUp", function()
++        local b = art(bgPart)
++        if b then b:SetAlpha(1) end
++    end)
++    local function enabled(self)
++        local b = art(bgPart)
++        local ok, en = pcall(self.IsEnabled, self)
++        if b then b:SetAlpha((not ok or en) and 1 or 0.45) end
++        local s = skinned[self]
++        local fs = Text(self)
++        if fs and s then pcall(fs.SetTextColor, fs, Y.Color(s.kit, (not ok or en) and "text" or "muted")) end
++    end
++    pcall(w.HookScript, w, "OnEnable", enabled)
++    pcall(w.HookScript, w, "OnDisable", enabled)
++end
++
++local function Mark(w, kind, kit, opts)
++    skinned[w] = { kind = kind, kit = kit, scope = opts and opts.scope or "own" }
++end
++
++-- A push button: kit `button` (+ `button.hover` on mouse-over), kit text colour and font.
++function Y.SkinButton(b, kit, opts)
++    if type(b) ~= "table" or not b.GetObjectType then return end
+ ---------------------------------------------------------------------------
+ -- Slot icons (action / bag / micro buttons)
+ ---------------------------------------------------------------------------

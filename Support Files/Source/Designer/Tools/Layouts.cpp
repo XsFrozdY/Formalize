@@ -205,7 +205,7 @@ const std::vector<Slot>& Table(const std::string& name) {
         { "Diminishing Returns", "", 1186, 206, 200, 60, 0, 0, true, true },
         { "Raid Tools", "", 440, 8, 300, 32, 0, 0, true, true },
         { "Floating Text", "", 1420, 572, 104, 104, 0.5, 0.5, true, true },
-        { "Name Plates", "", 885, 222, 150, 18, 0.5, 0, true, true },
+        { "Name Plates", "", 885, 236, 150, 18, 0.5, 0, true, true },
         { "Flight Progress", "", 810, 184, 300, 12, 0.5, 0, true, true },
         { "Crafting Progress", "", 810, 200, 300, 14, 0.5, 0, true, true },
         { "Addon Box", "", 1552, 690, 92, 70, 1, 0, true, true },

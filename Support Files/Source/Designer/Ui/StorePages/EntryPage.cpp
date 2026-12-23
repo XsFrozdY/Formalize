@@ -1,5 +1,6 @@
 // The Store window: one entry: pictures, description, comments, buttons.
 #include "Ui/StorePages/StorePages.h"
+#include "Store/UiBuilder.h"
 
 namespace fz {
 
@@ -67,6 +68,22 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
         g.Text(L"Store-Made Package: Components from " + from, { r.l, y, r.r, y + 18 }, 12.f, t.accent);
         y += 24;
     }
+    // each part can go into the UI Builder from here, and only from here
+    auto builder = [&](const Rect& at, const std::string& part, const std::string& name, const std::string& type, bool component) {
+        const bool in = store::builder::Added(e->id, part);
+        const store::Entry copy = *e;
+        ui.Button(g, at, in ? L"In the UI Builder \u2713" : L"Add to UI Builder", [this, copy, part, name, type, component] { AddToBuilder(copy, part, name, type, component); }, in);
+    };
+    if (!e->frames.empty()) {
+        g.Text(L"Widgets and Windows (" + std::to_wstring(e->frames.size()) + L")", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
+        y += 28;
+        for (auto& f : e->frames) {
+            g.Text(Widen(f.name) + (f.type.empty() || f.type == f.name ? L"" : L"   \u2022 " + Widen(f.type)), { r.l, y, r.r - 170, y + 24 }, 12.f, t.text);
+            builder({ r.r - 160, y, r.r, y + 24 }, f.id, f.name, f.type, false);
+            y += 28;
+        }
+        y += 10;
+    }
     if (!e->components.empty()) {
         const auto picks = store::Picks();
         g.Text(L"Components (" + std::to_wstring(e->components.size()) + L")", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
@@ -76,9 +93,10 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
         for (auto& c : e->components) {
             const bool on = store::IsPicked(e->id, c.id);
             store::Pick k{ e->id, c.id, c.name };
-            ui.Checkbox(g, { r.l, y, r.r, y + 20 }, Widen(c.name) + L"   \u2022 " + (c.kind == "action" ? L"Action" : L"Visual") + L" Component in " + Widen(c.in), on,
+            ui.Checkbox(g, { r.l, y + 2, r.r - 170, y + 22 }, Widen(c.name) + L"   \u2022 " + (c.kind == "action" ? L"Action" : L"Visual") + L" Component in " + Widen(c.in), on,
                         [this, k](bool) { store::TogglePick(k); Invalidate(); });
-            y += 22;
+            builder({ r.r - 160, y, r.r, y + 24 }, c.id, c.name, "", true);
+            y += 28;
         }
         y += 10;
     }

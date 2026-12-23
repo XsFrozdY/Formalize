@@ -107,34 +107,74 @@ std::vector<UserRow> Users(const std::vector<Entry>& all, const std::wstring& se
 // ------------------------------------------------------------------ posts
 
 const std::vector<std::string>& Trees() { FZ_TRACE(); static const std::vector<std::string> t = { "News", "Guide", "Wiki", "Change Log" }; return t; }
-const std::vector<std::string>& Parts() { FZ_TRACE(); static const std::vector<std::string> p = { "Designer", "Addon", "Bridge", "Author Projects" }; return p; }
-
-bool FetchPosts(std::vector<Post>& out, std::string& error) {
+std::vector<std::string> Parts(const std::string& tree) {
     FZ_TRACE();
-    out.clear();
-    net::Response r = net::Get(FileUrl("posts/index.json"));
-    if (!r.Ok()) { error = "The posts couldn't be loaded: " + r.error; return false; }
+    std::vector<std::string> p = { "Designer", "Addon" };
+    if (tree == "News") p.push_back("Author Projects");
+    return p;
+}
+
+namespace {
+void ReadPosts(const std::string& text, bool shipped, std::vector<Post>& out) {
+    FZ_TRACE();
     Json j;
-    if (!Json::Parse(r.body, j)) { error = "The posts' list isn't readable."; return false; }
+    if (!Json::Parse(text, j)) return;
     for (auto& p : j.Get("posts").Items()) {
         Post x;
         x.id = p.Get("id").Str(); x.tree = p.Get("tree").Str(); x.part = p.Get("part").Str(); x.title = p.Get("title").Str();
         x.time = p.Get("time").Str(); x.chapter = p.Get("chapter").Str(); x.file = p.Get("file").Str(); x.hash = p.Get("hash").Str();
+        x.summary = p.Get("summary").Str(); x.banner = p.Get("banner").Str(); x.code = p.Get("code").Str();
+        x.shipped = shipped;
         if (x.id.empty() || x.file.rfind("posts/", 0) != 0 || x.file.find("..") != std::string::npos) continue;
-        out.push_back(x);
+        const auto had = std::find_if(out.begin(), out.end(), [&](const Post& o) { return o.id == x.id; });
+        if (had == out.end()) out.push_back(x);
+        else if (had->hash != x.hash) *had = x;   // (the store has a newer text of it)
     }
+}
+} // namespace
+
+std::vector<Post> ShippedPosts() {
+    FZ_TRACE();
+    std::vector<Post> out;
+    std::string text;
+    if (paths::ReadFile(paths::Support(L"Data\\posts\\index.json"), text)) ReadPosts(text, true, out);
+    return out;
+}
+
+bool FetchPostFile(const Post& p, const std::string& file, size_t most, std::string& data, std::string& error) {
+    FZ_TRACE();
+    // only what lies in the posts' own folder, by its plain name
+    if (file.rfind("posts/", 0) != 0 || file.find("..") != std::string::npos || file.find_first_of(":\\?#%") != std::string::npos) { error = "not a post's file"; return false; }
+    if (p.shipped) {
+        std::wstring path = paths::Support(L"Data\\" + Widen(file));
+        std::replace(path.begin(), path.end(), L'/', L'\\');
+        if (paths::ReadFile(path, data) && data.size() <= most) return true;
+        error = "it isn't in Support Files";
+        return false;
+    }
+    net::Request r;
+    r.url = FileUrl(file);
+    r.maxBytes = most;
+    net::Response res = net::Send(r);
+    if (!res.Ok()) { error = res.error; return false; }
+    data = res.body;
+    return true;
+}
+
+bool FetchPosts(std::vector<Post>& out, std::string& error) {
+    FZ_TRACE();
+    out = ShippedPosts();
+    net::Response r = net::Get(FileUrl("posts/index.json"));
+    if (!r.Ok()) { error = "The posts couldn't be loaded: " + r.error; return false; }
+    Json j;
+    if (!Json::Parse(r.body, j)) { error = "The posts' list isn't readable."; return false; }
+    ReadPosts(r.body, false, out);
     return true;
 }
 
 bool FetchPostText(const Post& p, std::string& text, std::string& error) {
     FZ_TRACE();
-    net::Request r;
-    r.url = FileUrl(p.file);
-    r.maxBytes = 256 * 1024;
-    net::Response res = net::Send(r);
-    if (!res.Ok()) { error = res.error; return false; }
-    text = res.body;
-    return true;
+    return FetchPostFile(p, p.file, 256 * 1024, text, error);
 }
 
 namespace {

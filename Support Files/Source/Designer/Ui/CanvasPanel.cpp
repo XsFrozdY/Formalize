@@ -548,6 +548,7 @@ Vec2 CanvasPanel::Unpose(const Node* n, Vec2 v) const {
 double CanvasPanel::ShownMs() const {
     double ms = 0;
     const bool used = previewTime && previewTime(ms);
+    if (!used && live::On() && !drawEverything) return 0;
     if (used || drawEverything || !Previewing()) return ms;
     return previewFrom_ < 0 ? 0 : (double)GetTickCount64() - previewFrom_;
 }
@@ -555,7 +556,7 @@ double CanvasPanel::ShownMs() const {
 bool CanvasPanel::Animates() const {
     FZ_TRACE();
     if (!Previewing()) return false;
-    if (live::On() && live::Latest()) return !liveWhole_ || liveShown_ != live::Count();
+    if (live::On()) return !liveWhole_ || liveShown_ != live::Count();   // (its own fight only; until it has started the design holds still)
     bool any = false;
     app().doc.Walk([&](Node* n) {
         if (any || !EffectivelyVisible(n)) return;
@@ -569,6 +570,21 @@ Vec2 CanvasPanel::PoseShift(const Node* n) const {
     if (!n || !anim::HasKeys(n)) return {};
     const Vec2 c = NodeBounds(n).Center();
     return anim::PoseAt(n, ShownMs(), [this](const Node* q) { return NodeBounds(q); }).Apply(c) - c;
+}
+
+// The 20 "bars" of an XP bar: marks on top of everything the bar shows, its Effects too (the export draws the same: Svg.cpp MarksSvg).
+static void DrawMarks(Gfx& g, const Node* n, double ms, float a) {
+    FZ_TRACE();
+    const std::string src = n->Prop("bar.source");
+    if (!n->action || !n->shape || !n->shape->closed || (src != "uf.player.xp" && src != "uf.pet.xp" && src != "pet.xp") || !n->PropBool("bar.segments", true)) return;
+    const Shape shape = anim::ShapeAt(n, ms);
+    const sx::Shape region = sx::ShapeFromDesigner(shape);
+    sx::Shape path;
+    if (shape.barPath.size() >= 2) path = sx::PathFromDesigner(shape.barPath);
+    const std::vector<sx::Mark> marks = sx::BarMarks({ &region }, shape.barPath.size() >= 2 ? &path : nullptr, 20);
+    const Color line = Color::Hex(n->Prop("bar.segments.color", "#FFFFFF")), fifth = Color::Hex(n->Prop("bar.segments.fifth", "#FFC93C"));
+    for (const auto& m : marks) g.Line({ m.a.x, m.a.y }, { m.b.x, m.b.y }, Color::Rgb(0x05070A, a), (float)(m.fifth ? sx::kMarkFifth + 2 : sx::kMarkEdge));
+    for (const auto& m : marks) g.Line({ m.a.x, m.a.y }, { m.b.x, m.b.y }, (m.fifth ? fifth : line).WithAlpha(a), (float)(m.fifth ? sx::kMarkFifth : sx::kMarkLine));
 }
 
 void CanvasPanel::DrawDesign(Gfx& g) {
@@ -650,7 +666,7 @@ void CanvasPanel::DrawDesign(Gfx& g) {
             member_ = 0;
             g.rt()->SetTransform(now);
         }
-        if (fx.empty()) { DrawPart(g, n, 0, ms, a); continue; }
+        if (fx.empty()) { DrawPart(g, n, 0, ms, a); DrawMarks(g, n, ms, a); continue; }
         // Its Effects play on it (Render/FxRender.cpp).
         fxr::Scene sc;
         FLOAT dx = 96, dy = 96;
@@ -669,7 +685,7 @@ void CanvasPanel::DrawDesign(Gfx& g) {
         const bool bar = n->action && n->shape->closed && n->PropBool("bar.bg", true);
         // A list's row template: every row plays what belongs to it (a poison's skulls on the poison's row).
         const rolepreview::Rows rows = Previewing() && n->action ? rolepreview::RowsOf(n) : rolepreview::Rows{};
-        if (!rows.count) { fxr::Draw(g, n, bar, sc); continue; }
+        if (!rows.count) { fxr::Draw(g, n, bar, sc); DrawMarks(g, n, ms, a); continue; }
         D2D1_MATRIX_3X2_F now;
         g.rt()->GetTransform(&now);
         for (int i = 0; i < rows.count; ++i) {
@@ -830,7 +846,10 @@ void CanvasPanel::Paint(Gfx& g, const Rect& c) {
                 g.rt()->SetTransform(old);
                 g.PopClip();
             }
-        } else DrawDesign(g);   // (until the addon has started)
+        } else {
+            if (live::On()) { liveShown_ = live::Count(); liveWhole_ = true; }   // (until the addon has started)
+            DrawDesign(g);
+        }
         if (live::On()) {
             // what it is doing, on a strip of its own below the picture
             const Rect bar{ c.l, c.b - 24, c.r, c.b };

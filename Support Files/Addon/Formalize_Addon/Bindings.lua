@@ -493,7 +493,7 @@ local UNIT_TOKENS = {
         if type(name) == "nil" then return "" end
         return "%s", name
     end },
-    ["cast.percent"] = { events = UNIT_EVENTS_CAST, poll = "fast", fn = function(u)
+    ["cast.percent"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
         local name, startMS, endMS, channel = CastInfo(u)
         startMS, endMS = Num(startMS), Num(endMS)
         if type(name) == "nil" or not startMS or not endMS or endMS <= startMS then return "" end
@@ -502,13 +502,13 @@ local UNIT_TOKENS = {
         if channel then f = 1 - f end
         return "%.0f%%", f * 100
     end },
-    ["cast.time"] = { events = UNIT_EVENTS_CAST, poll = "fast", fn = function(u)
+    ["cast.time"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
         local name, _, endMS = CastInfo(u)
         endMS = Num(endMS)
         if type(name) == "nil" or not endMS then return "" end
         local left = endMS / 1000 - GetTime()
         if left < 0 then left = 0 end
-        return "%.1f", left
+        return "%.2f", left   -- (counts on with every picture, as smoothly as the health and resource numbers)
     end },
     threat = { events = UNIT_EVENTS_THREAT, poll = "slow", fn = function(u)
         local t = Threat(u)
@@ -537,6 +537,14 @@ local UNIT_TOKENS = {
                 math.floor(r / max * 100 + 0.5)
         end
         return "%s / %s (%.1f%%)", Short(cur), Short(max), cur / max * 100
+    end },
+    -- the 20 "bars" of a level: how many are done, and how many are left
+    ["xp.bars"] = { events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UNIT_PET_EXPERIENCE" }, fn = function(u)
+        local cur, max = XPOf(u)
+        cur, max = Num(cur), Num(max)
+        if not cur or not max or max <= 0 then return "" end
+        local n = math.floor(cur / max * 20 + 1e-6)
+        return n == 1 and "%d bar in, %d to go" or "%d bars in, %d to go", n, 20 - n
     end },
     ["xp.rested.percent"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
         local max, r = Num(UnitXPMax("player")), Num(B.Rested())
@@ -1075,7 +1083,7 @@ local function ParseTemplate(template, w)
             if unit then w.units[unit] = true end
             if unit and id:match("%.name$") then w.nameUnit = w.nameUnit or unit end
             for _, e in ipairs(def.events or {}) do w.events[e] = true end
-            if def.poll == "fast" or (def.poll == "slow" and w.poll ~= "fast") then w.poll = def.poll end
+            if def.poll == "frame" or (def.poll == "fast" and w.poll ~= "frame") or (def.poll == "slow" and not w.poll) then w.poll = def.poll end
         elseif id ~= "value" and id ~= "row.label" then   -- (those two are filled by the controls: Controls.lua)
             S.ReportMissing("The text id {" .. id .. "} (in '" .. tostring(w.name) .. "', it stays empty)", BuildingElement())
         end

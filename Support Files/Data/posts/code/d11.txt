@@ -1,0 +1,1087 @@
+@file Designer/Export/Layout/Build.cpp|changed|1|0
+@@ 364|364
+     {L"Gear Profiles", L"FormalizeWardrobe"},
+     {L"In-game Tests", L"FormalizeTestChecklist"},
+     {L"Design Chooser", L"FormalizeDesignChooser"},
++    {L"Prompts", L"FormalizeAsk;StaticPopup1"},
+ };
+ 
+ const std::set<std::wstring>& ButtonActions() {
+@file Designer/Render/Gfx.cpp|changed|12|0
+@@ 124|124
+     return m.widthIncludingTrailingWhitespace;
+ }
+ 
++float gfx::MeasureTextHeight(const std::wstring& s, float width, float size, bool bold) {
++    FZ_TRACE();
++    if (s.empty() || !g_dw) return 0;
++    IDWriteTextLayout* lay = nullptr;
++    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), TextFormat(size, bold, Align::Left, true), width, 100000.f, &lay);
++    if (!lay) return 0;
++    DWRITE_TEXT_METRICS m{};
++    lay->GetMetrics(&m);
++    lay->Release();
++    return m.height;
++}
++
+ float Gfx::TextHeight(const std::wstring& s, float width, float size, bool bold) {
+     FZ_TRACE();
+     if (s.empty()) return 0;
+@file Designer/Render/Gfx.h|changed|2|0
+@@ 19|19
+ void Shutdown();
+ ID2D1Factory1* Factory();
+ IDWriteFactory* Write();
++// Height of wrapped text at `width` (DIPs), without a window or render target.
++float MeasureTextHeight(const std::wstring& s, float width, float size, bool bold = false);
+ IWICImagingFactory* Wic();
+ inline D2D1_COLOR_F C(Color c, float alphaMul = 1.f) { return D2D1::ColorF(c.r, c.g, c.b, c.a * alphaMul); }
+ inline D2D1_RECT_F R(const Rect& r) { return D2D1::RectF((float)r.l, (float)r.t, (float)r.r, (float)r.b); }
+@file Designer/SelfTest.cpp|changed|52|2
+@@ 12|12
+ #include "Ui/GoToId.h"
+ #include "Ui/Dialogs.h"
+ #include <cmath>
++#include <dwmapi.h>
+ #include <cstring>
+ #include <stdexcept>
+ #include <functional>
+@@ 56|55
+     S.results += (ok ? "PASS " : "FAIL ") + name + (detail.empty() ? "" : "  (" + detail + ")") + "\n";
+ }
+ 
++// The main window's title shows where the self-test is ("Self-test: step 12 of 140 ...").
++void SetTitleProgress(const std::wstring& what) {
++    SetWindowTextW(S.win->hwnd(), (L"Formalize Designer \u2014 Self-test running: " + what + L" (" +
++                                   std::to_wstring(S.passed) + L" passed, " + std::to_wstring(S.failed) + L" failed)").c_str());
++}
++
+ void Shot(const std::string& name, HWND h) {
+     FZ_TRACE();
+     HWND target = h ? h : S.win->hwnd();
+     RedrawWindow(target, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
++    DwmFlush();   // the screen shows what was just drawn
+     char num[8]; snprintf(num, sizeof num, "%02d_", ++S.shotNo);
+     CaptureWindow(h ? h : S.win->hwnd(), paths::Join(S.folder, Widen(num + name + ".png")));
+ }
+@@ 85|77
+     float s = p.Scale();
+     SendMessageW(p.hwnd(), msg, keys, MAKELPARAM((int)std::lround(dip.x * s), (int)std::lround(dip.y * s)));
+ }
++// After every tool action on the canvas: a picture of the whole Designer, in "Tool use\"
++// (numbered in order, named by the active tool and what was done), to see what it did.
++void ToolShot(Panel& p, const std::string& what) {
++    FZ_TRACE();
++    if (&p != (Panel*)&S.win->canvas) return;
++    HWND h = S.win->hwnd();
++    RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
++    DwmFlush();
++    const std::wstring dir = paths::Join(S.folder, L"Tool use");
+     paths::EnsureDir(dir);
++    char num[8]; snprintf(num, sizeof num, "%03d_", ++S.toolShotNo);
++    CaptureWindow(h, paths::Join(dir, Widen(num + std::string(ToolName(app().tool)) + "_" + what + ".png")));
++}
+ void Click(Panel& p, Vec2 dip) {
+     FZ_TRACE();
+     Mouse(p, WM_MOUSEMOVE, dip);
+     Mouse(p, WM_LBUTTONDOWN, dip, MK_LBUTTON);
+     Mouse(p, WM_LBUTTONUP, dip);
++    ToolShot(p, "click");
+ }
+ void Drag(Panel& p, Vec2 a, Vec2 b) {
+     FZ_TRACE();
+@@ 111|90
+     Mouse(p, WM_LBUTTONDOWN, a, MK_LBUTTON);
+     for (int i = 1; i <= 8; ++i) Mouse(p, WM_MOUSEMOVE, a + (b - a) * (i / 8.0), MK_LBUTTON);
+     Mouse(p, WM_LBUTTONUP, b);
++    ToolShot(p, "drag");
+ }
+ Vec2 W(double x, double y) { return S.win->canvas.ToScreen({ x, y }); }   // world -> canvas DIPs
+ void Key(Panel& p, UINT vk) {
+     FZ_TRACE();
+     SendMessageW(p.hwnd(), WM_KEYDOWN, vk, 0);
+     SendMessageW(p.hwnd(), WM_KEYUP, vk, 0xC0000000);
++    char name[32];
++    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
++        snprintf(name, sizeof name, "key_%s%c", (GetKeyState(VK_CONTROL) & 0x8000) ? "Ctrl+" : "", (char)vk);
++    else {
++        const char* k = vk == VK_RETURN ? "Enter" : vk == VK_DELETE ? "Delete" : vk == VK_ESCAPE ? "Esc" : vk == VK_BACK ? "Backspace" :
++                        vk == VK_LEFT ? "Left" : vk == VK_RIGHT ? "Right" : vk == VK_UP ? "Up" : vk == VK_DOWN ? "Down" : nullptr;
++        if (k) snprintf(name, sizeof name, "key_%s%s", (GetKeyState(VK_SHIFT) & 0x8000) ? "Shift+" : "", k);
++        else snprintf(name, sizeof name, "key_%02X", vk);
++    }
++    ToolShot(p, name);
++}
++bool AnswerDialog(Panel& p, const std::wstring& label) {
++    FZ_TRACE();
++    const std::string want = label.empty() ? "" : "btn:" + Narrow(label) + ":";
++    for (const Hit& h : p.ui.Hits()) {
++        if (h.id.rfind("btn:", 0) != 0) continue;
++        if (!want.empty() && h.id.rfind(want, 0) != 0) continue;
++        Click(p, h.r.Center());
++        return true;
++    }
+     return false;
+ }
+ Rect Bounds(Node* n) { return n && n->shape ? n->shape->Bounds() : Rect{}; }
+@@ 166|124
+     FZ_TRACE();
+     if (g_hadRegistry) paths::WriteFileAtomic(paths::Support(L"Settings\\installed.json"), g_registryBefore);
+     else DeleteFileW(paths::Support(L"Settings\\installed.json").c_str());
+>    const std::string tally = std::to_string(S.passed) + " passed, " + std::to_string(S.failed) + " failed";
+<    S.results += "\n" + std::to_string(S.passed) + " passed, " + std::to_string(S.failed) + " failed\n";
++    S.results += "\n" + tally + "\n";
+     paths::WriteFileAtomic(paths::Join(S.folder, L"results.txt"), S.results);
++    // End trigger: finished.txt appears last (after results.txt and every picture), the title says so,
++    // and the Designer closes straight away.
++    SetWindowTextW(S.win->hwnd(), (L"Formalize Designer \u2014 SELF-TEST FINISHED: " + Widen(tally)).c_str());
++    paths::WriteFileAtomic(paths::Join(S.folder, L"finished.txt"), "SELF-TEST FINISHED\n" + tally + "\n");
+     app().hist.MarkSaved();
+     DestroyWindow(S.win->hwnd());
+ }
+@@ 216|169
+ 
+     st.push_back([&] {
+         Shot("loaded");
+>        Check(CountNodes() == 9, "sample project (Circle Straight) has 9 items", std::to_string(CountNodes()));
+<        Check(CountNodes() == 5, "sample project has 5 items", std::to_string(CountNodes()));
+         app().SetTool(ToolId::Select);
+     });
+     // Select tool: click picks a shape
+@@ 523|476
+         if (me) settings::Set("plugins.off." + Narrow(paths::FileName(me->file)), false);   // (on again for the next run)
+         settings::Save();
+     });
++    // A dialog the steps didn't answer gets its first button, clicked in the Formalize window (never a wait).
++    dialogs::g_testDialog = [](Panel& p) { AnswerDialog(p); };
+     AddToolSteps();      // SelfTestTools.cpp
+     AddWalkSteps();      // SelfTestWalk.cpp
+     AddPathingSteps();   // SelfTestPathing.cpp
+@@ 572|523
+         SetTimer(h, 79, 350, [](HWND h2, UINT, UINT_PTR, DWORD) {
+             if (S.next >= S.steps.size()) { KillTimer(h2, 79); return; }
+             auto step = S.steps[S.next++];
++            SetTitleProgress(L"step " + std::to_wstring(S.next) + L" of " + std::to_wstring(S.steps.size()));
+             step();
+         });
+     });
+@file Designer/SelfTestKit.h|changed|8|0
+@@ 69|69
+     std::string results;
+     int passed = 0, failed = 0;
+     int shotNo = 0;
++    int toolShotNo = 0;   // "Tool use" shots, one after every tool action on the canvas
+ };
+ extern Script S;
+ 
+@@ 82|81
+ void Drag(Panel& p, Vec2 a, Vec2 b);
+ Vec2 W(double x, double y);   // world -> canvas DIPs
+ void Key(Panel& p, UINT vk);
++void SetTitleProgress(const std::wstring& what);
+ Rect Bounds(Node* n);
+ // Holds modifier keys (VK_SHIFT, VK_CONTROL, VK_MENU) down for this thread while fn runs.
+ void WithKeys(std::initializer_list<int> keys, const std::function<void()>& fn);
+@@ 90|88
+ COLORREF PixelAt(Panel& p, Vec2 dip);
+ 
+ bool ClickButton(Panel& p, const std::string& icon);   // a toolbar button by its icon name
++// A Formalize dialog window: clicks its button `label` (empty: the first button) through its own controls.
++bool AnswerDialog(Panel& p, const std::wstring& label = L"");
+ void AddToolSteps();      // SelfTestTools.cpp
+ void AddWalkSteps();      // SelfTestWalk.cpp (every tool through its toolbar button)
+ void AddPathingSteps();   // SelfTestPathing.cpp
+@@ 100|96
+ void AddAddonCheckSteps(); // SelfTestLevels.cpp (the addon's Lua checks, after the export steps)
+ // Runs a program hidden with its output in a file; returns the exit code (SelfTestUpload.cpp).
+ int RunToFile(const std::wstring& exe, const std::wstring& args, const std::wstring& outFile);
++// Many runs of exe side by side (one per CPU core); each job's output to its own file. Returns
++// each exit code in order (-1 could not start, -2 timed out). The title shows "label n of m".
++struct RunJob { std::wstring args, outFile; };
++std::vector<int> RunManyToFiles(const std::wstring& exe, const std::vector<RunJob>& jobs, const std::wstring& label);
+ void AddProjectSteps();   // SelfTestProject.cpp
+ void AddOptionsSteps();   // SelfTestOptions.cpp
+ void AddTreeSteps();      // SelfTestTree.cpp
+@file Designer/SelfTestLevels.cpp|changed|28|23
+@@ 181|181
+     });
+ }
+ 
++// One Lua check's result: passes when it exited 0, printed its tally and no FAIL line.
++void CheckLuaResult(int rc, const std::wstring& out, const std::string& name) {
++    std::string text, fails;
++    paths::ReadFile(out, text);
++    for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
++    const size_t at = text.find(" passed, ");
++    std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
++    Check(rc == 0 && fails.empty() && at != std::string::npos, name, Trim(tally) + " " + fails + (rc == -2 ? "timed out" : ""));
++}
++
+ void AddAddonCheckSteps() {
+     FZ_TRACE();
+     auto& st = S.steps;
+@@ 203|193
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+         // (check_load runs the stub game on the design this self-test exported)
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+>        std::vector<RunJob> jobs;
+<        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim" }) {
++        std::vector<std::string> names;
++        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
+             if (std::wstring(t) == L"check_windowskin") {   // the Designer's window table and frame types
+                 args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp") +
+                         L"\" \"" + paths::Support(L"Data\\frame_types.txt") + L"\"";
+             }
+>            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim" || std::wstring(t) == L"check_hpdanger" || std::wstring(t) == L"check_unitclick" || std::wstring(t) == L"check_unittip" || std::wstring(t) == L"check_quartz" || std::wstring(t) == L"check_frameauras" || std::wstring(t) == L"check_nativegroup") {
+<            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim") {
+                 if (!paths::Exists(exported)) { Check(false, "Addon checks: " + Narrow(t) + ".lua has the self-test's export", Narrow(exported)); continue; }
+                 args += L" \"" + exported + L"\"";
+             }
+>            jobs.push_back({ args, out });
+>            names.push_back("Addon checks: " + Narrow(t) + ".lua passes");
+<            const int rc = RunToFile(lua, args, out);
+<            std::string text, fails;
+-            paths::ReadFile(out, text);
+-            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
+-            const size_t at = text.find(" passed, ");
+-            std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
+-            Check(rc == 0 && fails.empty() && at != std::string::npos, "Addon checks: " + Narrow(t) + ".lua passes", Trim(tally) + " " + fails);
+         }
+         // the combat log on the three kinds of client: with its own meter, refusing, allowing
+         for (const wchar_t* mode : { L"meter", L"refuse", L"allow" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(L"check_cleu_") + mode + L".txt");
+             const std::wstring args = L"\"" + paths::Join(rootDir, L"Build\\Test\\lua\\check_cleu.lua") + L"\" \"" + addon + L"\" " + mode;
+>            jobs.push_back({ args, out });
+>            names.push_back("Addon checks: the combat log is never asked for where the client refuses it (" + Narrow(mode) + ")");
+<            const int rc = RunToFile(lua, args, out);
+<            std::string text, fails;
+-            paths::ReadFile(out, text);
+-            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
+-            Check(rc == 0 && fails.empty() && text.find(" passed, 0 failed") != std::string::npos,
+-                  "Addon checks: the combat log is never asked for where the client refuses it (" + Narrow(mode) + ")", fails);
+         }
++        // all side by side, then each one's result in order
++        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"addon checks");
++        for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
+     });
+     // A whole shipped UI (Arc UI, from the store presets) exported to a fake WoW folder of its own:
+     // every button works, and starting a fight hides nothing (checklist 4.1).
+@@ 246|240
+         if (!paths::Exists(exported)) return;
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp");
+>        std::vector<RunJob> jobs;
+<        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim" }) {
++        std::vector<std::string> names;
++        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(L"arc_") + t + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
+             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
+>            jobs.push_back({ args, out });
+>            names.push_back("Whole UI: " + Narrow(t) + ".lua passes on Arc UI");
+<            const int rc = RunToFile(lua, args, out);
+<            std::string text, fails;
+-            paths::ReadFile(out, text);
+-            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
+-            const size_t at = text.find(" passed, ");
+-            std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
+-            Check(rc == 0 && fails.empty() && at != std::string::npos, "Whole UI: " + Narrow(t) + ".lua passes on Arc UI", Trim(tally) + " " + fails);
+         }
++        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"Arc UI checks");
++        for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
+     });
+ }
+ 
+@file Designer/SelfTestPathing.cpp|changed|88|0
+@@ 177|177
+         }
+     });
+ 
++    // Complex shapes (not bars): the path from the green point to the red one runs through the
++    // middle of the shape, never leaves it, goes round notches; the picture shows each one.
+     st.push_back([&] {
++        // straight: the straight line from green to red is inside the shape, so the path is that line
++        struct Case { const char* name; std::vector<Vec2> pts; OutlinePos a, b; bool straight = false; };
+         std::vector<Case> cases;
++        {   // the triangle with a curved notch out of its right side (as drawn by hand)
++            std::vector<Vec2> t{ { 0, 0 }, { 280, 0 } };
++            for (int k = 1; k < 12; ++k) {      // notch: in from the right side and back out
++                const double u = k / 12.0;
++                Vec2 on = Lerp(Vec2{ 280, 0 }, Vec2{ 190, 210 }, 0.15 + 0.45 * u);
++                t.push_back(on + Vec2{ -55 * std::sin(u * kPi), -10 * std::sin(u * kPi) });
++            }
++            t.push_back({ 190, 210 });
++            const int n = (int)t.size();
++            cases.push_back({ "notched triangle, side to side", t, { n - 1, 0.45 }, { 6, 0.5 }, true });
++            cases.push_back({ "notched triangle, round the notch", t, { n - 1, 0.95 }, { 1, 0.0 }, false });
++        }
++        cases.push_back({ "diamond", { { 150, 0 }, { 300, 110 }, { 150, 220 }, { 0, 110 } }, { 3, 0.5 }, { 1, 0.5 }, true });
++        cases.push_back({ "diamond, corner to corner", { { 150, 0 }, { 300, 110 }, { 150, 220 }, { 0, 110 } }, { 3, 0.0 }, { 1, 0.0 }, true });
++        // the walk's region (an uneven diamond) from point 1 to point 3, as the walk clicks it
++        cases.push_back({ "uneven diamond, corner to corner", { { 0, 30 }, { 170, 0 }, { 310, 170 }, { 80, 230 } }, { 0, 0.0 }, { 2, 0.0 }, true });
++        cases.push_back({ "L", { { 0, 0 }, { 70, 0 }, { 70, 160 }, { 280, 160 }, { 280, 230 }, { 0, 230 } }, { 0, 0.5 }, { 3, 0.5 } });
++        {
++            std::vector<Vec2> star;
++            for (int k = 0; k < 10; ++k) {
++                const double r = k % 2 ? 55 : 140, ang = -kPi / 2 + k * kPi / 5;
++                star.push_back({ 150 + r * std::cos(ang), 150 + r * std::sin(ang) });
++            }
++            cases.push_back({ "star, arm to arm", star, { 0, 0.0 }, { 4, 0.0 } });
++        }
++        cases.push_back({ "arrow", { { 0, 70 }, { 170, 70 }, { 170, 0 }, { 300, 120 }, { 170, 240 }, { 170, 170 }, { 0, 170 } }, { 6, 0.5 }, { 3, 0.0 } });
++        std::vector<std::vector<Vec2>> paths;
++        std::vector<Shape> shapes;
+         for (auto& k : cases) {
+             Shape sh; sh.closed = true;
++            for (auto& v : k.pts) { PathPoint q; q.p = v; sh.points.push_back(q); }
++            auto path = MakeBarPath(sh, k.a, k.b);
++            const Vec2 S = sh.SegmentPoint(k.a.segment, k.a.t), E = sh.SegmentPoint(k.b.segment, k.b.t);
++            bool inside = path.size() >= 2;
++            double clear = 1e300, widest = 0, len = 0;
++            for (size_t i = 1; i + 1 < path.size(); ++i) if (!Inside(k.pts, path[i])) inside = false;
++            auto edgeDist = [&](Vec2 p) {
++                double d = 1e300;
++                for (size_t i = 0, j = k.pts.size() - 1; i < k.pts.size(); j = i++) d = std::min(d, DistToLine({ k.pts[j], k.pts[i] }, p));
++                return d;
++            };
++            for (size_t i = path.size() / 8; i + path.size() / 8 < path.size(); ++i) clear = std::min(clear, edgeDist(path[i]));
++            for (double y = -20; y < 260; y += 3) for (double x = -20; x < 320; x += 3) if (Inside(k.pts, { x, y })) widest = std::max(widest, edgeDist({ x, y }));
++            for (size_t i = 1; i < path.size(); ++i) len += Dist(path[i - 1], path[i]);
++            const bool ends = path.size() >= 2 && Dist(path.front(), S) < 1.0 && Dist(path.back(), E) < 1.0;
++            // straight cases: every point on the line from green to red; the others keep off the outline
++            double bend = 0;
++            for (auto& q : path) bend = std::max(bend, DistToLine({ S, E }, q));
++            const bool middle = k.straight ? bend < 0.5 : clear >= 8.0;
++            const bool direct = len <= Dist(S, E) * 2.5 + 40;
++            char d[260];
++            snprintf(d, sizeof d, "%zu points, starts %.1f / ends %.1f from green / red, off the straight line %.1f, clear of the outline %.1f (widest %.1f), length %.0f for %.0f straight",
++                     path.size(), path.empty() ? -1.0 : Dist(path.front(), S), path.empty() ? -1.0 : Dist(path.back(), E), bend, clear, widest, len, Dist(S, E));
++            Check(inside && ends && middle && direct, std::string("Bar path, ") + k.name +
++                  (k.straight ? ": a straight line from green to red (it fits inside the shape)" : ": from green to red round the shape's middle, inside it"), d);
++            paths.push_back(path);
++            shapes.push_back(sh);
++        }
++        // the picture: each shape with its path, green start and red end
++        const int cellW = 340, cellH = 280;
++        imageout::SavePng(paths::Join(S.folder, L"pathing_complex.png"), cellW * 3, cellH * 3, [&](ID2D1RenderTarget* rt) {
++            rt->Clear(D2D1::ColorF(0x0E1320));
++            ID2D1SolidColorBrush* br = nullptr;
++            rt->CreateSolidColorBrush(D2D1::ColorF(0x3A86D9), &br);
++            ID2D1Factory* f = nullptr; rt->GetFactory(&f);
++            for (size_t i = 0; i < cases.size(); ++i) {
++                const float ox = (float)(i % 3) * cellW + 20, oy = (float)(i / 3) * cellH + 20;
++                auto P = [&](Vec2 v) { return D2D1::Point2F(ox + (float)v.x, oy + (float)v.y); };
++                ID2D1PathGeometry* g = nullptr; f->CreatePathGeometry(&g);
++                ID2D1GeometrySink* sk = nullptr; g->Open(&sk);
++                sk->BeginFigure(P(cases[i].pts[0]), D2D1_FIGURE_BEGIN_FILLED);
++                for (size_t k = 1; k < cases[i].pts.size(); ++k) sk->AddLine(P(cases[i].pts[k]));
++                sk->EndFigure(D2D1_FIGURE_END_CLOSED); sk->Close(); sk->Release();
++                br->SetColor(D2D1::ColorF(0x3A86D9, 0.75f)); rt->FillGeometry(g, br);
++                br->SetColor(D2D1::ColorF(0x8FC1FF)); rt->DrawGeometry(g, br, 1.5f);
++                g->Release();
++                br->SetColor(D2D1::ColorF(0xF2C230));
++                for (size_t k = 1; k < paths[i].size(); ++k) rt->DrawLine(P(paths[i][k - 1]), P(paths[i][k]), br, 2.5f);
++                const Vec2 S = shapes[i].SegmentPoint(cases[i].a.segment, cases[i].a.t), E = shapes[i].SegmentPoint(cases[i].b.segment, cases[i].b.t);
++                br->SetColor(D2D1::ColorF(0x2ECC71)); rt->FillEllipse(D2D1::Ellipse(P(S), 6, 6), br);
++                br->SetColor(D2D1::ColorF(0xE74C3C)); rt->FillEllipse(D2D1::Ellipse(P(E), 6, 6), br);
++            }
++            f->Release(); br->Release();
++        });
++    });
++
+     // The Pathing tool through clicks: snaps to points or line middles, Esc keeps the old
+     // path, one undo step, and the path follows the bar when it's moved, stretched or turned.
+     st.push_back([&] {
+@file Designer/SelfTestUpload.cpp|changed|53|0
+@@ 90|90
+     CloseHandle(out);
+     return rc;
+ }
++
++std::vector<int> RunManyToFiles(const std::wstring& exe, const std::vector<RunJob>& jobs, const std::wstring& label) {
++    FZ_TRACE();
++    std::vector<int> rc(jobs.size(), -1);
++    struct Live { size_t job; HANDLE proc, out; ULONGLONG started; };
++    std::vector<Live> live;
++    SYSTEM_INFO si{}; GetSystemInfo(&si);
++    const size_t width = std::max<size_t>(2, si.dwNumberOfProcessors);
++    size_t next = 0, done = 0;
++    auto title = [&] { SetTitleProgress(label + L" " + std::to_wstring(done) + L" of " + std::to_wstring(jobs.size())); };
++    title();
++    while (done < jobs.size()) {
++        while (next < jobs.size() && live.size() < width) {
++            const RunJob& j = jobs[next];
++            SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
++            HANDLE out = CreateFileW(j.outFile.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
++            STARTUPINFOW st{}; st.cb = sizeof st;
++            st.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW; st.wShowWindow = SW_HIDE;
++            st.hStdOutput = st.hStdError = out;
++            PROCESS_INFORMATION pi{};
++            std::wstring cmd = L"\"" + exe + L"\" " + j.args;
++            if (out != INVALID_HANDLE_VALUE &&
++                CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &st, &pi)) {
++                CloseHandle(pi.hThread);
++                live.push_back({ next, pi.hProcess, out, GetTickCount64() });
++            } else {
++                if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
++                ++done;
++            }
++            ++next;
++        }
++        if (live.empty()) continue;
++        std::vector<HANDLE> hs;
++        for (auto& l : live) hs.push_back(l.proc);
++        const DWORD w = WaitForMultipleObjects((DWORD)hs.size(), hs.data(), FALSE, 1000);
++        for (size_t i = 0; i < live.size();) {
++            Live& l = live[i];
++            const bool ended = WaitForSingleObject(l.proc, 0) == WAIT_OBJECT_0;
++            const bool late = !ended && GetTickCount64() - l.started > 60000;
++            if (!ended && !late) { ++i; continue; }
++            if (late) { TerminateProcess(l.proc, 1); rc[l.job] = -2; }
++            else { DWORD code = 0; GetExitCodeProcess(l.proc, &code); rc[l.job] = (int)code; }
++            CloseHandle(l.proc); CloseHandle(l.out);
++            live.erase(live.begin() + i);
++            ++done;
++            title();
++        }
++        (void)w;
++    }
++    return rc;
++}
++
++namespace {
+ 
+ } // namespace
+ 
+@file Designer/SelfTestWalk.cpp|changed|78|6
+@@ 12|12
+ #include "Ui/CanvasPanel.h"
+ #include "Ui/ColorPicker.h"
+ #include "Ui/PopupMenu.h"
++#include "Ui/Dialogs.h"
++#include "Ui/WindowFrame.h"
++#include <algorithm>
+ #include <cmath>
+ 
+ namespace fz::selftest::kit {
+ 
+ namespace {
++// The dialog's sections don't overlap: every button starts below the title row and the question.
++std::string g_sectionInfo;
++bool Sectioned(Panel& p) {
++    float top = 1e9f, bottom = 0;
++    for (const Hit& h : p.ui.Hits()) if (h.id.rfind("btn:", 0) == 0) { top = std::min(top, (float)h.r.t); bottom = std::max(bottom, (float)h.r.b); }
++    RECT cr; GetClientRect(p.hwnd(), &cr);
++    const float clientB = cr.bottom / p.Scale();
++    const bool framed = frame::Applied(GetAncestor(p.hwnd(), GA_ROOT));
++    g_sectionInfo = "top " + std::to_string((int)top) + " bottom " + std::to_string((int)bottom) + " client " + std::to_string((int)clientB) +
++                    (framed ? ", themed title bar" : ", WHITE title bar");
++    // header + pad + one text line + pad above; the whole last row inside the window with its margin below
++    return framed && top < 1e8f && top >= p.HeaderHeight() + 18.f + 18.f + 18.f && bottom <= clientB - 10.f;
++}
+ 
+ std::string g_stroke, g_region, g_text;   // the walk's own items (ids)
+ int g_n0 = 0;                             // items before the walk
+@@ 272|256
+         Click(c, W(b.x, b.y));
+         p = Find(g_region);
+         bool ok = p && p->shape->pathStart.Valid() && p->shape->pathEnd.Valid() && p->shape->barPath.size() >= 2;
++        // corner to corner across this diamond the straight line fits inside: the path is that line
++        double bend = 0;
++        if (ok) {
++            const Vec2 ab = b - a;
++            for (const Vec2& q : p->shape->barPath) {
++                const double t = std::clamp(((q - a).x * ab.x + (q - a).y * ab.y) / std::max(1e-9, ab.x * ab.x + ab.y * ab.y), 0.0, 1.0);
++                bend = std::max(bend, Dist(q, a + ab * t));
++            }
++        }
+         Shot("walk_pathing");
+>        Check(picked && ok && bend < 1.0, "Walk: Pathing (its toolbar button) gives the Action Component a bar path, straight corner to corner",
+>              p ? std::to_string(p->shape->barPath.size()) + " path points, off the straight line " + std::to_string(bend) : "");
+<        Check(picked && ok, "Walk: Pathing (its toolbar button) gives the Action Component a bar path",
+<              p ? std::to_string(p->shape->barPath.size()) + " path points" : "");
+     });
+ 
+     // Select: click, move, Shift-pick, nudge, box-select.
+@@ 334|309
+         bool paste = CountNodes() == n + 1 && pasted && pasted->id != g_region && pasted->shape &&
+                      pasted->shape->points.size() == Find(g_region)->shape->points.size() && pasted->action;
+         Shot("walk_paste");
++        const int nPaste = CountNodes();
++        const size_t nSel = app().Selection().size();
++        // Delete asks first, in a Formalize window: answered with its own Yes button
++        bool asked = false, answered = false, delSections = false;
++        dialogs::g_testDialog = [&](Panel& p) { asked = p.Title() == L"Remove"; delSections = Sectioned(p); Shot("walk_delete_dialog", p.hwnd()); answered = AnswerDialog(p, L"Yes"); };
+         Key(c, VK_DELETE);
+>        dialogs::g_testDialog = [](Panel& p) { AnswerDialog(p); };
+<        bool del = CountNodes() == n;
++        const int nDel = CountNodes();
++        bool del = nDel == n;
+         WithKeys({ VK_CONTROL }, [&] { Key(c, 'Z'); });
+>        const int nUndo = CountNodes();
+<        bool undo = CountNodes() == n + 1;
++        bool undo = nUndo == n + 1;
+         WithKeys({ VK_CONTROL }, [&] { Key(c, 'Y'); });
+>        const int nRedo = CountNodes();
+<        bool redo = CountNodes() == n;
++        bool redo = nRedo == n;
+         app().Select(Find(g_stroke));
+         Key(c, VK_DELETE);
+         bool strokeGone = Find(g_stroke) == nullptr;
+         WithKeys({ VK_CONTROL }, [&] { Key(c, 'Z'); });
+         bool strokeBack = Find(g_stroke) != nullptr;
++        Check(asked && answered && delSections, "Walk: Delete asks first in a Formalize window (not a Windows box), sectioned, dark title bar, Yes clicked in it", g_sectionInfo);
+         Check(copied && paste && del && undo && redo && strokeGone && strokeBack,
+               "Walk: Ctrl+C / Ctrl+V copy the Action Component, Delete removes, Ctrl+Z / Ctrl+Y undo and redo",
+               std::string(copied ? "" : "copy ") + (paste ? "" : "paste ") + (del ? "" : "delete ") + (undo ? "" : "undo ") + (redo ? "" : "redo ") +
+>              (strokeGone ? "" : "stroke delete ") + (strokeBack ? "" : "stroke undo") +
+<              (strokeGone ? "" : "stroke delete ") + (strokeBack ? "" : "stroke undo"));
++              " [n " + std::to_string(n) + " paste " + std::to_string(nPaste) + " sel " + std::to_string(nSel) + " del " + std::to_string(nDel) +
++              " undo " + std::to_string(nUndo) + " redo " + std::to_string(nRedo) + "]");
++    });
++
++    // "There are unsaved changes": a Formalize window with its 6 buttons in 2 rows of 3.
++    st.push_back([&] {
++        std::vector<float> xs, ys;
++        size_t buttons = 0;
++        bool owned = false, sections = false;
++        dialogs::g_testDialog = [&](Panel& p) {
++            owned = GetWindow(p.hwnd(), GW_OWNER) != nullptr;
++            sections = Sectioned(p); Shot("walk_unsaved_dialog", p.hwnd());
++            for (const Hit& h : p.ui.Hits()) if (h.id.rfind("btn:", 0) == 0) {
++                ++buttons;
++                if (std::find(xs.begin(), xs.end(), (float)h.r.l) == xs.end()) xs.push_back((float)h.r.l);
++                if (std::find(ys.begin(), ys.end(), (float)h.r.t) == ys.end()) ys.push_back((float)h.r.t);
++            }
++            AnswerDialog(p, L"Cancel");
++        };
++        dialogs::Unsaved u = dialogs::UnsavedChanges(S.win->hwnd());
++        dialogs::g_testDialog = [](Panel& p) { AnswerDialog(p); };
++        Check(owned && sections && buttons == 6 && xs.size() == 3 && ys.size() == 2 && u == dialogs::Unsaved::Cancel,
++              "Walk: \"There are unsaved changes\" is a Formalize window, dark title bar, 6 buttons in 2 rows of 3, Cancel clicked in it",
++              std::to_string(buttons) + " buttons, " + std::to_string(xs.size()) + " columns, " + std::to_string(ys.size()) + " rows, " + g_sectionInfo);
+     });
+ 
+     // Text: place and type.
+@@ 436|377
+         c.ResetView();
+         Check(clean && back, "Walk: undo takes everything the walk made back, and Select is active again",
+               std::to_string(CountNodes()) + " vs " + std::to_string(g_n0));
++        Check(dialogs::g_testDialogUnanswered.empty(), "Walk: every dialog was answered in its Formalize window (none left waiting)",
++              std::to_string(dialogs::g_testDialogUnanswered.size()) + " unanswered");
++        // every window with a title bar (main window, undocked panels) has the theme's frame, not Windows' white one
++        struct Count { int all = 0, themed = 0; } n;
++        EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM lp) -> BOOL {
++            const LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE);
++            if (!(st & WS_CHILD) && (st & WS_CAPTION) == WS_CAPTION) {
++                auto* c = (Count*)lp; ++c->all; if (frame::Applied(h)) ++c->themed;
++            }
++            return TRUE;
++        }, (LPARAM)&n);
++        Check(n.all > 0 && n.themed == n.all, "Walk: every Designer window's title bar is in the theme's (dark) frame, none white",
++              std::to_string(n.themed) + " of " + std::to_string(n.all) + " windows");
+     });
+ }
+ 
+@file Designer/Support/Files/Data/preset_gen.lua|changed|1|0
+@@ 2691|2691
+     { "Windows/Gear Profiles", "Gear Profiles" },
+     { "Windows/In-game Tests", "In-game Tests" },
+     { "Windows/Design Chooser", "Design Chooser" },
++    { "Windows/Prompts", "Prompts" },
+ }
+ 
+ function cat_setting_sample(spec)
+@file Designer/Tools/BarPath.cpp|changed|142|1
+@@ 2|2
+ #include "Core/Trace.h"
+ #include <algorithm>
+ #include <cmath>
++#include <queue>
+ 
+ namespace fz {
+ 
+@@ 69|68
+     return false;
+ }
+ 
++double DistToOutline(const std::vector<Vec2>& poly, Vec2 p) {
+     double best = 1e300;
++    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
++        Vec2 a = poly[j], ab = poly[i] - poly[j];
++        double l2 = ab.x * ab.x + ab.y * ab.y;
++        double t = l2 > 1e-12 ? std::clamp(((p - a).x * ab.x + (p - a).y * ab.y) / l2, 0.0, 1.0) : 0.0;
++        best = std::min(best, Dist(p, a + ab * t));
++    }
++    return best;
++}
++
++// How well a path runs through the middle: the smallest distance to the outline along its middle
++// part (the ends sit on the outline). -1 when it leaves the shape or misses the green / red point.
++double Clearance(const std::vector<Vec2>& poly, const std::vector<Vec2>& path, Vec2 S, Vec2 E, double size) {
++    if (path.size() < 2) return -1;
++    if (Dist(path.front(), S) > size * 0.02 || Dist(path.back(), E) > size * 0.02) return -1;
++    double c = 1e300;
++    const size_t n = path.size();
++    for (size_t i = 1; i + 1 < n; ++i) if (!InsideOrOn(poly, path[i], size * 0.002)) return -1;
++    for (size_t i = n / 8; i <= n - 1 - n / 8; ++i) c = std::min(c, DistToOutline(poly, path[i]));
++    return c;
++}
++
++// Any closed shape (triangles, diamonds, notches, rings): the inside is laid on a grid, each cell
++// knows its distance to the outline, and the route from the green point to the red one is the
++// cheapest where a step costs more the nearer it is to the outline. So it keeps to the middle
++// (the shape's ridge), goes round notches, and never leaves the shape. Then smoothed, kept inside.
++std::vector<Vec2> FieldPath(const std::vector<Vec2>& poly, Vec2 S, Vec2 E, int samples) {
++    FZ_TRACE();
++    std::vector<Vec2> out;
++    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
++    for (auto& p : poly) { x0 = std::min(x0, p.x); y0 = std::min(y0, p.y); x1 = std::max(x1, p.x); y1 = std::max(y1, p.y); }
++    const double size = std::max(x1 - x0, y1 - y0);
++    if (size <= 1e-9) return out;
++    const double h = size / 160.0;
++    const int W = (int)std::ceil((x1 - x0) / h) + 1, H = (int)std::ceil((y1 - y0) / h) + 1;
++    auto at = [&](int x, int y) { return Vec2{ x0 + (x + 0.5) * h, y0 + (y + 0.5) * h }; };
++    std::vector<double> clear((size_t)W * H, -1);
++    double maxC = 0;
++    for (int y = 0; y < H; ++y)
++        for (int x = 0; x < W; ++x) {
++            Vec2 c = at(x, y);
++            if (!InsidePoly(poly, c)) continue;
++            double d = DistToOutline(poly, c);
++            clear[(size_t)y * W + x] = d;
++            maxC = std::max(maxC, d);
++        }
++    if (maxC <= 0) return out;
++    auto nearestCell = [&](Vec2 p) {
++        int best = -1; double bd = 1e300;
++        for (int i = 0; i < W * H; ++i) if (clear[(size_t)i] >= 0) {
++            double d = Dist(at(i % W, i / W), p);
++            if (d < bd) { bd = d; best = i; }
++        }
++        return best;
++    };
++    const int a = nearestCell(S), b = nearestCell(E);
++    if (a < 0 || b < 0) return out;
++    std::vector<double> cost((size_t)W * H, 1e300);
++    std::vector<int> prev((size_t)W * H, -1);
++    using Item = std::pair<double, int>;
++    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
++    cost[(size_t)a] = 0; q.push({ 0, a });
++    const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
++    while (!q.empty()) {
++        auto [c, i] = q.top(); q.pop();
++        if (c > cost[(size_t)i]) continue;
++        if (i == b) break;
++        const int x = i % W, y = i / W;
++        for (int k = 0; k < 8; ++k) {
++            const int nx = x + dx[k], ny = y + dy[k];
++            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
++            const int j = ny * W + nx;
++            const double cl = clear[(size_t)j];
++            if (cl < 0) continue;
++            const double w = maxC / std::max(cl, h * 0.25);
++            const double nc = c + (k < 4 ? 1.0 : 1.41421356) * w * w;
++            if (nc < cost[(size_t)j]) { cost[(size_t)j] = nc; prev[(size_t)j] = i; q.push({ nc, j }); }
++        }
++    }
++    if (cost[(size_t)b] >= 1e300) return out;
++    std::vector<Vec2> route;
++    for (int i = b; i >= 0; i = prev[(size_t)i]) route.push_back(at(i % W, i / W));
++    std::reverse(route.begin(), route.end());
++    route.insert(route.begin(), S);
++    route.push_back(E);
++    // smooth out the grid's steps; a point only moves where it stays inside
++    for (int pass = 0; pass < 40; ++pass)
++        for (size_t i = 1; i + 1 < route.size(); ++i) {
++            Vec2 m = route[i] * 0.5 + (route[i - 1] + route[i + 1]) * 0.25;
++            if (InsidePoly(poly, m)) route[i] = m;
++        }
++    out = Resample(route, samples);
++    out.front() = S; out.back() = E;
++    return out;
++}
++
+ } // namespace
+ 
+ double NearestOnOutline(const Shape& s, Vec2 p, OutlinePos& out) {
+@@ 212|115
+     return v;
+ }
+ 
+>namespace {
+<std::vector<Vec2> MakeBarPath(const Shape& s, OutlinePos start, OutlinePos end, int samples) {
++// Bars and rings: the outline split at the two ends into two sides, the path through their middle.
++std::vector<Vec2> ChainPath(const Shape& s, OutlinePos start, OutlinePos end, int samples) {
+     FZ_TRACE();
+     std::vector<Vec2> path;
+     if (!s.closed || s.SegmentCount() < 2 || !start.Valid() || !end.Valid()) return path;
+@@ 310|211
+ }
+ } // namespace
+ 
++// The two ways, and the better one: the sides' middle where the shape is a bar (it is exact and
++// smooth there), the middle-of-the-shape route wherever that runs clearer of the outline (complex
++// shapes, where the two sides don't face each other) or the sides' middle fails.
++std::vector<Vec2> MakeBarPath(const Shape& s, OutlinePos start, OutlinePos end, int samples) {
++    FZ_TRACE();
++    if (!s.closed || s.SegmentCount() < 2 || !start.Valid() || !end.Valid()) return {};
++    auto outline = FlattenKeyed(s);
++    if (outline.size() < 3) return {};
+     std::vector<Vec2> poly;
+     for (auto& o : outline) poly.push_back(o.p);
++    const Vec2 S = s.SegmentPoint(start.segment, start.t), E = s.SegmentPoint(end.segment, end.t);
++    if (Dist(S, E) < 1e-9) return {};
++    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
++    for (auto& p : poly) { x0 = std::min(x0, p.x); y0 = std::min(y0, p.y); x1 = std::max(x1, p.x); y1 = std::max(y1, p.y); }
++    const double size = std::max(x1 - x0, y1 - y0);
++    std::vector<Vec2> chain = ChainPath(s, start, end, samples);
++    // Straight where it can be: when the straight line from green to red stays inside the shape
++    // (a diamond corner to corner, a triangle side to side, a straight bar) it is the path.
++    std::vector<Vec2> straight;
++    for (int i = 0; i < samples; ++i) straight.push_back(Lerp(S, E, (double)i / (samples - 1)));
++    // a bar's end sits in the middle of its cap: the sides' path counts as reaching the point
++    // when it starts on the same cap
++    std::vector<Vec2> chainChk = chain;
++    if (!chainChk.empty()) { chainChk.front() = S; chainChk.back() = E; }
++    const double cChain = Clearance(poly, chainChk, S, E, size);
++    const bool capped = !chain.empty() && Dist(chain.front(), S) <= size * 0.25 && Dist(chain.back(), E) <= size * 0.25;
++    const double cStraight = Clearance(poly, straight, S, E, size);
++    if (cStraight > size * 0.01) return straight;   // inside, not running along an edge
++    if (cChain >= 0 && capped) {
++        // quick: a bar's sides' path runs near the widest inside distance (half the bar's width),
++        // so the map isn't needed
++        double widest = 0;
++        const double g = size / 48.0;
++        for (double y = y0 + g / 2; y < y1; y += g)
++            for (double x = x0 + g / 2; x < x1; x += g)
++                if (InsidePoly(poly, { x, y })) widest = std::max(widest, DistToOutline(poly, { x, y }));
++        if (cChain >= widest * 0.6) return chain;
++    }
++    std::vector<Vec2> field = FieldPath(poly, S, E, samples);
++    const double cField = Clearance(poly, field, S, E, size);
++    if (cChain >= 0 && capped && cChain >= cField * 0.75) return chain;
++    if (cField >= 0) return field;
++    return chain;
++}
+ 
+ } // namespace fz
+@file Designer/Ui/Dialogs.cpp|changed|113|17
+@@ 1|1
+ #include "Ui/Dialogs.h"
+ #include "Core/Trace.h"
+ #include "Core/Paths.h"
++#include "Ui/Panel.h"
++#include "Ui/Theme.h"
++#include "Ui/WindowFrame.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <commctrl.h>
+ #include <shobjidl.h>
++#include <dwmapi.h>
+ #include <vector>
+ 
+ namespace fz::dialogs {
+ 
++// ------------------------------------------------------------ Formalize dialog
++// Questions are a Formalize window (a Panel in its own owned window, like the undocked
++// panels): the title row, the question, and the buttons in rows of up to 3 (6 buttons =
++// 2 rows of 3). Modal: the Designer waits; Esc or the window's close = Cancel, Enter = the
++// first button.
++namespace {
++class DialogPanel : public Panel {
++public:
++    DialogPanel(const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons)
++        : Panel(title, "dialog", false), text_(text), buttons_(buttons),
++          textH_(std::max(18.f, std::ceil(gfx::MeasureTextHeight(text, W - 2 * Pad, 13.f)))) {}
++    int result = -1;
++    bool done = false;
++    bool settled = false;   // painted at its final size
++    // Sections, top to bottom, each its own band (never overlapping, whatever the window size):
++    //   title row (the panel header) | question | divider | buttons (rows of up to 3)
++    static constexpr float W = 460.f, Pad = 18.f, BtnH = 30.f, Gap = 8.f;
++    int Cols() const { return (int)std::min<size_t>(3, std::max<size_t>(1, buttons_.size())); }
++    int Rows() const { return (int)((buttons_.size() + Cols() - 1) / Cols()); }
++    float ButtonsH() const { return Rows() * BtnH + (Rows() - 1) * Gap; }
++    // the whole window's client height (DIPs), known before the window exists
++    float NeededHeight() const { return 30.f + Pad + textH_ + Pad + 1.f + Pad + ButtonsH() + Pad; }
++    void Finish(int r) { result = r; done = true; }
++protected:
++    void Paint(Gfx& g, const Rect& c) override {
++        const Theme& t = T();
++        g.FillRect(c, t.panel);
++        settled = true;
++        // question section
++        const float th = textH_;
++        Rect q{ c.l + Pad, c.t + Pad, c.r - Pad, c.t + Pad + th };
++        g.Text(text_, q, 13.f, t.text, Align::Left, false, false, true);
++        // divider between the question and the buttons
++        const float dy = q.b + Pad + 0.5f;
++        g.Line({ c.l, dy }, { c.r, dy }, t.border);
++        // button section, rows of up to 3
++        const int cols = Cols();
++        const float bw = (float)((c.W() - 2 * Pad - (cols - 1) * Gap) / cols);
++        const float top = dy + 0.5f + Pad;
++        for (size_t i = 0; i < buttons_.size(); ++i) {
++            int row = (int)i / cols, col = (int)i % cols;
++            Rect r{ c.l + Pad + col * (bw + Gap), top + row * (BtnH + Gap), 0, 0 };
++            r.r = r.l + bw; r.b = r.t + BtnH;
++            std::wstring label = buttons_[i];
++            for (size_t k; (k = label.find(L"&&")) != std::wstring::npos;) label.replace(k, 2, L"&");
++            ui.Button(g, r, label, [this, i] { Finish((int)i); }, i == 0);
++        }
++    }
++    bool Key(UINT vk, int, bool down) override {
++        if (!down) return false;
++        if (vk == VK_ESCAPE) { Finish(-1); return true; }
++        if (vk == VK_RETURN) { Finish(0); return true; }
+         return false;
+     }
++    LRESULT Message(UINT m, WPARAM, LPARAM, bool& handled) override {
++        if (m == WM_CLOSE) { Finish(-1); handled = true; return 0; }
++        handled = false;
++        return 0;
++    }
++private:
++    std::wstring text_;
++    std::vector<std::wstring> buttons_;
++    float textH_;
++};
+ } // namespace
+ 
+ int Choose(HWND owner, const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons) {
+     FZ_TRACE();
+     if (g_testInfo) { g_testInfoSeen.push_back(text); return 0; }
+>    DialogPanel d(title, text, buttons);
+>    // made like an undocked panel: a child of the Designer first, then its own window owned by it
+>    HWND h = d.Create(owner ? owner : GetDesktopWindow());
+>    if (!h) return -1;
+>    ShowWindow(h, SW_HIDE);
+>    SetParent(h, nullptr);
+>    SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN);
+>    SetWindowLongPtrW(h, GWLP_HWNDPARENT, (LONG_PTR)owner);
+>    SetWindowTextW(h, (L"Formalize Designer \u2014 " + title).c_str());
+>    frame::Apply(h);
+>    const float sc = (owner ? GetDpiForWindow(owner) : GetDpiForSystem()) / 96.f;
+>    // created at its final size: the client is exactly its sections (title row, question, divider, buttons)
+>    RECT o{};
+>    if (owner) GetWindowRect(owner, &o); else SystemParametersInfoW(SPI_GETWORKAREA, 0, &o, 0);
+>    const UINT dpi = (UINT)std::lround(sc * 96.f);
+<    std::vector<TASKDIALOG_BUTTON> b;
+<    for (size_t i = 0; i < buttons.size(); ++i) b.push_back({ (int)(100 + i), buttons[i].c_str() });
+<    TASKDIALOGCONFIG c{ sizeof c };
+<    c.hwndParent = owner;
+<    c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+<    c.pszWindowTitle = L"Formalize Designer";
+<    c.pszMainInstruction = title.c_str();
+<    c.pszContent = text.c_str();
+<    c.cButtons = (UINT)b.size();
+<    c.pButtons = b.data();
+<    c.nDefaultButton = 100;
+<    int pressed = -1;
+<    if (FAILED(TaskDialogIndirect(&c, &pressed, nullptr, nullptr))) {
+<        // Fallback if the task dialog isn't available.
+<        return MessageBoxW(owner, (title + L"\n\n" + text).c_str(), L"Formalize Designer", MB_OKCANCEL) == IDOK ? 0 : -1;
++    RECT want{ 0, 0, (LONG)std::lround(DialogPanel::W * sc), (LONG)std::lround(d.NeededHeight() * sc) };
++    AdjustWindowRectExForDpi(&want, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE), dpi);
++    const int w = want.right - want.left, hh = want.bottom - want.top;
++    SetWindowPos(h, HWND_TOP, o.left + ((o.right - o.left) - w) / 2, o.top + ((o.bottom - o.top) - hh) / 2, w, hh,
++                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
++    RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME);
++    DwmFlush();   // on screen as drawn before anything goes on
++    SetForegroundWindow(h);
++    SetFocus(h);
++    // Self-test: answered through the window's own buttons; never a modal wait (an unanswered
++    // dialog is recorded and closes as Cancel).
++    if (g_testDialog) {
++        g_testDialogSeen.push_back(text);
++        g_testDialog(d);
++        if (!d.done) g_testDialogUnanswered.push_back(text);
++        return d.done ? d.result : -1;
+     }
+>    const bool ownerWasOn = owner && IsWindowEnabled(owner);
+>    if (ownerWasOn) EnableWindow(owner, FALSE);
+<    if (pressed == IDCANCEL) return -1;
+<    return pressed - 100;
++    MSG m;
++    bool quit = false;
++    WPARAM quitCode = 0;
++    while (!d.done) {
++        BOOL got = GetMessageW(&m, nullptr, 0, 0);
++        if (got <= 0) { quit = true; quitCode = m.wParam; break; }
++        TranslateMessage(&m);
++        DispatchMessageW(&m);
++    }
++    if (ownerWasOn) EnableWindow(owner, TRUE);
++    ShowWindow(h, SW_HIDE);
++    if (owner) SetForegroundWindow(owner);
++    if (quit) PostQuitMessage((int)quitCode);
++    return d.result;
+ }
+ 
+ Unsaved UnsavedChanges(HWND owner) {
+@file Designer/Ui/Dialogs.h|changed|7|0
+@@ 5|5
+ #include <vector>
+ #include <functional>
+ #include <windows.h>
++
++namespace fz { class Panel; }
+ 
+ namespace fz::dialogs {
+ 
+@@ 23|21
+ inline bool g_testInfo = false;          // Info / Choose answer their first button at once ...
+ inline std::vector<std::wstring> g_testInfoSeen;   // ... and keep what they said
+ inline std::wstring g_testFolder;        // PickFolder
++// Self-test: called with each Formalize dialog window as it opens (it can click a button through
++// the window's own controls); the dialog then returns at once if a button was pressed.
++inline std::function<void(Panel&)> g_testDialog;
++inline std::vector<std::wstring> g_testDialogSeen;
++inline std::vector<std::wstring> g_testDialogUnanswered;   // dialogs the test's hook left open
+ Unsaved UnsavedChanges(HWND owner);
+ bool Confirm(HWND owner, const std::wstring& title, const std::wstring& question);
+ int Choose(HWND owner, const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons);
+@file Designer/Ui/MainWindow.cpp|changed|4|0
+@@ 11|11
+ #include "Tools/Tool.h"
+ #include "Ui/Cursors.h"
+ #include "Ui/Dialogs.h"
++#include "Ui/WindowFrame.h"
+ #include "Ui/GoToId.h"
+ #include "Ui/Theme.h"
+ #include <algorithm>
+@@ 65|64
+     }
+     hwnd_ = CreateWindowExW(WS_EX_ACCEPTFILES, kClass, L"Formalize Designer", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                             wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top, nullptr, nullptr, GetModuleHandleW(nullptr), this);
++    frame::Install();
++    frame::Apply(hwnd_);
+     if (!hwnd_) return false;
+     scale_ = GetDpiForWindow(hwnd_) / 96.f;
+     app().mainWnd = hwnd_;
+@@ 249|246
+     SetWindowLongPtrW(h, GWLP_HWNDPARENT, (LONG_PTR)hwnd_);   // owned: stays above the Designer, minimises with it
+     SetWindowTextW(h, (L"Formalize Designer \u2014 " + p->Title()).c_str());
+     SetWindowPos(h, nullptr, fr.left, fr.top, fr.right - fr.left, fr.bottom - fr.top, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
++    frame::Apply(h);   // its title bar in Formalize's colours
+     settings::Set("float." + p->Section() + ".on", true);
+     Layout();
+     RefreshAll();
+@file Designer/Ui/StorePanel.cpp|changed|2|0
+@@ 15|15
+ #include "Core/Report.h"
+ #include "Export/Export.h"
+ #include "Ui/Dialogs.h"
++#include "Ui/WindowFrame.h"
+ #include "Ui/PopupMenu.h"
+ #include "Ui/Theme.h"
+ #include <d2d1.h>
+@@ 78|77
+         HWND h = hwnd();
+         SetParent(h, nullptr);
+         SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN);
++        frame::Apply(h);
+         SetWindowLongPtrW(h, GWLP_HWNDPARENT, (LONG_PTR)owner);   // owned: above the Designer, minimises with it
+         SetWindowTextW(h, L"Formalize Designer User Content Store");
+         RECT o{};
+@file Designer/Ui/Theme.cpp|changed|3|1
+@@ 1|1
+ #include "Ui/Theme.h"
++#include "Ui/WindowFrame.h"
+ #include "Core/Trace.h"
+ 
+ namespace fz {
+@@ 63|62
+ void SetTheme(const std::string& id) {
+     FZ_TRACE();
+     for (size_t i = 0; i < All().size(); ++i)
+>        if (All()[i].id == id) { g_active = i; frame::ApplyAll(); return; }
+<        if (All()[i].id == id) { g_active = i; return; }
+     g_active = 0;
++    frame::ApplyAll();
+ }
+ 
+ void SetCustomAccent(Color c) {
+@file Designer/Ui/WindowFrame.cpp|new|60|0
+@@ 1|1
++#include "Ui/WindowFrame.h"
++#include "Ui/Theme.h"
++#include "Core/Trace.h"
++#include <dwmapi.h>
++
++namespace fz::frame {
++namespace {
++HHOOK g_hook = nullptr;
++const wchar_t* kStamp = L"FormalizeFrame";
++
++COLORREF Ref(const Color& c) {
++    auto b = [](float v) { return (BYTE)(v < 0 ? 0 : v > 1 ? 255 : (int)(v * 255.f + 0.5f)); };
++    return RGB(b(c.r), b(c.g), b(c.b));
++}
++float Luma(const Color& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
++
++LRESULT CALLBACK CbtProc(int code, WPARAM wp, LPARAM lp) {
++    if (code == HCBT_ACTIVATE) Apply((HWND)wp);
++    return CallNextHookEx(g_hook, code, wp, lp);
++}
++BOOL CALLBACK EachWindow(HWND h, LPARAM) { RemovePropW(h, kStamp); Apply(h); return TRUE; }
++} // namespace
++
++bool IsDark() { return Luma(T().header) < 0.5f; }
++
++bool Applied(HWND h) { return h && GetPropW(h, kStamp) == (HANDLE)(ULONG_PTR)(Ref(T().header) + 1); }
++
++void Apply(HWND h) {
++    FZ_TRACE();
++    if (!h || !IsWindow(h)) return;
++    const LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
++    if ((style & WS_CHILD) || (style & WS_CAPTION) != WS_CAPTION) return;
++    // once per theme (the stamp is the theme's header colour)
++    const COLORREF header = Ref(T().header);
++    const HANDLE stamp = (HANDLE)(ULONG_PTR)(header + 1);
++    if (GetPropW(h, kStamp) == stamp) return;
++    SetPropW(h, kStamp, stamp);
++    BOOL dark = IsDark() ? TRUE : FALSE;
++    if (FAILED(DwmSetWindowAttribute(h, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark)))
++        DwmSetWindowAttribute(h, 19 /* the same, Windows 10 before 20H1 */, &dark, sizeof dark);
++    // the frame is drawn again with the new colours
++    if (IsWindowVisible(h)) {
++        const bool active = GetActiveWindow() == h;
++        SendMessageW(h, WM_NCACTIVATE, active ? FALSE : TRUE, 0);
++        SendMessageW(h, WM_NCACTIVATE, active ? TRUE : FALSE, 0);
++        SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++    }
++}
++
++void ApplyAll() {
++    FZ_TRACE();
++    EnumThreadWindows(GetCurrentThreadId(), EachWindow, 0);
++}
++
++void Install() {
++    FZ_TRACE();
++    if (!g_hook) g_hook = SetWindowsHookExW(WH_CBT, CbtProc, nullptr, GetCurrentThreadId());
++}
++
++} // namespace fz::frame
+@file Designer/Ui/WindowFrame.h|new|16|0
+@@ 1|1
++// Title bars (the window frame Windows draws: minimise / maximise / close) in Formalize's
++// colours on every top-level window of the Designer: the main window, undocked panels, the
++// Formalize dialogs, the text prompt, the store window and the system's file dialogs.
++// Made for Windows 10: a dark Formalize theme gets Windows' dark frame (DWM's immersive dark mode,
++// Windows 10 1809 and later), a light theme the light one. Applied as each window activates (a
++// thread hook) and again to every window when the theme changes.
++#pragma once
++#include <windows.h>
++
++namespace fz::frame {
++void Install();          // once, at start (the UI thread)
++void Apply(HWND h);      // one window now (top-level windows with a caption)
++void ApplyAll();         // every window of this thread (after a theme change)
++bool IsDark();           // the active theme wants a dark frame
++bool Applied(HWND h);    // h's title bar has the active theme's frame
++}

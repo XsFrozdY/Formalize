@@ -199,6 +199,8 @@ struct OutLayer {
     int margin[4] = {-1, -1, -1, -1};   // style.margin "L,T,R,B" (-1 = the default)
     NineSlice nine;                     // shape layers of a parent with stretch = fit
     int segments = 0;                   // bars: bar.segments (tick lines), 0 = none
+    uint32_t markColor = 0xFFFFFF, markFifth = 0x3CC9FF;   // COLORREF: bar.segments.color, bar.segments.fifth
+    std::wstring marksSvg, haloSvg;     // the segments' marks; the warning glow in the bar's own shape
     std::wstring auraStyle;             // auras: bars or icons
     std::wstring auraBack;              // auras: grow, each or none (the background)
     int ease = 0;                       // bars: how long a new value takes, ms (XP bars 1000)
@@ -250,6 +252,7 @@ struct OutParent {
     double drawnX = 0, drawnY = 0;      // its box's top left as drawn (without the stroke)
     std::wstring stretch;               // fit or scroll (empty = none); windows default to fit
     // Formalize 1.9: anchors (anchor.point / anchor.to / anchor.x / anchor.y) and "Movable in game"
+    std::wstring flashSvg;              // Player Frames: the Widget's outline, for the combat flash
     std::wstring anchorPoint;           // CENTER, TOPLEFT, ... (empty = no anchor: placed by its top left)
     std::wstring anchorTo;              // the Designer ID of the Widget it hangs on (empty = the screen)
     bool anchorHasX = false, anchorHasY = false;
@@ -378,6 +381,12 @@ bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& path, 
 double FillLean(const std::vector<const Shape*>& regions, const Shape& path, bool atEnd);
 // The front's lean (radians from square across the line) at that fraction of the fill.
 double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& path, double fraction);
+// The n - 1 cuts that part a bar into n equal parts, each from edge to edge the way the fill's front lies there.
+// path null: the bar fills from left to right.
+struct Mark { Pt a, b; bool fifth = false; };
+std::vector<Mark> BarMarks(const std::vector<const Shape*>& regions, const Shape* path, int n);
+constexpr double kMarkEdge = 3.0, kMarkLine = 1.3, kMarkFifth = 2.4;   // the dark edge of a mark, its line, the line of every fifth
+constexpr uint32_t kMarkColor = 0xFFFFFF, kMarkFifthColor = 0x3CC9FF, kMarkEdgeColor = 0x0A0705;   // COLORREF: white, gold, near black
 
 // ---------------------------------------------------------------- Build.cpp
 // disableHidden: parents and layers whose eye is closed get disabled = true; otherwise they are exported as normal.
@@ -423,6 +432,12 @@ std::vector<bool> InsideMask(const OutLayer& l, int w, int h, double inset);
 bool LargestRect(const std::vector<bool>& cells, int w, int h, int out[4]);
 // 64x64 32-bit TGA (top-left origin): white where the shape is, transparent elsewhere (4x4 samples per pixel).
 std::string MaskTga(const OutLayer& l);
+// White, for the addon to colour: the outline of these shapes with a soft edge around (kHaloPad px more on every side).
+constexpr int kHaloPad = 10;
+std::wstring HaloSvg(const std::vector<const OutLayer*>& layers, int x0, int y0, int x1, int y1, double inside);
+// The marks of an XP bar (BarMarks), kMarkPad px more on every side.
+constexpr int kMarkPad = 4;
+std::wstring MarksSvg(const OutLayer& l);
 
 // ---------------------------------------------------------------- WowFind.cpp
 // Finds <folder>\...\Interface\AddOns\Formalize_Addon (case-insensitive, breadth first, limited depth).

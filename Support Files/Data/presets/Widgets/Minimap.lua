@@ -1,4 +1,4 @@
--- the mini map in a square box
+-- the mini map in the look's own shape
 function minimap(S, x, y, s)
     local L, cx = {}, x + s / 2
     if S.base == "Plume" or S.base == "Halo" or S.base == "Regal" or S.base == "Vesper" then
@@ -29,7 +29,7 @@ function minimap(S, x, y, s)
             L[#L + 1] = shape("Mini Map", S.base == "Bastion" and chamfer(cx - d / 2, y + 29, cx + d / 2, y + 29 + d, d * 0.16)
                 or poly({ cx - d / 2 + d * 0.2, y + 29 }, { cx + d / 2, y + 29 }, { cx + d / 2, y + 29 + d * 0.8 }, { cx + d / 2 - d * 0.2, y + 29 + d }, { cx - d / 2, y + 29 + d }, { cx - d / 2, y + 29 + d * 0.2 }),
                 rgb("#3A5A40"), S.accent, 1.5, VISUAL, { role = "minimap", ["map.shape"] = "custom" })
-        else L[#L + 1] = param("Mini Map", "square", cx - d / 2, y + 29, cx + d / 2, y + 29 + d, rgb("#3A5A40"), S.accent, 1.5, { role = "minimap", ["map.shape"] = "square" }) end
+        else L[#L + 1] = shape("Mini Map", S:outline(cx - d / 2, y + 29, cx + d / 2, y + 29 + d), rgb("#3A5A40"), S.accent, 1.5, VISUAL, { role = "minimap", ["map.shape"] = "custom" }) end
         L[#L + 1] = label("Clock Text", cx - d / 2, y + s - 25, cx - 10, y + s - 5, "{clock.time}", 12, "LEFT")
         L[#L + 1] = label("Coordinates Text", cx - 10, y + s - 25, cx + d / 2, y + s - 5, "{map.coords}", 11, "RIGHT", SUB)
         append(L, settings_button(S, x + s - 27, y + s - 26, 20))

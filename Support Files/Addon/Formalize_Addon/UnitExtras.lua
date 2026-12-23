@@ -69,19 +69,34 @@ local function UpdateCastIcons(unit)
 end
 
 -------------------------------------------------------------------- the combat flash
-local flashes = setmetatable({}, { __mode = "k" })   -- frame -> overlay texture
+-- It has the Widget's own shape: the exporter draws its outline (p.flash). A design without that picture,
+-- and Components that flash one by one, use the pictures they are made of.
+local flashes = setmetatable({}, { __mode = "k" })   -- frame -> its red pictures
 
 local function Overlay(frame)
-    local t = flashes[frame]
-    if not t then
-        t = frame:CreateTexture(nil, "OVERLAY", nil, 7)
-        t:SetAllPoints(frame)
-        t:SetColorTexture(1, 0.15, 0.1, 1)
+    local list = flashes[frame]
+    if list then return list end
+    list = {}
+    flashes[frame] = list
+    local function add(over, layout, pic, l)
+        local host = CreateFrame("Frame", nil, over)
+        host:SetAllPoints(over)
+        host:SetFrameLevel(math.max(over:GetFrameLevel() + 11, tonumber(over.FormalizeTopLevel) or 0))
+        local t = R.OwnShape(host, over, layout, pic, l)
+        if not t then return end
+        t:SetVertexColor(1, 0.15, 0.1)
         if t.SetBlendMode then t:SetBlendMode("ADD") end
         t:SetAlpha(0)
-        flashes[frame] = t
+        list[#list + 1] = t
     end
-    return t
+    local p = frame.FormalizeDef
+    if p and type(p.flash) == "table" then add(frame, frame.FormalizeLayout, p.flash) return list end
+    for _, lf in ipairs(p and frame.FormalizeLayerFrames or { frame }) do
+        local l = lf.FormalizeLayerDef
+        local pic = l and (type(l.glow) == "table" and l.glow or type(l.svg) == "string" and { svg = l.svg })
+        if pic then add(lf, frame.FormalizeLayout or lf.FormalizeLayout or l.layout or {}, pic, l) end
+    end
+    return list
 end
 
 local function UsesPlayer(l)
@@ -117,7 +132,7 @@ driver:SetScript("OnUpdate", function()
     local t = (GetTime() - started)
     local a = 0
     if t < 1.5 then a = 0.45 * math.abs(math.sin(t / 1.5 * math.pi * 3)) end   -- three pulses
-    for _, f in ipairs(targets) do Overlay(f):SetAlpha(a) end
+    for _, f in ipairs(targets) do for _, t in ipairs(Overlay(f)) do t:SetAlpha(a) end end
     if t >= 1.5 then started = nil end
 end)
 

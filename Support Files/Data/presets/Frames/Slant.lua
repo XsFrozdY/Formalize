@@ -6,11 +6,11 @@ function FRAME.Slant(S, unit, W, H, o)
         L[#L + 1] = does(flat("Accent Edge", para(x, s, s + 4, 0, H), S.accent), "accent")
         L[#L + 1] = label("Name Text", s + 8, 2, W - 56, 16, tok(unit, "name"), 11, "LEFT")
         L[#L + 1] = label("Level Text", W - 56, 2, W - 8, 16, tok(unit, "level"), 11, "RIGHT", LEVEL)
-        local n, a, e = para(x, s + 7, W - 5, 18, 32)
+        local n, a, e = para(x, s + 7, W - 38, 18, 32)
         L[#L + 1] = ubar("health", unit, n, a, e)
         n, a, e = para(x, s + 7, W - 5, 35, H - 4)
         L[#L + 1] = ubar("power", unit, n, a, e)
-        L[#L + 1] = label("Health Percent", x(s + 7, 32) + 10, 18, x(W - 5, 32) - 6, 32, tok(unit, "health.percent"), 10, "RIGHT")
+        L[#L + 1] = label("Health Percent", x(W - 38, 18) + 2, 18, x(W - 5, 32), 32, tok(unit, "health.percent"), 10, "RIGHT")
     else
         -- two leaning stripes run down the left edge
         L[#L + 1] = does(flat("Accent Edge", para(x, s, s + 7, 0, H), S.accent), "accent")

@@ -48,6 +48,7 @@ X.Define("nameplate", {
             f.fill:SetColorTexture(1, 1, 1, 0.85)
             f.fill:SetPoint("TOPLEFT", 2, -2)
             f.fill:SetPoint("BOTTOMLEFT", 2, 2)
+            if S.Style and S.Style.MaskShape then S.Style.MaskShape(f.fill, f, S.Style.Kit and S.Style.Kit(e.layout)) end
             f.name = X.Text({ lf = f, opts = e.opts }, 10)
             f.name:SetPoint("BOTTOM", f, "TOP", 0, 1)
             looks[plate] = f

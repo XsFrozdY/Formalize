@@ -3,6 +3,8 @@
 #include "Ui/Bars.h"
 #include "Core/Trace.h"
 #include "App.h"
+#include "Ui/Tutorial.h"
+#include "Ui/UpdateWindow.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
 #include "Ui/Dialogs.h"
@@ -35,8 +37,14 @@ void TopBarPanel::Paint(Gfx& g, const Rect& c) {
     g.Text(L"Universal Interface Designer for WoW Forever", { c.l + 54, c.t + 30, c.l + 340, c.t + 48 }, 11.f, t.muted);
     toolbarL = c.l + 350;
     // Help / Options on the right.
-    Rect ob{ c.r - 44, c.t + 10, c.r - 8, c.t + 46 };
-    Rect hb{ ob.l - 40, ob.t, ob.l - 4, ob.b };
+    Rect ub{ c.r - 44, c.t + 10, c.r - 8, c.t + 46 };
+    Rect ob{ ub.l - 40, ub.t, ub.l - 4, ub.b };
+    ui.IconButton(g, ub, "update", L"Update", [this] { update::Ask(hwnd()); }, false, true,
+                  update::Available() ? L"Something new is ready for Formalize: click to see what." : L"Looks for a new version of the Designer, the addon and the store.");
+    if (update::Available()) g.FillCircle({ ub.r - 6, ub.t + 6 }, 5, t.danger);
+    Rect tb{ ob.l - 40, ob.t, ob.l - 4, ob.b };
+    ui.IconButton(g, tb, "tutorial", L"Tutorial", [] { tutorial::Ask(); }, tutorial::Running(), true, L"Takes you through every tool and its settings, step by step.");
+    Rect hb{ tb.l - 40, ob.t, tb.l - 4, ob.b };
     ui.IconButton(g, hb, "help", L"Help", [] {
         app().opt.help = !app().opt.help;
         tooltip::SetEnabled(app().opt.help);

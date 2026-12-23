@@ -1,5 +1,6 @@
 // The program's own options as rows.
 #include "Ui/Rows/Rows.h"
+#include "Core/Shortcuts.h"
 
 namespace fz {
 
@@ -85,6 +86,22 @@ double PropertiesPanel::DrawOption(Gfx& g, const PropRow& row, double y, const R
             ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         });
         return used + 30;
+    }
+    if (spec == "keys") {
+        double at = y;
+        for (auto& c : shortcuts::All()) {
+            const std::string id = c.id, key = shortcuts::Key(id);
+            const bool waits = keyFor_ == id;
+            g.Text(c.label, { r.l, at, r.r - 126, at + 26 }, 12.5f, t.text);
+            ui.Button(g, { r.r - 120, at + 1, r.r, at + 25 }, waits ? L"Press a key\u2026" : key.empty() ? L"None" : Widen(key), [this, id] {
+                keyFor_ = keyFor_ == id ? "" : id;
+                SetFocus(hwnd());
+                Invalidate();
+            }, waits, true, row.tip);
+            at += 28;
+        }
+        ui.Button(g, { r.l, at + 2, r.r, at + 28 }, L"Back to the usual keys", [this] { keyFor_.clear(); shortcuts::Reset(); app().Refresh(); });
+        return at + 34 - y;
     }
     if (spec == "assoc") {
         bool on = fileassoc::IsRegistered();

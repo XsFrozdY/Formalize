@@ -21,6 +21,11 @@ std::vector<Choice> Choices();          // kept in Support Files\Settings\store_
 const Choice* Of(const std::vector<Choice>& all, const std::string& slot);
 void Choose(const Choice& c);           // replaces what the line had
 void Clear(const std::string& slot);    // "" = every line
+// What the entry pages add: a Widget or Window goes to the first line it fits that is still free (or one of its
+// own when a UI doesn't need that kind), a Component to one of its own. Returns the lines it took.
+int Add(const Choice& part, const std::string& type, bool component);
+bool Added(const std::string& entry, const std::string& part);
+void Remove(const std::string& entry, const std::string& part);
 int Filled();                           // how many lines have a part
 bool Full();
 

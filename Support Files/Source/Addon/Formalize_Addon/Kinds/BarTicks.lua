@@ -2,10 +2,12 @@
 local R = Formalize.Render
 
 ---------------------------------------------------------------------------
--- Bar segments: 1 px tick lines (kit accent) cutting a bar into n equal parts, drawn over the
--- fill along the bar (sliced bars: at k/n along the path). `segments` on the layer.
--- Only XP bars (the player's and the pet's) have segments, and only 20 or none (Addition.md): the
+-- Bar segments: the 20 "bars" of a level. The exporter draws their marks as one picture of the bar's own
+-- shape (marks = { svg, pad }): white lines, every fifth thicker and golden, never in the bar's own colour.
+-- They lie above everything else the bar shows, so "I'm 8 bars in" is counted at a glance.
+-- Only XP bars (the player's and the pet's) have them, and only 20 or none (Addition.md): the
 -- layer's choice (none written: 20) unless the player has switched the setting xp.segments.
+-- Designs exported before the marks were pictures get plain lines along the bar.
 ---------------------------------------------------------------------------
 R.ticks = {}
 
@@ -44,7 +46,8 @@ function R.DrawTicks(t)
         end
         n = on and 20 or 0
     end
-    local r, g, b = R.KitAccent(R.Kit(t.layout))
+    if t.pic then t.pic:SetShown(n > 0) t.n = n return end
+    local r, g, b = 1, 1, 1
     for i = 1, math.max(n - 1, #t.tex) do
         local line = t.tex[i]
         local cx, cy, across, vertical
@@ -54,7 +57,8 @@ function R.DrawTicks(t)
                 line = t.holder:CreateTexture(nil, "OVERLAY")
                 t.tex[i] = line
             end
-            line:SetColorTexture(r, g, b, 0.9)
+            if i % 5 == 0 then r, g, b = 1, 0.79, 0.24 else r, g, b = 1, 1, 1 end
+            line:SetColorTexture(r, g, b, 1)
             line:ClearAllPoints()
             line:SetPoint("CENTER", t.lf, "TOPLEFT", cx, -cy)
             if vertical then line:SetSize(across, 1) else line:SetSize(1, across) end
@@ -66,13 +70,30 @@ function R.DrawTicks(t)
     t.n = n
 end
 
+-- A picture of a layer's own shape with some room around it ({ svg, pad }) over the layer, whatever its size or turn.
+function R.OwnShape(host, over, layout, pic, l)
+    local pad, q = tonumber(pic.pad) or 0, over.FormalizeQ
+    host.FormalizeQ = q
+    local t = R.MakeVector(host, layout, pic.svg, "OVERLAY", true)
+    if not t then return nil end
+    if q and l then
+        t:SetPoint("CENTER", over, "CENTER")
+        t:SetSize((tonumber(l.w) or 100) + pad * 2, (tonumber(l.h) or 100) + pad * 2)
+    else
+        t:SetPoint("TOPLEFT", over, "TOPLEFT", -pad, pad)
+        t:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT", pad, -pad)
+    end
+    return t
+end
+
 local function AddTicks(lf, layout, l, widget, source)
     local xp = source == "uf.player.xp" or source == "uf.pet.xp" or source == "pet.xp"
     if not xp then return end
     local holder = CreateFrame("Frame", nil, lf)
     holder:SetAllPoints(lf)
-    holder:SetFrameLevel(lf:GetFrameLevel() + 8)
+    holder:SetFrameLevel(lf:GetFrameLevel() + 11)   -- (above the fill, rested XP, Effects, outline and spark)
     local t = { lf = lf, l = l, layout = layout, widget = widget, holder = holder, tex = {}, xp = xp }
+    if type(l.marks) == "table" then t.pic = R.OwnShape(holder, lf, layout, l.marks, l) end
     R.ticks[#R.ticks + 1] = t
     R.DrawTicks(t)
 end

@@ -5,6 +5,7 @@
 #pragma once
 #include "Store/Client.h"
 #include "Store/Pages.h"
+#include "Store/CodeLog.h"
 #include "Store/SafeText.h"
 #include "Ui/Panel.h"
 #include <map>
@@ -33,7 +34,17 @@ public:
     std::wstring search_, userSearch_;
     std::string userSection_ = "All", userSort_ = "A-Z";
     std::string entryId_, user_, tree_ = "News", part_ = "Designer", postId_;
-    std::vector<store::safetext::Block> postBlocks_;
+    std::vector<store::safetext::Block> postBlocks_;      // the open post's words
+    struct Piece { std::vector<store::safetext::Block> words; std::string picture; std::wstring caption; };
+    std::vector<Piece> postPieces_;                       // and its words and pictures in their order
+    std::string codeText_, codeSay_;                      // what the update changed (Store/CodeLog.h)
+    std::vector<store::codelog::File> codeFiles_;
+    std::vector<store::codelog::Row> codeRows_;
+    bool codeOpen_ = false;
+    int codeFile_ = -1;
+    void OpenCode();
+    void OpenCodeFile(int i);
+    void ClosePost();
     std::vector<std::string> likedBy_;
     struct Comment { std::string login, time; std::vector<store::safetext::Block> text; };
     std::vector<Comment> comments_;
@@ -74,6 +85,7 @@ public:
     bool UploadAllowed(const std::wstring& folder, std::wstring& why);
     void MakeStoreMade();
     void ChoosePart(const std::string& slot, const Rect& at);   // the UI builder: a menu of what the store has for this line
+    void AddToBuilder(const store::Entry& e, const std::string& part, const std::string& name, const std::string& type, bool component);   // or takes it off
     void FinishBuild(bool share);                               // makes the UI: opens it, or sends it to the store
     void StartSignIn();
     void OpenPost(const std::string& id);
@@ -99,6 +111,12 @@ private:
 
     void PaintTop(Gfx& g, const Rect& r);
     void PaintHome(Gfx& g, Rect r);
+    double PaintPosts(Gfx& g, const Rect& r);                   // Ui/StorePages/Posts.cpp
+    double PaintPost(Gfx& g, const Rect& r, const store::pages::Post& p);
+    double PaintCode(Gfx& g, const Rect& r);
+    void WantPicture(const store::pages::Post& p, const std::string& file);
+    double Picture(Gfx& g, const store::pages::Post& p, const std::string& file, const Rect& box, bool fill);
+    Rect body_;                                                 // what shows of the page
     void PaintGenerated(Gfx& g, Rect r);
     void PaintUsers(Gfx& g, Rect r);
     void PaintUser(Gfx& g, Rect r);

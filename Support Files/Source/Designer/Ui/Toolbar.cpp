@@ -13,6 +13,7 @@
 #include "Data/CheckDesign.h"
 #include "Core/Paths.h"
 #include "Core/Settings.h"
+#include "Core/Shortcuts.h"
 #include "Core/Text.h"
 #include "Export/Export.h"
 #include "Lua/AddonTester.h"
@@ -34,7 +35,7 @@ void ToolbarPanel::ShowLoadMenu(const Rect& anchor) {
     FZ_TRACE();
     std::vector<MenuItem> items;
     MenuItem latest; latest.label = L"Load Latest"; latest.value = "#latest"; latest.hint = L""; items.push_back(latest);
-    MenuItem disk; disk.label = L"Load From Disk..."; disk.value = "#disk"; disk.hint = L"Ctrl+O"; items.push_back(disk);
+    MenuItem disk; disk.label = L"Load From Disk..."; disk.value = "#disk"; disk.hint = Widen(shortcuts::Key("load")); items.push_back(disk);
     auto recent = settings::RecentFiles();
     if (!recent.empty()) {
         items.push_back(MenuItem::Sep());
@@ -81,7 +82,7 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     };
     for (auto& tl : tools) {
         ToolId id = tl.id;
-        button(tl.icon, tl.name, tl.tip, [id] { app().SetTool(id); }, a.tool == id);
+        button(tl.icon, tl.name, tl.tip + shortcuts::Hint(tl.icon), [id] { app().SetTool(id); }, a.tool == id);
     }
     Rect er{ x, y, x + kBtn, y + kBtn };
     button("element", L"Element", L"Ready-made parts from Support Files\\Presets\\Elements.", [this, er] { elements::ShowElementMenu(hwnd(), ToScreen(er)); });
@@ -90,10 +91,10 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     divider();
     // Project
     button("new", L"New", L"Starts a new project (asks first when there are unsaved changes).", [] { app().New(); });
-    button("save", L"Save", L"Saves as .fpf (Ctrl+S).", [] { app().Save(); });
-    button("save_as", L"Save As", L"Picks a folder and makes it this project's default (Ctrl+Shift+S).", [] { app().SaveAs(); });
+    button("save", L"Save", L"Saves as .fpf" + shortcuts::Hint("save") + L".", [] { app().Save(); });
+    button("save_as", L"Save As", L"Picks a folder and makes it this project's default" + shortcuts::Hint("saveas") + L".", [] { app().SaveAs(); });
     Rect lr{ x, y, x + kBtn, y + kBtn };
-    button("load", L"Load", L"Load Latest, Load From Disk, or a recent save (Ctrl+O).", [this, lr] { ShowLoadMenu(ToScreen(lr)); });
+    button("load", L"Load", L"Load Latest, Load From Disk, or a recent save" + shortcuts::Hint("load") + L".", [this, lr] { ShowLoadMenu(ToScreen(lr)); });
     {   // greyed out while the design has a problem that stops the export (the tip names it)
         std::wstring blocker;
         for (auto& f : CheckDesign(a.doc)) if (f.severity == Finding::Blocker) { blocker = Widen(f.text); break; }
@@ -104,12 +105,12 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     Rect pr{ x, y, x + kBtn, y + kBtn };
     button("presets", L"Presets", L"Downloaded presets and your own shared packages.", [this, pr] { presets::ShowPresetsMenu(hwnd(), ToScreen(pr)); });
     button("share", L"Share", L"Packs the project to share. Every UI needs a Pack first.", [this] { presets::Share(hwnd()); });
-    button("undo", L"Undo", L"Undo (Ctrl+Z).", [] { app().Undo(); }, false, a.hist.CanUndo());
-    button("redo", L"Redo", L"Redo (Ctrl+Y).", [] { app().Redo(); }, false, a.hist.CanRedo());
+    button("undo", L"Undo", L"Undo" + shortcuts::Hint("undo") + L".", [] { app().Undo(); }, false, a.hist.CanUndo());
+    button("redo", L"Redo", L"Redo" + shortcuts::Hint("redo") + L".", [] { app().Redo(); }, false, a.hist.CanRedo());
     divider();
     // Utilities
-    button("copy", L"Copy", L"Copies the selection (Ctrl+C).", [] { app().Copy(); }, false, !a.selected.empty());
-    button("paste", L"Paste", L"Pastes below the original (Ctrl+V pastes at the pointer).", [] { app().Paste(false); }, false, a.CanPaste());
+    button("copy", L"Copy", L"Copies the selection" + shortcuts::Hint("copy") + L".", [] { app().Copy(); }, false, !a.selected.empty());
+    button("paste", L"Paste", L"Pastes below the original; its key" + shortcuts::Hint("paste") + L" pastes at the pointer.", [] { app().Paste(false); }, false, a.CanPaste());
     button("import_game", L"Import from game", L"Brings the addon's reports from WoW Forever's saved settings and outlines the failing element on the canvas.",
            [this] { gamereports::Run(hwnd()); });
     button("check", L"Check design", L"Runs the layout checks (bars, overlaps, texts, names, style parts, setting keys, packs), then tests the addon as last exported to WoW.", [this] {

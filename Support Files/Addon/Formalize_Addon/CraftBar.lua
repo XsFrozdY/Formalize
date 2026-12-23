@@ -71,7 +71,7 @@ bar.bg = bar:CreateTexture(nil, "BACKGROUND")
 bar.bg:SetAllPoints(bar)
 bar.bg:SetColorTexture(0.05, 0.06, 0.09, 0.8)
 bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-bar.text:SetPoint("CENTER")
+bar.text:SetPoint("BOTTOM", bar, "TOP", 0, 2)
 bar:Hide()
 B.bar = bar
 

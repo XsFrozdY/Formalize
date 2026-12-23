@@ -36,6 +36,7 @@ void StorePanel::Open(HWND owner) {
     }
     ShowWindow(hwnd(), SW_SHOW);
     SetForegroundWindow(hwnd());
+    if (posts_.empty()) posts_ = store::pages::ShippedPosts();
     if (index_.empty()) Reload();
 }
 
@@ -46,9 +47,9 @@ void StorePanel::Reload() {
     auto posts = std::make_shared<std::vector<store::pages::Post>>();
     auto err = std::make_shared<std::string>();
     store::pages::Run([entries, posts, err] {
-        if (!store::FetchIndex(*entries, *err)) return;
         std::string e2;
-        store::pages::FetchPosts(*posts, e2);   // no posts yet is fine
+        store::pages::FetchPosts(*posts, e2);   // (without the store: the posts this Designer came with)
+        store::FetchIndex(*entries, *err);
     }, [this, entries, posts, err] {
         index_ = *entries;
         posts_ = *posts;
@@ -134,9 +135,9 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
     const Theme& t = T();
     g.FillRect(c, t.bg);
     links_.clear();
-    PaintTop(g, { c.l, c.t, c.r, c.t + kTop });
     Rect body{ c.l, c.t + kTop, c.r, c.b - 22 };
     g.PushClip(body);
+    body_ = body;
     Rect r{ body.l + 16, body.t + 12 - scroll_, body.r - 16, body.b };
     switch (page_) {
     case Page::Home: PaintHome(g, r); break;
@@ -154,6 +155,7 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
         std::string url = l.url;
         ui.Add(l.r, "link:" + url).click = [this, url] { store::safetext::OpenLink(hwnd(), url); };
     }
+    PaintTop(g, { c.l, c.t, c.r, c.t + kTop });   // after the page: what is scrolled under it can't be clicked
     // status line
     g.FillRect({ c.l, c.b - 22, c.r, c.b }, t.status);
     g.Text(Widen(status_) + (store::pages::Busy() ? L"   \u2022 working\u2026" : L""), { c.l + 10, c.b - 22, c.r - 10, c.b }, 11.f, t.muted);

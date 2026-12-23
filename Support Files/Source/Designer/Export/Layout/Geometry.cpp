@@ -401,4 +401,44 @@ double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& pathSh
     return sl.LeanAt(std::clamp(fraction, 0.0, 1.0) * sl.length);
 }
 
+std::vector<Mark> BarMarks(const std::vector<const Shape*>& regions, const Shape* pathShape, int n) {
+    FZ_TRACE();
+    std::vector<Mark> out;
+    if (n < 2 || regions.empty()) return out;
+    Shape across;
+    if (!pathShape) {
+        Box b;
+        for (const Shape* s : regions) for (const Node& q : s->nodes) b.Add(q.x, q.y);
+        const double y = (b.y0 + b.y1) / 2;
+        Node from, to;
+        from.x = from.inX = from.outX = b.x0; to.x = to.inX = to.outX = b.x1;
+        from.y = from.inY = from.outY = to.y = to.inY = to.outY = y;
+        across.nodes = {from, to};
+        pathShape = &across;
+    }
+    Slicer sl;
+    std::wstring note;
+    if (!sl.Setup(regions, *pathShape, note)) return out;
+    for (int i = 1; i < n; ++i) {
+        const double s = sl.length * i / n;
+        size_t j = 0;
+        while (j + 1 < sl.segs && sl.at[j + 1] < s) ++j;
+        const Pt d = sl.dir[j], q{sl.path[j].x + d.x * (s - sl.at[j]), sl.path[j].y + d.y * (s - sl.at[j])}, m = sl.CutNormal(d, s), t{-m.y, m.x};
+        // as far as the shape's edge on either side of the line
+        double lo = -1e18, hi = 1e18;
+        for (const Poly& p : sl.polys)
+            for (size_t k = 0; k < p.size(); ++k) {
+                const Pt &a = p[k], &b = p[(k + 1) % p.size()];
+                const double sa = (a.x - q.x) * m.x + (a.y - q.y) * m.y, sb = (b.x - q.x) * m.x + (b.y - q.y) * m.y;
+                if ((sa > 0) == (sb > 0)) continue;
+                const double f = sa / (sa - sb), u = (a.x + (b.x - a.x) * f - q.x) * t.x + (a.y + (b.y - a.y) * f - q.y) * t.y;
+                if (u >= -0.01) hi = std::min(hi, u);
+                if (u <= 0.01) lo = std::max(lo, u);
+            }
+        if (lo < -sl.W * 2 || hi > sl.W * 2 || hi - lo < 0.5) continue;
+        out.push_back({{q.x + t.x * lo, q.y + t.y * lo}, {q.x + t.x * hi, q.y + t.y * hi}, i % 5 == 0});
+    }
+    return out;
+}
+
 }  // namespace sx

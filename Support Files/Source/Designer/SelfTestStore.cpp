@@ -669,7 +669,7 @@ void AddStoreSteps() {
         sp.index_.clear();
         sp.Open(S.win->hwnd());
         wait(); wait();   // the index, then the previews
-        bool loaded = sp.index_.size() == 3 && sp.posts_.size() == 2;
+        bool loaded = sp.index_.size() == 3 && sp.posts_.size() == 2 + store::pages::ShippedPosts().size();
         sp.Go(StorePanel::Page::Generated);
         sp.sort_ = "Allstars";
         wait();
@@ -704,13 +704,14 @@ void AddStoreSteps() {
         bool starBefore = store::pages::AnyNew(sp.posts_, "News", "Designer");
         sp.OpenPost("n1");
         wait();
-        bool read = !sp.postBlocks_.empty() && !store::pages::AnyNew(sp.posts_, "News", "Designer") && store::pages::AnyNew(sp.posts_, "Guide") &&
-                    store::pages::ReadAgo(sp.posts_[0], (long long)std::time(nullptr)) == L"Read just now";
+        const auto n1 = std::find_if(sp.posts_.begin(), sp.posts_.end(), [](const store::pages::Post& p) { return p.id == "n1"; });
+        bool read = !sp.postBlocks_.empty() && n1 != sp.posts_.end() && !store::pages::IsNew(*n1) && store::pages::AnyNew(sp.posts_, "Guide") &&
+                    store::pages::ReadAgo(*n1, (long long)std::time(nullptr)) == L"Read just now";
         std::string readFile;
         paths::ReadFile(paths::Support(L"Settings\\store_read.json"), readFile);
         const std::string readWhy = "blocks=" + std::to_string(sp.postBlocks_.size()) + " newsNew=" + std::to_string(store::pages::AnyNew(sp.posts_, "News", "Designer")) +
-            " guideNew=" + std::to_string(store::pages::AnyNew(sp.posts_, "Guide")) + " first=" + sp.posts_[0].id + " ago=" +
-            Narrow(store::pages::ReadAgo(sp.posts_[0], (long long)std::time(nullptr))) + " file=[" + readFile.substr(0, 160) + "]";
+            " guideNew=" + std::to_string(store::pages::AnyNew(sp.posts_, "Guide")) + " ago=" +
+            Narrow(n1 == sp.posts_.end() ? L"" : store::pages::ReadAgo(*n1, (long long)std::time(nullptr))) + " file=[" + readFile.substr(0, 160) + "]";
         Shot("store_home", sp.hwnd());
         auto users = store::pages::Users(sp.index_, L"");
         bool usersOk = users.size() == 2 && users[0].login == "alice" && users[0].entries == 2 && users[0].likes == 14;

@@ -5,7 +5,7 @@ function opts(...)
 end
 OPTIONS = {
     ["actionbars.activation"] = opts({ "down", "Activate on down-press" }, { "up", "Activate on release" }, { "both", "Activate on both" }),
-    ["names.format"] = opts({ "full", "First and second name" }, { "first", "First name only" }, { "last", "Second name only" }),
+    ["names.format"] = opts({ "full", "Player Name Both" }, { "first", "Player Name First" }, { "last", "Player Name Second" }),
     ["threat.show"] = opts({ "always", "Always Visible" }, { "target", "Target Visible" }),
     ["meter.mode"] = opts({ "damage", "Current Damage" }, { "dps", "Current DPS" }, { "taken", "Current Damage Taken" }, { "healing", "Current Healing" },
         { "hps", "Current HPS" }, { "mitigation", "Current Mitigation" }, { "utility", "Current Utility" }, { "impaired", "Time Spent Movement Impaired" }),

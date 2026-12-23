@@ -1,0 +1,734 @@
+@file Addon/ActionBars.lua|changed|14|0
+@@ 232|232
+ 
+ -- Slot of button i on a numbered bar right now.
+ function A.Slot(bar, hdr, i)
++    return default
++end
++
++-- Is something being dragged that could go on a button (spell, item, macro...)?
++local function Dragging()
++    if not GetCursorInfo then return false end
++    local ok, what = pcall(GetCursorInfo)
++    return ok and type(what) ~= "nil"
++end
++
++local function UpdateActionButton(b, slot)
++    b.FormalizeSlotNow = slot
++    local tex = GetActionTexture and GetActionTexture(slot)
++    if type(tex) ~= "nil" then
+     if not InCombatLockdown() then
+         b:Show()
+         if b.SetAttribute then
+@file Addon/Anim.lua|new|312|0
+@@ 1|1
++-- Formalize: plays a design's keyframed animations in game (checklist 1.11, 1.13, 4.19).
++--
++-- The exporter writes an item's timeline as
++--   anim = { mode = "once" | "loop" | "continuous" | "endless", start = ms, stop = ms,
++--            ch = { x = { ms, value, interp, ... }, y = ..., scale = ..., rotation = ...,
++--                   opacity = ..., anchorx = ..., anchory = ... } }
++-- on a layer (a Component) or on a parent (a Widget, or a Window's Widgets). The maths is the
++-- Designer's own (Anim/Keyframes.cpp and Anim/Pose.cpp), so the game shows what the timeline
++-- previews: all eight interpolations, and Loop / Endless between their start and end points.
++--
++-- Only plain layer frames are moved, never the parent frame itself: unit frames are secure
++-- buttons, and moving them in combat is blocked. A parent's animation is applied to each of its
++-- layers instead. Frames can't turn in WoW, so rotation turns each layer's pictures about their
++-- centres. One driver frame runs all animations and sleeps when none is playing.
++
++local S = Formalize
++local A = {}
++S.Anim = A
++A.lastEvent = {}   -- event -> when it last happened (ms), for event-triggered effects
++
++local playing = {}   -- one entry per animated layer frame
++local driver = CreateFrame("Frame")
++driver:Hide()
++local clock0
++
++local function Now()
++    return (GetTime and GetTime() or 0) * 1000
++end
++
++-- Interpolation 0..7: Linear, EaseIn, EaseOut, EaseInOut, Hold, Bezier, AutoBezier, Continuous.
++local function Ease(mode, t, sa, sb)
++    if mode == 1 then return t * t end
++    if mode == 2 then return 1 - (1 - t) * (1 - t) end
++    if mode == 3 or mode == 5 then return t * t * (3 - 2 * t) end
++    if mode == 4 then return 0 end
++    if mode == 6 or mode == 7 then
++        local t2, t3 = t * t, t * t * t
++        return (-2 * t3 + 3 * t2) + (t3 - 2 * t2 + t) * sa + (t3 - t2) * sb
++    end
++    return t
++end
++
++-- The value of one channel at ms; keys is the flat { ms, value, interp, ... } list.
++function A.Evaluate(keys, ms, def)
++    local n = type(keys) == "table" and math.floor(#keys / 3) or 0
++    if n == 0 then return def end
++    local function K(i) return keys[i * 3 - 2], keys[i * 3 - 1], keys[i * 3] end
++    local m1, v1 = K(1)
++    if ms <= m1 then return v1 end
++    local mn, vn = K(n)
++    if ms >= mn then return vn end
++    for i = 1, n - 1 do
++        local am, av, amode = K(i)
++        local bm, bv = K(i + 1)
++        if ms >= am and ms <= bm then
++            local span = math.max(1e-9, bm - am)
++            local t = (ms - am) / span
++            local dv = bv - av
++            local sa, sb = 0, 0
++            if math.abs(dv) > 1e-12 then
++                local f = (amode == 7) and 1 or 0.5
++                if i > 1 then
++                    local pm, pv = K(i - 1)
++                    sa = ((bv - pv) / (bm - pm)) * span / dv * f
++                end
++                if i + 2 <= n then
++                    local nm, nv = K(i + 2)
++                    sb = ((nv - av) / (nm - am)) * span / dv * f
++                end
++            end
++            return av + dv * Ease(amode, t, sa, sb)
++        end
++    end
++    return vn
++end
++
++-- Where on its timeline an item is at ms since it started (Loop and Endless repeat start..stop).
++function A.LocalTime(anim, ms)
++    local mode = anim.mode
++    if mode ~= "loop" and mode ~= "endless" then return ms end
++    local start, stop = tonumber(anim.start) or 0, tonumber(anim.stop) or 0
++    if stop - start < 1 or ms < start then return ms end
++    return start + math.fmod(ms - start, stop - start)
++end
++
++-- The pose of an anim at ms: offset x, y (design px), scale, rotation (degrees, clockwise),
++-- opacity (0..1) and the anchor as fractions of the box.
++function A.Pose(anim, ms)
++    local ch = type(anim) == "table" and type(anim.ch) == "table" and anim.ch or {}
++    local t = A.LocalTime(anim, ms)
++    local function v(name, def) return A.Evaluate(ch[name], t, def) end
++    return v("x", 0), v("y", 0), v("scale", 100) / 100, v("rotation", 0), math.max(0, math.min(1, v("opacity", 100) / 100)),
++        v("anchorx", 50) / 100, v("anchory", 50) / 100
++end
++
++-- True once a "once" or "continuous" timeline is past its last key (it then holds its end).
++local function Finished(anim, ms)
++    if not anim or anim.mode == "loop" or anim.mode == "endless" then return false end
++    local last = 0
++    for _, keys in pairs(type(anim.ch) == "table" and anim.ch or {}) do
++        if type(keys) == "table" then last = math.max(last, tonumber(keys[#keys - 2]) or 0) end
++    end
++    return ms > last
++end
++
++-- Turns every picture of a layer frame (and of the frames inside it) about its centre.
++local function Turn(f, rad, depth)
++    if depth > 3 then return end
++    for _, r in ipairs({ f:GetRegions() }) do
++        if r and r.SetRotation and r.GetObjectType and r:GetObjectType() == "Texture" then pcall(r.SetRotation, r, rad) end
++    end
++    for _, c in ipairs({ f:GetChildren() }) do
++        if c then Turn(c, rad, depth + 1) end
++    end
++end
++
++-- An Unbound Flash or Fade tints the whole screen in its colour: one overlay per effect,
++-- above the game world and never taking the mouse.
++local function ScreenOverlay(fx)
++    if fx.overlay then return fx.overlay end
++    local o = CreateFrame("Frame", nil, UIParent)
++    o:SetAllPoints(UIParent)
++    pcall(o.SetFrameStrata, o, "FULLSCREEN")
++    if o.EnableMouse then o:EnableMouse(false) end
++    local t = o:CreateTexture(nil, "OVERLAY")
++    t:SetAllPoints(o)
++    local hex = tostring(fx.color or "#FFFFFF")
++    local r, g, b = tonumber(hex:sub(2, 3), 16) or 255, tonumber(hex:sub(4, 5), 16) or 255, tonumber(hex:sub(6, 7), 16) or 255
++    t:SetColorTexture(r / 255, g / 255, b / 255, 1)
++    o:SetAlpha(0)
++    fx.overlay = o
++    return o
++end
++
++-- Places one animated layer frame for time ms.
++local function Apply(e, ms)
++    local x, y, w, h = e.x, e.y, e.w, e.h
++    local cx, cy = x + w / 2, y + h / 2
++    local scale, rot, alpha = 1, 0, e.alpha
++    -- own animation: about its own anchor, then its offset
++    if e.own then
++        local ox, oy, s, r, a, ax, ay = A.Pose(e.own, ms)
++        local px, py = x + w * ax, y + h * ay
++        local rad = math.rad(r)
++        local dx, dy = (cx - px) * s, (cy - py) * s
++        cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox
++        cy = py + dx * math.sin(rad) + dy * math.cos(rad) + oy
++        scale, rot, alpha = scale * s, rot + r, alpha * a
++    end
++    -- effects that play in game (the Designer's Export/GameSupport.cpp): about the layer's centre
++    if e.fx then
++        local fight = InCombatLockdown and InCombatLockdown()
++        for _, fx in ipairs(e.fx) do
++            local on
++            if fx.trigger == "combat" then on = fight
++            elseif fx.trigger and fx.trigger ~= "always" then on = (A.lastEvent[fx.trigger] or -1e9) > Now() - 1500
++            else on = true end
++            local sp = tonumber(fx.speed) or 1
++            local k = fx.kind
++            if fx.unbound and (k == "flash" or k == "fade") then
++                -- Unbound: the screen, not the Component
++                local o = ScreenOverlay(fx)
++                local a = 0
++                if on and e.frame:IsVisible() then
++                    if k == "flash" then a = 0.35 * (0.5 + 0.5 * math.cos(2 * math.pi * ms * sp / 600))
++                    else a = 0.25 * (0.5 - 0.5 * math.cos(2 * math.pi * ms * sp / 2000)) end
++                end
++                o:SetAlpha(a)
++            elseif on then
++                if k == "pulse" then scale = scale * (1 + 0.08 * math.sin(2 * math.pi * ms * sp / 1000))
++                elseif k == "flash" then alpha = alpha * (0.3 + 0.35 * (1 + math.cos(2 * math.pi * ms * sp / 600)))
++                elseif k == "fade" then alpha = alpha * (0.5 + 0.5 * math.cos(2 * math.pi * ms * sp / 2000))
++                elseif k == "spin" then rot = rot + 360 * ms * sp / 2000 end
++            end
++        end
++    end
++    -- the parent's animation: about the parent's anchor, then its offset
++    if e.parent then
++        local ox, oy, s, r, a, ax, ay = A.Pose(e.parent, ms)
++        local px, py = e.pw * ax, e.ph * ay
++        local rad = math.rad(r)
++        local dx, dy = (cx - px) * s, (cy - py) * s
++        cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox
++        cy = py + dx * math.sin(rad) + dy * math.cos(rad) + oy
++        scale, rot, alpha = scale * s, rot + r, alpha * a
++    end
++    local f = e.frame
++    scale = math.max(0.01, scale)
++    f:SetScale(scale)
++    f:ClearAllPoints()
++    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
++    f:SetAlpha(alpha)
++    if rot ~= e.turned then
++        e.turned = rot
++        Turn(f, -math.rad(rot), 0)   -- WoW turns anticlockwise; the Designer's y runs down
++    end
++    e.at = ms
++end
++
++local function Tick()
++    if not clock0 or #playing == 0 then driver:Hide(); return end
++    local ms = Now() - clock0
++    local any = false
++    for i = #playing, 1, -1 do
++        local e = playing[i]
++        if e.frame.FormalizeAnimStop then
++            table.remove(playing, i)
++        elseif e.waiting then
++            any = any or e.fx ~= nil   -- waits for its event (A.Fire); effects on it still run
++            if e.fx then pcall(Apply, e, 0) end
++        else
++            local ok = pcall(Apply, e, ms - e.t0)
++            if ok and e.event and Finished(e.own, ms - e.t0) and Finished(e.parent, ms - e.t0) then
++                e.waiting = true   -- played; waits for the next time its event happens
++            elseif not ok or (not e.fx and not e.event and Finished(e.own, ms - e.t0) and Finished(e.parent, ms - e.t0)) then
++                table.remove(playing, i)   -- a finished "once" holds where it ended
++            else
++                any = true
++            end
++        end
++    end
++    if not any then driver:Hide() end
++end
++driver:SetScript("OnUpdate", Tick)
++
++-- Starts a layer frame's animation: its own (l.anim), its effects (l.fx) and its parent's (p.anim).
++-- holder is the frame the layer is placed in; l and p are the exported tables.
++function A.Attach(lf, holder, p, l)
++    local own = type(l) == "table" and type(l.anim) == "table" and l.anim or nil
++    local parent = type(p) == "table" and type(p.anim) == "table" and p.anim or nil
++    local fx = type(l) == "table" and type(l.fx) == "table" and #l.fx > 0 and l.fx or nil
++    if not own and not parent and not fx then return end
++    clock0 = clock0 or Now()
++    local e = { frame = lf, holder = holder, own = own, parent = parent, fx = fx, t0 = Now() - clock0,
++        x = tonumber(l.x) or 0, y = tonumber(l.y) or 0, w = tonumber(l.w or p.w) or 100, h = tonumber(l.h or p.h) or 100,
++        pw = tonumber(p.w) or 100, ph = tonumber(p.h) or 100, alpha = tonumber(l.alpha) or 1, turned = 0 }
++    local trig = (own and own.trigger == "event" and own) or (parent and parent.trigger == "event" and parent)
++    if trig then e.event, e.spell, e.waiting = trig.event, trig.spell, true end
++    playing[#playing + 1] = e
++    lf.FormalizeAnim = e
++    pcall(Apply, e, 0)
++    driver:Show()
++    return e
++end
++
++-- Stops a layer frame's animation (it stays where it is).
++function A.Stop(lf)
++    if lf then lf.FormalizeAnimStop = true end
++end
++
++-------------------------------------------------------------------- triggers
++-- An event happened: timelines waiting for it play from their start; effects triggered by
++-- it are on for a moment (1.5 s). spell is the cast's name for "casting".
++function A.Fire(event, spell)
++    A.lastEvent[event] = Now()
++    clock0 = clock0 or Now()
++    for _, e in ipairs(playing) do
++        if e.event == event and (not e.spell or e.spell == "" or (spell and tostring(spell):lower() == tostring(e.spell):lower())) then
++            e.waiting = nil
++            e.t0 = Now() - clock0
++        end
++    end
++    if #playing > 0 then driver:Show() end
++end
++
++local watch = CreateFrame("Frame")
++local lowNow = false
++watch:SetScript("OnEvent", function(_, ev, unit, a2, a3)
++    if ev == "UNIT_SPELLCAST_START" or ev == "UNIT_SPELLCAST_CHANNEL_START" then
++        if unit ~= "player" then return end
++        -- (spellID is the third value in this client; the name comes from it)
++        local id = tonumber(a3) or tonumber(a2)
++        local name = id and GetSpellInfo and GetSpellInfo(id)
++        A.Fire("casting", name)
++    elseif ev == "PLAYER_REGEN_DISABLED" then A.Fire("combat")
++    elseif ev == "PLAYER_TARGET_CHANGED" then if UnitExists and UnitExists("target") then A.Fire("target") end
++    elseif ev == "PLAYER_LEVEL_UP" then A.Fire("levelup")
++    elseif ev == "UNIT_HEALTH" then
++        if unit ~= "player" then return end
++        -- health may be a secret value addons can't do maths on: then low health isn't known
++        local function plain(v) if v == nil or (issecretvalue and issecretvalue(v)) then return nil end return tonumber(v) end
++        local pct = UnitHealthPercent and plain(UnitHealthPercent("player"))
++        if not pct and UnitHealthMax then
++            local cur, max = plain(UnitHealth("player")), plain(UnitHealthMax("player"))
++            pct = cur and max and max > 0 and cur / max * 100 or nil
++        end
++        if pct and pct > 1 then pct = pct / 100 end   -- 0..100 or 0..1, both seen
++        if not pct then return end
++        local low = pct < 0.35
++        if low and not lowNow then A.Fire("lowhealth") end
++        lowNow = low
++    end
++end)
++for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "PLAYER_REGEN_DISABLED", "PLAYER_TARGET_CHANGED",
++    "PLAYER_LEVEL_UP", "UNIT_HEALTH" }) do pcall(watch.RegisterEvent, watch, ev) end
++
++-- How many animations are waiting for their event (the addon tester reads this).
++function A.Waiting()
++    local n = 0
++    for _, e in ipairs(playing) do if e.waiting then n = n + 1 end end
++    return n
++end
++
++-- How many animations are playing (the addon tester reads this).
++function A.Count()
++    return #playing
++end
++
++-- Moves every animation to ms since its start (the addon tester steps time with this).
++function A.StepTo(ms)
++    for _, e in ipairs(playing) do pcall(Apply, e, ms) end
++end
+@file Addon/Bags.lua|changed|11|0
+@@ 456|456
+                 b:Show()
+                 Paint(b, e, size)
+             end
++            local parts = {}
++            if CurrentCharKey() == D.CharKey() then
++                for _, c in ipairs(D.Currencies()) do
++                    parts[#parts + 1] = (c.icon and ("|T" .. tostring(c.icon) .. ":0:0:0:0|t ") or "") .. Short(c.count)
++                end
++            end
++            v.currency.text:SetText(table.concat(parts, "  "))
++        end
++    end
++end
++
+ ---------------------------------------------------------------------------
+ -- Refresh, open / close
+ ---------------------------------------------------------------------------
+@file Addon/BagsData.lua|changed|13|0
+@@ 328|328
+     local s = math.floor((copper % 10000) / 100)
+     local c = copper % 100
+     local gs, ss, cs = plain and "g" or GOLD, plain and "s" or SILVER, plain and "c" or COPPER
++    local parts = {}
++    if g > 0 then
++        local txt = tostring(g)
++        if BreakUpLargeNumbers then local ok, v = pcall(BreakUpLargeNumbers, g); if ok and v then txt = v end end
++        parts[#parts + 1] = txt .. gs
++    end
++    if g > 0 or s > 0 then parts[#parts + 1] = s .. ss end
++    parts[#parts + 1] = c .. cs
++    return table.concat(parts, " ")
++end
++
++-- Tracked ("shown in backpack") currencies: { { name, count, icon, id }, ... }
++function D.Currencies()
+     local list = {}
+     local CU = _G.C_CurrencyInfo
+     for i = 1, 8 do
+@file Addon/BagsFlags.lua|changed|14|0
+@@ 16|16
+     if it.isNew then add("new") end
+     if it.quality == 0 then add("junk") end
+     if ctx.setIDs and it.id and ctx.setIDs[it.id] then add("sets") end
++    local parts = {}
++    for _, k in ipairs(order) do parts[#parts + 1] = (off and off[k]) and ("-" .. k) or k end
++    return table.concat(parts, ",")
++end
++
+ ---------------------------------------------------------------------------
+ -- Sorting (bags.sort). Entries are { item = primary item, count = total, ... }.
+ ---------------------------------------------------------------------------
+@@ 54|49
+ function F.Build(containers, o)
+     o = o or {}
+     local items, empties, emptyList = {}, {}, {}
++    local sections = {}
++    if o.sections then
++        local byFlag = {}
++        for _, e in ipairs(entries) do
++            local f = e.flag or "misc"
++            byFlag[f] = byFlag[f] or {}
++            table.insert(byFlag[f], e)
++        end
++        local order = o.order or F.ParseOrder("")
+@file Addon/Bindings.lua|changed|186|0
+@@ 140|140
+ local function Setting(key, default)
+     local R = S.Render
+     if R and R.Setting then return R.Setting(key, default) end
++    return default
++end
++B.Setting = Setting
++
++-- A player's name cut by names.format (or `fmt`: full / first / last). Forever names are
++-- always "First Last". Secret names are passed through untouched.
++function B.FormatName(name, fmt)
++    if type(name) ~= "string" or IsSecret(name) then return name end
++    if fmt == nil or fmt == "setting" then fmt = Setting("names.format", "full") end
++    if fmt == "first" then return name:match("^%s*(%S+)") or name end
++    if fmt == "last" then return name:match("(%S+)%s*$") or name end
++    return name
++end
++
++-- (unitframes.incomingheal / unitframes.shield off: no heals / shields on bars and texts)
++local function IncomingHeal(u)
++    if Setting("unitframes.incomingheal", true) == false then return nil end
++    if UnitGetIncomingHeals then
++        local ok, v = pcall(UnitGetIncomingHeals, u)
++        if ok then return v end
++    end
++    return nil
++end
++-- Rested XP (nil when the setting xp.rested is off).
++function B.Rested()
++    if Setting("xp.rested", true) == false or not GetXPExhaustion then return nil end
++    return Num(GetXPExhaustion())
++end
++
++local function Absorbs(u)
++    if Setting("unitframes.shield", true) == false then return nil end
++    if UnitGetTotalAbsorbs then
++        local ok, v = pcall(UnitGetTotalAbsorbs, u)
++        if ok then return v end
++    end
++    return nil
++end
++
++-- Classic-style clients may only have CastingInfo() / ChannelInfo() for the player.
++local function Casting(u)
++    if UnitCastingInfo then return UnitCastingInfo(u) end
++    if CastingInfo and u == "player" then return CastingInfo() end
++    return nil
++end
++local function Channeling(u)
++    if UnitChannelInfo then return UnitChannelInfo(u) end
++    if ChannelInfo and u == "player" then return ChannelInfo() end
++    return nil
++end
++
++-- name, startMS, endMS, isChannel, icon of what the unit is casting, or nil.
++-- (type() is used instead of a truth test, so a secret name still counts as casting.)
++local function CastInfo(u)
++    local name, _, icon, startMS, endMS = Casting(u)
++    if type(name) ~= "nil" then return name, startMS, endMS, false, icon end
++    name, _, icon, startMS, endMS = Channeling(u)
++    if type(name) ~= "nil" then return name, startMS, endMS, true, icon end
++    return nil
++end
++B.CastInfo = CastInfo
++
++-- The part of a cast that latency eats (the Lag Bar), as a share of the cast, 0..1.
++local function LagFraction(durationMS)
++    if not durationMS or durationMS <= 0 or not GetNetStats then return 0 end
++    local _, _, home, world = GetNetStats()
++    local ms = Num(world)
++    if not ms or ms <= 0 then ms = Num(home) or 0 end
++    local f = ms / durationMS
++    if f < 0 then f = 0 elseif f > 1 then f = 1 end
++    return f
++end
++
++local function Threat(u)
++    if not UnitDetailedThreatSituation then return nil end
++    local ok, tanking, status, scaled
++    if UnitCanAttack and UnitCanAttack("player", u) then
++        ok, tanking, status, scaled = pcall(UnitDetailedThreatSituation, "player", u)
++    else
++        ok, tanking, status, scaled = pcall(UnitDetailedThreatSituation, u, "target")
++    end
++    if ok then return scaled end
++    return nil
++end
++
++local CLASSIFICATION = { elite = "Elite", rareelite = "Rare Elite", rare = "Rare", worldboss = "Boss" }
++
++local function Money()
++    local m = GetMoney and Num(GetMoney()) or nil
++    if not m then return "" end
++    local g = math.floor(m / 10000)
++    local s = math.floor((m % 10000) / 100)
++    local c = m % 100
++    if g > 0 then return "%dg %ds %dc", g, s, c end
++    if s > 0 then return "%ds %dc", s, c end
++    return "%dc", c
++end
++
+ ---------------------------------------------------------------------------
+ -- Text tokens. Each function returns a format piece and its arguments.
+ -- Unit tokens are "uf.<unit>.<name>"; the function gets the unit.
+@@ 891|794
+ 
+ local function ParseTemplate(template, w)
+     local pos = 1
++    local parts = {}
++    while pos <= #template do
++        local a, b, id = template:find("{([%w%._:]+)}", pos)
++        if not a then
++            parts[#parts + 1] = { lit = template:sub(pos):gsub("%%", "%%%%") }
++            break
++        end
++        if a > pos then parts[#parts + 1] = { lit = template:sub(pos, a - 1):gsub("%%", "%%%%") } end
++        local def, unit = B.ParseId(id)
++        if def then
++            parts[#parts + 1] = { def = def, unit = unit }
++            if def.setting then w.setting = true end
++            if unit then w.units[unit] = true end
++            if unit and id:match("%.name$") then w.nameUnit = w.nameUnit or unit end
++            for _, e in ipairs(def.events or {}) do w.events[e] = true end
++            if def.poll == "fast" or (def.poll == "slow" and w.poll ~= "fast") then w.poll = def.poll end
++        else
++            S.ReportMissing("The text id {" .. id .. "} (in '" .. tostring(w.name) .. "', it stays empty)", BuildingElement())
++        end
++        pos = b + 1
++    end
++    -- lit parts may carry a second return value from gsub; keep only the string
++    for _, p in ipairs(parts) do
++        if p.lit then p.lit = tostring(p.lit) end
++    end
++    return parts
++end
++
++-- Name texts ({uf.<unit>.name}) of players take their class colour while unitframes.classcolors
++-- is on, else the text's own colour (w.baseColor).
++function B.ColorName(w)
++    local c = w.baseColor
++    local r, g, b, a = c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1
++    if Setting("unitframes.classcolors", true) ~= false and UnitIsPlayer then
++        local ok, isPlayer = pcall(UnitIsPlayer, w.nameUnit)
++        if ok and isPlayer and not IsSecret(isPlayer) and UnitClass then
++            local _, class = UnitClass(w.nameUnit)
++            if type(class) == "string" and not IsSecret(class) then
++                local cc = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
++                if cc then r, g, b = cc.r, cc.g, cc.b end
++            end
++        end
++    end
++    w.fs:SetTextColor(r, g, b, a)
++end
++
++-- opts (optional): nameFormat = "full" | "first" | "last" (text.name; nil = the setting names.format),
++-- color = { r, g, b, a } (the text's own colour, for class-coloured names)
++function B.AttachText(fs, frame, template, name, opts)
++    local w = { kind = "text", fs = fs, frame = frame, name = name, units = {}, events = {}, update = UpdateText }
++    if type(opts) == "table" then
++        local nf = opts.nameFormat
++        if nf == "full" or nf == "first" or nf == "last" then w.nameFormat = nf end
++        if type(opts.color) == "table" then w.baseColor = opts.color end
++    end
++    w.parts = ParseTemplate(tostring(template or ""), w)
++    if w.setting then B.settingTexts[#B.settingTexts + 1] = w end
+     B.Register(w)
+     B.Update(w)
+     return w
+@@ 1212|1058
+ ---------------------------------------------------------------------------
+ function B.ConvertBind(bind, parentUnit)
+     if type(bind) ~= "string" then return nil, "binding must be text" end
++    local parts = {}
++    for p in bind:gmatch("[^%.]+") do parts[#parts + 1] = p:lower() end
++    local unit, stat, fmt = parts[1], parts[2], parts[3]
++    if unit == "unit" then
++        unit = parentUnit
++        if not unit then return nil, "'" .. bind .. "' uses 'unit' but its parent has no unit" end
++    end
++    if stat == "xp" then unit = "player" end
++    if not unit or not VALID_UNIT[unit] then return nil, "unknown unit in '" .. bind .. "'" end
++    if not stat then return nil, "no value in '" .. bind .. "'" end
++    return "uf." .. unit .. "." .. stat .. (fmt and ("." .. fmt) or "")
++end
++
++-- w = { kind = "bar"|"text", bar = StatusBar, clip = Frame, fs = FontString, name, smooth, frame }
++function B.Attach(w, bind, parentUnit)
++    local id, err = B.ConvertBind(bind, parentUnit)
++    local label = "Layer '" .. tostring(w.name or "?") .. "': "
++    if not id then
++        S.Warn("bind:" .. tostring(bind) .. tostring(w.name), label .. err)
++        return false
++    end
++    if w.kind == "bar" then
++        local source = id:match("^(uf%.[^%.]+%.[^%.]+)")
++        local bw = { name = w.name, frame = w.frame, single = { bar = w.bar, clip = w.clip, smooth = w.smooth } }
++        return B.AttachBar(bw, source)
++    end
++    local template = "{" .. id .. "}"
++    if id:match("%.xp$") then template = "{" .. id .. "}" end
++    B.AttachText(w.fs, w.frame, template, w.name)
++    return true
++end
++
+ ---------------------------------------------------------------------------
+ -- Text of one id, for custom code (Formalize.Value). Only plain (non-secret) text.
+ ---------------------------------------------------------------------------
+@file Addon/Chat.lua|changed|3|0
+@@ 50|50
+         local ok, v = pcall(S.Config.Get, key)
+         if ok and v ~= nil then return v end
+     end
++    return default
++end
++
+ ---------------------------------------------------------------------------
+ -- Sources: Blizzard chat frames and their messages
+ ---------------------------------------------------------------------------
+@file Addon/Cooldowns.lua|changed|10|0
+@@ 29|29
+ local function IsSecret(v) return S.Bindings ~= nil and S.Bindings.IsSecret(v) end
+ local function Setting(key, default)
+     if S.Render and S.Render.Setting then return S.Render.Setting(key, default) end
++    return default
++end
++local function Enabled() return Setting("cooldowns.enabled", true) == true end
++
++Cd.layers = {}       -- every cooldowns layer built: { lf, layout, host, slots, size, gap, vertical, max, bg }
++Cd.entries = {}      -- shown now: { id, icon, start, duration }, soonest ready first
++Cd.spells = {}       -- spell id -> true (tracked)
++
+ ---------------------------------------------------------------------------
+ -- Is a design in use?
+ ---------------------------------------------------------------------------
+@@ 205|197
+ end
+ 
+ -- Only the time texts (and entries that ran out).
++local function Tick()
++    if not Cd.active then return end
+     local now = Now()
+ ---------------------------------------------------------------------------
+ -- Events
+@file Addon/Core.lua|changed|9|0
+@@ 698|698
+         S.ApplyActive(true)
+         S.Print("The Blizzard frames your designs replace are now "
+             .. (FormalizeDB.hideBlizzard and "hidden." or "shown."))
++    elseif cmd == "play" then
++        -- /flz play <name>: plays every timeline set to "On a command" with that name
++        local name = (msg:match("^%s*%S+%s+(%S+)") or ""):lower()
++        if name == "" or not (S.Anim and S.Anim.Fire) then
++            print("|cff66ccffFormalize|r: /flz play <name> plays the animations set to that command.")
++        else
++            S.Anim.Fire("command:" .. name)
++        end
++        local name = (msg:match("^%s*%S+%s+(%S+)") or ""):lower()
+     elseif cmd == "bags" or cmd == "bag" then
+         if S.Bags and S.Bags.IsOn and S.Bags.IsOn() then S.Bags.Toggle()
+         elseif ToggleAllBags then ToggleAllBags() end
+@file Addon/Kinds/WidgetShared.lua|changed|2|0
+@@ 40|40
+ -- Right-click cancels a player buff through a secure button ("cancelaura"),
+ -- which the game only allows out of combat; otherwise nothing happens.
+ ---------------------------------------------------------------------------
++    return default
++end
+@file Addon/Logic.lua|changed|4|0
+@@ 1|1
+ local S = Formalize
++    if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
++    return v
++end
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
+     local ok, a, b, c, d, e, f, g, h = pcall(fn, ...)
++local watch = CreateFrame("Frame")
+     unit = unit or "player"
+@file Addon/Meter.lua|changed|14|0
+@@ 6|6
+ S.Meter = M
+ 
+ M.MODES = { "damage", "dps", "taken", "healing", "hps", "mitigation", "utility", "impaired",
++    return default
++end
++local function Chosen(key) return S.Render and S.Render.SettingChosen and S.Render.SettingChosen(key) end
++
++M.meters = {}         -- every meter layer built: m = { mode, frame, rows, ... }
++M.byParent = {}       -- parent frame -> its meter
++M.data = { overall = nil, current = nil, pets = {}, names = {} }
++
++local function NewSegment(t)
++    return { start = t or GetTime(), stop = nil, actors = {} }
++end
++
++function M.Reset()
++    M.data.overall = NewSegment()
+ ---------------------------------------------------------------------------
+ -- Settings
+ ---------------------------------------------------------------------------
+@file Addon/Render.lua|changed|2|0
+@@ 1241|1241
+     -- Blizzard frames (chat, micro menu, bags) or takes key bindings.
+     if l.disabled and not preview then lf.FormalizeDisabled = true end
+     if l.hidden or lf.FormalizeDisabled then lf:Hide() end
++    -- Keyframed animation (Anim.lua): the layer's own and its parent's, played in game.
++    if S.Anim and not preview and not lf.FormalizeDisabled and not l.hidden then S.Anim.Attach(lf, parentFrame, p, l) end
+     return lf
+ end
+ 
+@file Addon/Sandbox.lua|changed|4|0
+@@ 226|226
+         return setmetatable(t, mt)
+     end
+     env.print = function(...)
++        local parts = {}
++        for i = 1, select("#", ...) do parts[#parts + 1] = Clean(tostring((select(i, ...)))) end
++        print("|cff3a86d9" .. Clean(state.design) .. "|r: " .. table.concat(parts, " "))
++    end
+ ---------------------------------------------------------------------------
+ -- Runs the code of one layer.
+ ---------------------------------------------------------------------------
+@file Addon/Skins.lua|changed|1|0
+@@ 80|80
+     "StaticPopup4", "ChatConfigFrame", "AddonList", "ColorPickerFrame", "QuestLogPopupDetailFrame", "TabardFrame",
+     "PetitionFrame", "TaxiFrame", "ItemTextFrame", "ReadyCheckFrame", "LFGDungeonReadyDialog", "RaidInfoFrame",
+     local busy = false
++    for _, r in ipairs({ f:GetRegions() }) do
+     local list, seen = {}, {}
+     local list = {}
+     for _, k in ipairs({ "button1", "button2", "button3", "button4", "extraButton" }) do

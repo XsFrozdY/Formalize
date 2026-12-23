@@ -55,28 +55,50 @@ function X.Rows(e, count, size)
     return rows
 end
 
--- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }. A row without
--- anything in it shows nothing at all, no box either.
+-- One bar of a list, in the shape the layout gives its lists (else the kit's row): { frame, ... } for R.SetClone.
+function X.ListBar(e, host, w, h)
+    local Rr = S.Render
+    local tl = Rr.AnyTemplate(e.layout)
+    local level = host:GetFrameLevel() + 1
+    local bar = tl and Rr.CloneBar(host, e.layout, tl, w, h, level) or Rr.KitBar(host, e.layout, Rr.Kit(e.layout), w, h, level, 0.5)
+    bar.tl = tl or {}
+    return bar
+end
+-- Its colour: the shape's white picture, painted (a design made before there was one: its own picture, tinted).
+function X.PaintBar(e, bar, r, g, b)
+    if S.Render.PaintClone(bar, e.layout, bar.tl or {}, "white", r, g, b) then
+        for _, p in ipairs(bar.pieces or {}) do
+            local a = p.arts and p.arts.white
+            if a then a:SetVertexColor(r, g, b, 1) end
+        end
+    else
+        for _, p in ipairs(bar.pieces or {}) do p.art:SetVertexColor(r, g, b, 1) end
+    end
+end
+
+-- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }: the words stand left and
+-- right of the bar. A row without anything in it shows nothing at all, no box either.
 function X.BarRows(e, count, size)
     local fsize = tonumber(e.opts.size) or size or 11
     local h = math.max(fsize + 5, 16)
     count = math.max(1, math.min(count, math.floor(e.h / h)))
     local rows = {}
+    local barX, barW, nameX, nameW, valueW = S.Render.RowLane(e.w, 0, nil, nil, fsize, 6)
     for i = 1, count do
         local row = CreateFrame("Frame", nil, e.lf)
         row:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 0, -(i - 1) * h)
         row:SetSize(e.w, h - 1)
-        row.bar = row:CreateTexture(nil, "BACKGROUND")
-        row.bar:SetPoint("TOPLEFT")
-        row.bar:SetHeight(h - 1)
+        row.bar = X.ListBar(e, row, barW, h - 3)
+        row.bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", barX, -1)
         row.right = X.Text(e, fsize, "RIGHT")
         row.right:SetParent(row)
-        row.right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.right:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        row.right:SetWidth(valueW)
         row.left = X.Text(e, fsize, "LEFT")
         row.left:SetParent(row)
-        row.left:SetPoint("LEFT", row, "LEFT", 4, 0)
-        row.left:SetPoint("RIGHT", row.right, "LEFT", -4, 0)
-        row.left:SetWordWrap(false)
+        row.left:SetPoint("LEFT", row, "LEFT", nameX, 0)
+        row.left:SetWidth(math.max(1, nameW))
+        for _, fs in ipairs({ row.left, row.right }) do if fs.SetWordWrap then fs:SetWordWrap(false) end end
         row:Hide()
         rows[i] = row
     end
@@ -86,8 +108,12 @@ function X.BarRows(e, count, size)
             if r then
                 row.left:SetText(r[1] or "")
                 row.right:SetText(r[2] or "")
-                row.bar:SetWidth(math.max(1, e.w * math.max(0, math.min(1, r[3] or 0))))
-                if r[4] then row.bar:SetColorTexture(0.30, 1, 0.51, 0.55) else row.bar:SetColorTexture(0.29, 0.73, 1, 0.55) end
+                row.frac = math.max(0, math.min(1, r[3] or 0))
+                S.Render.SetClone(row.bar, row.frac)
+                if row.ready ~= (r[4] == true) then
+                    row.ready = r[4] == true
+                    if row.ready then X.PaintBar(e, row.bar, 0.30, 1, 0.51) else X.PaintBar(e, row.bar, 0.29, 0.73, 1) end
+                end
             end
             row:SetShown(r ~= nil)
         end

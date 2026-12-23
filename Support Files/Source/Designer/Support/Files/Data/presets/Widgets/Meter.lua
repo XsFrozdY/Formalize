@@ -5,6 +5,6 @@ function meter(S, x0, y0, x1, y1, rows)
     local my0, my1 = y0 + 31, y1 - 14
     L[#L + 1] = shape("Meter", rect(x0 + 14, my0, x1 - 10, my1), WELL, WELL, 0, VISUAL, { role = "meter", ["meter.mode"] = "damage", ["meter.rows"] = tostring(rows) }, see(WELL, 0.35))
     local rh = (my1 - my0) / rows
-    L[#L + 1] = S:tbar("Meter Row Bar", x0 + 16, my0 + 1, x1 - 12, my0 + rh - 1, "meter.row", mix(S.accent, BG, 0.3))
+    L[#L + 1] = S:tbar("Meter Row Bar", x0 + 16 + (x1 - x0) * 0.42, my0 + 1, x1 - 62, my0 + rh - 1, "meter.row", mix(S.accent, BG, 0.3))
     return L
 end

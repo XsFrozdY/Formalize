@@ -121,6 +121,7 @@ void AddAdditionSteps();  // SelfTestAddition.cpp
 void AddProofSteps();     // SelfTestProof.cpp
 void AddFxGameSteps();    // SelfTestFxGame.cpp
 void AddShippedSteps();   // SelfTestShipped.cpp
+void AddHomeSteps();      // SelfTestHome.cpp
 void AddLogicSteps();     // SelfTestLogic.cpp
 void AddLiveSteps();      // SelfTestLive.cpp
 bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& report);

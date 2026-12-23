@@ -98,7 +98,7 @@ const std::vector<PropRow>& PropertyRows() {
         { RowKind::Color, "text.color", L"Colour", "#FFFFFF", "level=component;role=text|role=fps|role=status|role=ammo|role=threatmeter|role=floattext|role=totems|role=bagspace|role=gold|role=reptracker|role=xphour|role=raidcd|role=dr|role=lockouts|role=notes|role=durability", L"" },
         { RowKind::Choice, "text.outline", L"Edge", "OUTLINE=Outline,THICKOUTLINE=Thick outline,NONE=None", "level=component;role=text", L"" },
         { RowKind::Choice, "text.fit", L"Too long for its box", "1=Shrinks until it fits,0=Is cut off", "level=component;role=text", L"A single line of text gets smaller (down to half its size) before anything of it is lost: long names stay readable." },
-        { RowKind::Choice, "text.name", L"Names shown as", "setting=As the setting says (both),full=First and second name,first=First name only,last=Second name only", "level=component;role=text", L"WoW Forever's characters have two names. Both show unless you or the player choose one." },
+        { RowKind::Choice, "text.name", L"Names shown as", "setting=Player Name Both,first=Player Name First,last=Player Name Second", "level=component;role=text", L"WoW Forever's characters have two names and both show. Choose one here to show only the first or only the second." },
 
         // Bar
         { RowKind::Heading, "", L"Bar", "", "action", L"" },
@@ -107,6 +107,8 @@ const std::vector<PropRow>& PropertyRows() {
         { RowKind::Check, "bar.bg", L"Show the empty bar behind", "1", "action", L"" },
         { RowKind::Choice, "bar.color", L"Colour", "auto=Automatic,static=Static", "action;src=health|src=power", L"Auto health goes green to red; auto resource uses the power type's colour." },
         { RowKind::Check, "bar.segments", L"20 XP segments", "1", "action;xpbar", L"The 20 \"bars\" of a level. Only XP bars have them: 20 or none." },
+        { RowKind::Color, "bar.segments.color", L"Segment marks", "#FFFFFF", "action;xpbar;!prop:bar.segments=0", L"The lines between two \"bars\". They lie on top of the bar, never in its own colour." },
+        { RowKind::Color, "bar.segments.fifth", L"Every fifth mark", "#FFC93C", "action;xpbar;!prop:bar.segments=0", L"5, 10 and 15 bars: thicker, so the bars are counted at a glance." },
         { RowKind::Check, "bar.heal", L"Incoming heal", "1", "action;src=health", L"" },
         { RowKind::Color, "bar.heal.color", L"Incoming heal colour", "#5FD35F", "action;src=health;!prop:bar.heal=0", L"" },
         { RowKind::Check, "bar.shield", L"Shield", "1", "action;src=health", L"" },
@@ -263,6 +265,8 @@ const std::vector<PropRow>& OptionRows() {
         { RowKind::Check, "opt.solo", L"Hide others while editing", "", "", L"" },
         { RowKind::Check, "opt.help", L"Help bubbles", "", "", L"Shown after about half a second." },
         { RowKind::Check, "opt.profiling", L"Profiling (writes timings to the log)", "", "", L"" },
+        { RowKind::Heading, "", L"Shortcuts", "", "", L"" },
+        { RowKind::Special, "opt.keys", L"Shortcuts", "keys", "", L"Click a key, then press the new one. Esc keeps the old one, Backspace leaves it without a key." },
         { RowKind::Heading, "", L"Plugins", "", "", L"" },
         { RowKind::Special, "opt.plugins", L"Plugin manager", "plugins", "", L"Turn plugins on and off; a faulty plugin is switched off instead of crashing." },
         { RowKind::Heading, "", L"Files", "", "", L"" },

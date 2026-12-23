@@ -153,7 +153,7 @@ local function MakeCell(i)
     b.bg = bg
     if S.Style and S.Style.Art then pcall(S.Style.Art, b, "row") end
     local hpb = CreateFrame("StatusBar", nil, b)
-    hpb:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+    hpb:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -16)   -- under the name
     hpb:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 6)
     hpb:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     b.health = hpb
@@ -166,13 +166,13 @@ local function MakeCell(i)
     over:SetAllPoints(b)
     over:SetFrameLevel(hpb:GetFrameLevel() + 2)
     b.name = over:CreateFontString(nil, "OVERLAY")
-    b.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
-    b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -4)
-    b.name:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -4)
-    b.name:SetJustifyH("LEFT")
     b.state = over:CreateFontString(nil, "OVERLAY")
+    b.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+    b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -3)
+    b.name:SetPoint("TOPRIGHT", b.state, "TOPLEFT", -2, 0)
+    b.name:SetJustifyH("LEFT")
     b.state:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
-    b.state:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -4, 8)
+    b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -3)
     if S.UnitTooltip and S.UnitTooltip.Attach then pcall(S.UnitTooltip.Attach, b) end
     b:Hide()
     return b

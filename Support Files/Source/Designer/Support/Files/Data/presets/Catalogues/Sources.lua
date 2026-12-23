@@ -3,18 +3,18 @@
 -- The game's values first, then what Update 1 added. Line: Menu/Path/Label|id|extra.
 CAT_UNITS = {
     { "player", "Player", "Aileena Falanaar", "<Moonsong>", "60", "Druid", "Night Elf", "" },
-    { "target", "Target", "Gnarlpine Ursa", "", "61", "Warrior", "Furbolg", "Elite" },
+    { "target", "Target", "Gorthak Bloodfang", "<Warsong Raiders>", "61", "Warrior", "Orc", "Elite" },
     { "targettarget", "Target of Target", "Aileena Falanaar", "<Moonsong>", "60", "Druid", "Night Elf", "" },
     { "focus", "Focus", "Thaelis Dawnwhisper", "<Moonsong>", "59", "Priest", "Human", "" },
-    { "focustarget", "Focus Target", "Webwood Lurker", "", "58", "Rogue", "Spider", "Rare" },
-    { "pet", "Pet", "Nightpaw", "", "60", "Hunter", "Cat", "" },
+    { "focustarget", "Focus Target", "Zalinn Duskblade", "<Warsong Raiders>", "58", "Rogue", "Troll", "Rare" },
+    { "pet", "Pet", "Nightpaw", "<Aileena's Pet>", "60", "Hunter", "Cat", "" },
 }
 for i, p in ipairs({ { "Thaelis Dawnwhisper", "Priest", "Human" }, { "Brakka Stonefist", "Warrior", "Orc" }, { "Ilyra Moonvale", "Mage", "Night Elf" }, { "Durn Ironbeard", "Paladin", "Dwarf" } }) do
     CAT_UNITS[#CAT_UNITS + 1] = { "party" .. i, "Party/Party Member " .. i, p[1], "<Moonsong>", "60", p[2], p[3], "" }
 end
 CAT_UNITS[#CAT_UNITS + 1] = { "raid", "Raid/Raid Member (each)", "Ilyra Moonvale", "<Moonsong>", "60", "Mage", "Night Elf", "" }
-for i = 1, 5 do CAT_UNITS[#CAT_UNITS + 1] = { "boss" .. i, "Boss/Boss " .. i, i == 1 and "Onyxia" or "Boss " .. i, "", "??", "Warrior", "Dragon", "Boss" } end
-for i = 1, 5 do CAT_UNITS[#CAT_UNITS + 1] = { "arena" .. i, "Arena/Arena Enemy " .. i, "Enemy " .. i, "", "60", "Rogue", "Undead", "" } end
+for i = 1, 5 do CAT_UNITS[#CAT_UNITS + 1] = { "boss" .. i, "Boss/Boss " .. i, ({ "Onyxia Flamewing", "Magra Stormclaw", "Vorn Ashmaw", "Selith Nightcoil", "Tharn Ironhide" })[i], "<Lair of Onyxia>", "??", "Warrior", "Dragon", "Boss" } end
+for i = 1, 5 do CAT_UNITS[#CAT_UNITS + 1] = { "arena" .. i, "Arena/Arena Enemy " .. i, ({ "Raska Venomtooth", "Gruul Skullsplitter", "Sariel Darkwhisper", "Mokra Bonechewer", "Velen Frostgrave" })[i], "<Warsong Raiders>", "60", "Rogue", "Undead", "" } end
 
 function cat_short(label) return label:match("([^/]*)$") end
 function cat_unit_texts(u)
@@ -35,12 +35,12 @@ function cat_unit_texts(u)
         { s .. " Threat %", "threat", "100%" },
     }
     if uid == "player" then
-        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player Rested XP", "xp.rested", "+15000" },
+        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player XP Bars (of 20)", "xp.bars", "5 bars in, 15 to go" }, { "Player Rested XP", "xp.rested", "+15000" },
             { "Player Rested XP %", "xp.rested.percent", "15%" }, { "Player XP # % and Rested # %", "xp.full", "27.4K / 100K (27.4%)  Rested 15K (15%)" },
             { "Player Gold", "money", "12g 34s 56c" }, { "Player Combo Points", "combo", "3" } })
     end
     if uid == "pet" then   -- Addition.md: the pet's owner and XP
-        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" } })
+        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" }, { "Pet XP Bars (of 20)", "xp.bars", "8 bars in, 12 to go" } })
     end
     local out = {}
     for _, r in ipairs(rows) do out[#out + 1] = { p .. r[1], ("uf.%s.%s"):format(uid, r[2]), r[3] } end

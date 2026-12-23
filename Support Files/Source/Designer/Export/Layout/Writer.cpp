@@ -457,6 +457,8 @@ void MakeParts(Design& d, Files& files) {
                 files.binary.push_back({l.maskFile, MaskTga(l)});
             }
             if (l.role == Role::Bar) {
+                if (l.segments > 0) { l.marksSvg = base + L"-t.svg"; files.list.push_back({l.marksSvg, MarksSvg(l)}); }
+                if (l.lowGlow > 0 || l.threatGlow) { l.haloSvg = base + L"-g.svg"; files.list.push_back({l.haloSvg, HaloSvg({ &l }, l.x0, l.y0, l.x1, l.y1, 0.35)}); }
                 l.svg = base + L".svg";
                 files.list.push_back({l.svg, LayerSvg(l, 1, L"")});
                 if (l.bg) {
@@ -567,6 +569,15 @@ void MakeParts(Design& d, Files& files) {
                 for (int k = 1; k <= 9; ++k) files.list.push_back({base + L"_9-" + I(k) + L".svg", NinePieceSvg(l, l.nine, k)});
             }
         }
+        if (p.type == L"Player Frame" && p.any) {   // the combat flash: the Widget's own outline
+            std::vector<const OutLayer*> seen;
+            for (const OutLayer& l : p.layers)
+                if (!l.disabled && !l.shapes.empty() && (l.role == Role::Picture || l.role == Role::Bar || l.role == Role::Portrait || l.role == Role::CastIcon)) seen.push_back(&l);
+            if (!seen.empty()) {
+                p.flashSvg = L"parts/" + p.id + L"-flash.svg";
+                files.list.push_back({p.flashSvg, HaloSvg(seen, p.x0, p.y0, p.x1, p.y1, 0.4)});
+            }
+        }
     }
     // 2.3.0: the style kit, parts/style_<part>.svg and, for stretchable parts, parts/style_<part>_1..9.svg
     for (StylePart& sp : d.style.parts) {
@@ -657,6 +668,8 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
             if (l.tickSpark) s += L", tickSpark = true";
             if (l.ease > 0 || l.segments > 0) s += L", ease = " + I(l.ease);
             if (l.segments > 0 || l.source == L"uf.player.xp") s += L", segments = " + I(l.segments);   // 2.4.0: XP bars always say it (0 = off; the addon's default is 10)
+            if (!l.marksSvg.empty()) s += L"," + ind + L"marks = { svg = " + LuaString(l.marksSvg) + L", pad = " + I(kMarkPad) + L" }";
+            if (!l.haloSvg.empty()) s += L"," + ind + L"glow = { svg = " + LuaString(l.haloSvg) + L", pad = " + I(kHaloPad) + L" }";
             if (!l.colorMode.empty()) s += L", colorMode = " + LuaString(l.colorMode);
             if (!l.variantSvgs.empty()) s += L"," + ind + VariantsLua(l.variantSvgs);
             if (!l.slices.empty()) {
@@ -866,6 +879,7 @@ std::wstring LayoutLua(const Design& d, const std::wstring& stamp, long long uni
         if (!p.skinFrames.empty()) {
             s += L"            skin = { frames = " + List(p.skinFrames) + L", strip = " + (p.skinStrip ? L"true" : L"false") + L" },\n";
         }
+        if (!p.flashSvg.empty()) s += L"            flash = { svg = " + LuaString(p.flashSvg) + L", pad = " + I(kHaloPad) + L" },   -- its outline: the combat flash\n";
         if (p.settingsWindow) {
             s += L"            settings = { links = " + List(p.links) + L", sections = " + List(p.sections) + L" },\n";
         }

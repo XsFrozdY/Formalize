@@ -10,8 +10,8 @@ function ui_parents(S, U, title)
         P[#P + 1] = { n, t, p, l }
         return P[#P]
     end
-    put("Player Frame", "Player Frame", { unit = "player" }, S.bowed and moved(crescent(S, "player", { xp = true }), 648, 366) or big_frame(S, "player", 400, 730))
-    put("Target Frame", "Target Frame", { unit = "target" }, S.bowed and moved(crescent(S, "target", { elite = true, flip = true }), 1082, 366) or big_frame(S, "target", 1220, 730))
+    put("Player Frame", "Player Frame", { unit = "player" }, S.bowed and moved(crescent(S, "player", { xp = true }), 648, 366) or big_frame(S, "player", 400, 722))
+    put("Target Frame", "Target Frame", { unit = "target" }, S.bowed and moved(crescent(S, "target", { elite = true, flip = true }), 1082, 366) or big_frame(S, "target", 1220, 722))
     put("Target of Target", "Target of Target Frame", { unit = "targettarget" }, S.bowed and moved(small_crescent(S, "targettarget", { flip = true }), 1282, 392) or moved(S:frame("targettarget", 190, 44, { small = true, flip = true }), 1355, 642))
     put("Threat", "Threat Meter", { ["show.when"] = "target" }, threat(S, 1222, 852, 1538, 882))
     put("Pet Frame", "Pet Frame", { unit = "pet" }, S.bowed and moved(small_crescent(S, "pet", {}), 546, 474) or moved(S:frame("pet", 190, 44, { small = true }), 375, 642))
@@ -58,7 +58,7 @@ function ui_parents(S, U, title)
     elseif U.tank then
         byName["Threat List"] = put("Threat List", "Threat Meter", {}, { glass(S, "Threat List Plate", S:box(830, 610, 1090, 740), 0.92), label("Threat List Title", 842, 614, 1078, 630, "Threat", 12, "LEFT", S.accent),
             flat("Threat List", rect(838, 632, 1082, 734), WELL, { role = "threatmeter", ["threatmeter.mode"] = "global", ["threatmeter.rows"] = "5" }, nil, 0.4) })
-        at("Threat List", "*", 1420, 568, 84); at("Cooldown Tracker", "*", 785, 746, 110); at("Name Plates", "*", 855, 222, 140)
+        at("Threat List", "*", 1420, 568, 84); at("Cooldown Tracker", "*", 785, 746, 110); at("Name Plates", "*", 855, 242, 140)
         at("Floating Text", "*", 708, 80, 60); at("Procs", "*", 1114, 100, 34)
     elseif U.pvp then
         at("Arena Frames", "*", 1376, 290, 122); at("Diminishing Returns", "*", 1376, 560, 128); at("Target Cast Bar", "*", 772, 750, 74)

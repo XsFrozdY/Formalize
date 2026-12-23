@@ -1,5 +1,6 @@
 // The panel itself; its rows are in Ui/Rows, one file each.
 #include "Ui/Rows/Rows.h"
+#include "Core/Shortcuts.h"
 
 namespace fz {
 
@@ -36,6 +37,30 @@ std::wstring PropertiesPanel::Explanation(const Node* n) const {
     return L"";
 }
 
+bool PropertiesPanel::RowRect(const std::string& key, Rect& r) const {
+    FZ_TRACE();
+    const auto at = rows_.find(key);
+    if (at == rows_.end()) return false;
+    r = at->second;
+    r.t = std::max(r.t, rowsArea_.t);
+    r.b = std::min(r.b, rowsArea_.b);
+    return r.b > r.t;
+}
+
+// A shortcut in the Options waits for its new key.
+bool PropertiesPanel::Key(UINT vk, int mods, bool down) {
+    FZ_TRACE();
+    if (keyFor_.empty() || !down) return false;
+    if (vk == VK_ESCAPE) { keyFor_.clear(); return true; }
+    if (vk == VK_BACK) { shortcuts::Set(keyFor_, ""); keyFor_.clear(); app().Refresh(); return true; }
+    const std::string k = shortcuts::Of(vk, mods);
+    if (k.empty()) return true;   // Ctrl, Shift or Alt: the key itself comes next
+    shortcuts::Set(keyFor_, k);
+    keyFor_.clear();
+    app().Refresh();
+    return true;
+}
+
 void PropertiesPanel::Paint(Gfx& g, const Rect& content) {
     FZ_TRACE();
     const Theme& t = T();
@@ -52,10 +77,13 @@ void PropertiesPanel::Paint(Gfx& g, const Rect& content) {
     scroll_ = std::clamp(scroll_, 0.0, maxScroll);
     g.PushClip(area);
     double y = area.t + 8 - scroll_;
+    rows_.clear();
+    rowsArea_ = area;
+    auto mark = [&](const std::string& key, double from) { if (!key.empty() && y > from) rows_.emplace(key, Rect{ area.l + 6, from, area.r - 8, y }); };
     if (showOptions) {
         g.Text(L"Options", { area.l + kPad, y, area.r - kPad, y + 24 }, 15.f, t.text, Align::Left, true);
         y += 28;
-        for (auto& row : OptionRows()) y += DrawOption(g, row, y, area);
+        for (auto& row : OptionRows()) { const double from = y; y += DrawOption(g, row, y, area); mark(row.key, from); }
     } else if (!n) {
         g.Text(L"Project", { area.l + kPad, y, area.r - kPad, y + 24 }, 15.f, t.text, Align::Left, true);
         y += 30;
@@ -73,10 +101,16 @@ void PropertiesPanel::Paint(Gfx& g, const Rect& content) {
             g.Text(std::to_wstring(app().selected.size()) + L" items selected; showing the first.", { area.l + kPad, y, area.r - kPad, y + 18 }, 11.f, t.warn), y += 20;
         for (auto& row : PropertyRows()) {
             if (!When(n, row.when)) continue;
+            const double from = y;
             y += DrawRow(g, row, n, y, area);
+            mark(row.key, from);
         }
     }
     contentH_ = y + scroll_ - area.t + 12;
+    if (auto at = rows_.find(reveal_); at != rows_.end()) {
+        reveal_.clear();
+        if (at->second.t < area.t + 8 || at->second.b > area.b - 8) { scroll_ += at->second.t - area.t - area.H() / 3; Invalidate(); }
+    }
     g.PopClip();
 
     if (contentH_ > area.H()) {

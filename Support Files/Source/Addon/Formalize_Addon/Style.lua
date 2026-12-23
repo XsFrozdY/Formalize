@@ -1010,6 +1010,19 @@ function Y.SlotMask(kit)
     return p and type(p.mask) == "string" and p.mask or nil
 end
 
+-- Cuts a flat texture (a highlight, a press, a fill) to the kit's slot shape, stretched over
+-- `holder`, so nothing of ours is a bare rectangle. Without a mask picture it stays as it is.
+function Y.MaskShape(tex, holder, kit)
+    local path = Y.SlotMask(kit)
+    if not path or type(tex) ~= "table" or not tex.AddMaskTexture or not holder.CreateMaskTexture then return nil end
+    local ok, m = pcall(holder.CreateMaskTexture, holder)
+    if not ok or not m then return nil end
+    own[m] = true
+    if not pcall(m.SetTexture, m, path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") then return nil end
+    pcall(m.SetAllPoints, m, holder)
+    return pcall(tex.AddMaskTexture, tex, m) and m or nil
+end
+
 local slotIcons = setmetatable({}, weak)   -- icon -> { button, kit, mask, opts }
 
 local function PlaceIcon(icon, st)

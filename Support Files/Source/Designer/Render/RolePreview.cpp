@@ -7,6 +7,7 @@
 #include "Render/ShapeGeo.h"
 #include "Render/WindowPreview.h"
 #include <algorithm>
+#include <functional>
 #include <initializer_list>
 #include <tuple>
 #include <cmath>
@@ -73,6 +74,41 @@ void Lines(Gfx& g, const Rect& b, float a, float size, const std::vector<std::pa
     }
 }
 
+// The shape the design gives the rows of its lists (its meter's, else its auras'); nullptr: none.
+const Node* RowShape(const Node* n) {
+    FZ_TRACE();
+    while (n->parent) n = n->parent;
+    const Node* found = nullptr;
+    const std::function<void(const Node*, const char*)> look = [&](const Node* at, const char* source) {
+        if (found) return;
+        if (at->shape && at->shape->closed && at->Prop("bar.source") == source) { found = at; return; }
+        for (auto& c : at->children) look(c.get(), source);
+    };
+    look(n, "meter.row");
+    look(n, "aura.time");
+    return found;
+}
+
+// A bar of a list, `fill` full, in that shape.
+void ListBar(Gfx& g, const Node* look, const Rect& to, double fill, const Color& c) {
+    FZ_TRACE();
+    Shape s;
+    if (look) s = *look->shape;
+    else {
+        s.closed = true;
+        const double k = to.H() * 0.5;
+        for (const Vec2 p : { Vec2{ to.l + k, to.t }, Vec2{ to.r, to.t }, Vec2{ to.r - k, to.b }, Vec2{ to.l, to.b } }) { PathPoint q; q.p = p; s.points.push_back(q); }
+    }
+    s.Transform(s.Bounds(), to);
+    ID2D1PathGeometry* geo = BuildGeometry(s);
+    if (!geo) return;
+    g.FillGeometry(geo, Color::Rgb(0x0E0E0E, 0.75f * c.a));
+    g.PushClip({ to.l, to.t, to.l + to.W() * fill, to.b });
+    g.FillGeometry(geo, c);
+    g.rt()->PopAxisAlignedClip();
+    geo->Release();
+}
+
 // The game's own icons and the smaller Widgets, as they look with something to show.
 void More(Gfx& g, const Node* n, const Rect& b, const std::string& role, float a) {
     FZ_TRACE();
@@ -82,11 +118,16 @@ void More(Gfx& g, const Node* n, const Rect& b, const std::string& role, float a
         g.Text(s, r, (float)std::clamp(std::min(most, r.H() * 0.72), 6.0, 24.0), c, al);
     };
     auto rows = [&](std::initializer_list<std::tuple<const wchar_t*, const wchar_t*, double, unsigned>> list) {
+        // a list of bars: name, bar, value next to each other, no word on a bar
         const double step = std::min(18.0, h / (double)list.size());
+        const Node* look = nullptr;
+        for (auto& r : list) if (std::get<2>(r) > 0 && !look) look = RowShape(n);
         double y = b.t;
         for (auto& [left, right, fill, color] : list) {
-            if (fill > 0) g.FillRect({ b.l, y + 1, b.l + w * fill, y + step - 1 }, Color::Rgb((int)color, 0.55f * a));
-            text(left, { b.l + 4, y, b.r - 4, y + step }, white, Align::Left, 11);
+            const double x0 = b.l + 4 + (w - 8) * 0.50, x1 = b.r - 46;
+            const bool bars = fill > 0 && x1 - x0 > 8;
+            if (bars) ListBar(g, look, { x0, y + 2, x1, y + step - 2 }, fill, Color::Rgb((int)color, 0.95f * a));
+            text(left, { b.l + 4, y, bars ? x0 - 4 : b.r - 4, y + step }, white, Align::Left, 11);
             text(right, { b.l + 4, y, b.r - 4, y + step }, white, Align::Right, 11);
             y += step;
         }
@@ -155,14 +196,13 @@ void More(Gfx& g, const Node* n, const Rect& b, const std::string& role, float a
     else if (role == "bagcurrency") text(L"Honor 1240   Marks 20", b, soft);
     else if (role == "bagsearch") text(L"Search", { b.l + 6, b.t, b.r, b.b }, soft, Align::Left);
     else if (role == "xphour") text(L"42.1k XP per hour, level in 1h 12m", b, white, Align::Center, 11);
-    else if (role == "reptracker") rows({ { L"Argent Dawn", L"Honored 4200 / 12000", 0.35, 0x4DFFC8 } });
+    else if (role == "reptracker") rows({ { L"Argent Dawn", L"Honored 4200 / 12000", 0, 0 } });
     else if (role == "lockouts") rows({ { L"Molten Core", L"3d 4h", 0, 0 }, { L"Onyxia's Lair", L"1d 9h", 0, 0 }, { L"Zul'Gurub", L"9h", 0, 0 } });
     else if (role == "notes") rows({ { L"Bring fire resistance potions", L"", 0, 0 }, { L"Raid on Sunday, 19:30", L"", 0, 0 } });
     else if (role == "threatmeter") rows({ { L"Brakka Stonefist", L"100%", 1.0, 0xFF5A4A }, { L"Aileena Falanaar", L"72%", 0.72, 0xFFA23A }, { L"Thaelis Dawnwhisper", L"55%", 0.55, 0xFFD24A }, { L"Ilyra Moonvale", L"31%", 0.31, 0x4DFF82 } });
     else if (role == "raidcd") rows({ { L"Rebirth (Nightpaw)", L"ready", 1.0, 0x4DFF82 }, { L"Shield Wall (Brakka Stonefist)", L"4:10", 0.7, 0x4ABBFF }, { L"Innervate (Ilyra Moonvale)", L"2:32", 0.5, 0x4ABBFF }, { L"Lay on Hands (Durn Ironbeard)", L"41:05", 0.2, 0x4ABBFF } });
     else if (role == "nameplate") {
-        g.FillRect({ b.l + 2, b.t + 2, b.l + 2 + (w - 4) * 0.7, b.b - 2 }, Color::Rgb(0xFF5A4A, 0.9f * a));
-        text(L"Defias Bandit  70%", b, white, Align::Center, 11);
+        g.FillRect({ b.l + 2, b.t + 2, b.l + 2 + (w - 4) * 0.7, b.b - 2 }, Color::Rgb(0xFF5A4A, 0.9f * a));   // (cut to the plate's shape)
     } else if (role == "durability") {
         for (int i = 0; i < 8; ++i) {
             const double x = b.l + w * (i + 0.2) / 8, k = 0.35 + 0.65 * ((i * 5) % 8) / 7.0;
@@ -236,6 +276,8 @@ void Draw(Gfx& g, const Node* n, const Shape& shape, float a) {
     g.rt()->PopLayer();
     layer->Release();
     geo->Release();
+    // a name plate's name stands over it
+    if (role == "nameplate") g.Text(L"Gorthak Bloodfang  70%", { b.l - 60, b.t - 16, b.r + 60, b.t - 1 }, 11.f, Color::Rgb(0xFFFFFF, a), Align::Center);
 }
 
 // The debuffs Preview lists: one of each kind of damage, then two that only weaken (a bar, no particles).
@@ -274,6 +316,7 @@ Rows RowsOf(const Node* bar) {
         if (c->Prop("role") != role || !c->shape) continue;
         const Rect list = c->shape->Bounds();
         Rows r;
+        r.list = list;
         r.kind = src == "meter.row" ? 0 : src == "aura.time" ? 1 : 2;
         const bool harm = r.kind == 1 && c->Prop("auras.filter") == "debuffs";
         if (r.kind == 0) { r.count = std::clamp((int)c->PropNum("meter.rows", 8), 1, 40); r.pitch = list.H() / r.count; }
@@ -308,14 +351,19 @@ void RowText(Gfx& g, const Rows& r, int i, const Rect& b, float a) {
     const Color c = Color::Rgb(0xFFFFFF, a), k = Color::Rgb(0x000000, 0.8f * a);
     const std::wstring name = r.kind == 0 ? std::to_wstring(i + 1) + L". " + who[i % 8] : r.kind == 3 ? kDebuff[i % kDebuffs].name : aura[i % 9];
     const std::wstring value = r.kind == 0 ? std::to_wstring((int)(1234 * RowFill(r, i))) : std::to_wstring(3 + (i * 11) % 27) + (r.kind == 3 ? L"s" : L"m");
-    const Rect in{ b.l + 8, b.t, b.r - 12, b.b };
+    // the name before the bar, the value after it: no word is ever on a bar (a bar as wide as its list: outside the list)
+    const double icon = r.kind == 1 || r.kind == 3 ? b.H() + 2 : 0, right = std::max(r.list.r, b.r + size * 3.2);
+    double left = r.list.l + icon + 3;
+    if (b.l - icon - r.list.l > size * 3) left = r.list.l + icon + 3; else left = b.l - icon - 4 - size * 8;
+    const Rect in{ left, b.t, b.l - 4, b.b }, out{ b.r + 2, b.t, right, b.b };
     for (int d = 0; d < 2; ++d) {
         const double o = d ? 0 : 1;
         g.Text(name, { in.l + o, in.t + o, in.r + o, in.b + o }, size, d ? c : k, Align::Left);
-        g.Text(value, { in.l + o, in.t + o, in.r + o, in.b + o }, size, d ? c : k, Align::Right);
+        g.Text(value, { out.l + o, out.t + o, out.r + o, out.b + o }, size, d ? c : k, Align::Right);
     }
-    if (r.kind == 1 || r.kind == 3) {   // the icon left of the bar
-        const Rect ic{ b.l - b.H() - 2, b.t, b.l - 2, b.b };
+    if (icon > 0) {   // the icon at the row's start
+        const double x = left - 3 - icon;
+        const Rect ic{ x, b.t, x + b.H(), b.b };
         g.FillRect(ic, Tint(i, a));
         g.DrawRect(ic, Color::Rgb(0x000000, 0.9f * a), 1.f);
     }

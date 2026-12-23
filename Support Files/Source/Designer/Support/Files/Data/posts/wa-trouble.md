@@ -1,0 +1,6 @@
+- **A part is missing**: /flz retry lists what was switched off. /flz retry all tries everything again.
+- **An error**: /flz bugs shows it with a Copy button. In the Designer, **Import from game** outlines the part.
+- **An action was blocked**: /flz taint shows which one.
+- **Blizzard's frames are gone and you want them back**: /flz blizzard
+- **It's slow**: turn on Performance mode, or choose the Static version of your UI.
+- **Nothing changed after an Export**: /reload. After the very first one, restart the game.

@@ -44,7 +44,7 @@ function N.DesignHas(sources, kind)
     return false
 end
 
--- One thin bar with a label on the left and the time on the right.
+-- One thin bar with its label to the left and the time to the right of it.
 local function MakeBar(parent, r, g, b)
     local f = CreateFrame("StatusBar", nil, parent)
     f:SetSize(180, 12)
@@ -55,9 +55,9 @@ local function MakeBar(parent, r, g, b)
     f.bg:SetAllPoints(f)
     f.bg:SetColorTexture(0.05, 0.06, 0.09, 0.75)
     f.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.label:SetPoint("LEFT", f, "LEFT", 3, 0)
+    f.label:SetPoint("RIGHT", f, "LEFT", -4, 0)
     f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.time:SetPoint("RIGHT", f, "RIGHT", -3, 0)
+    f.time:SetPoint("LEFT", f, "RIGHT", 4, 0)
     f:Hide()
     return f
 end

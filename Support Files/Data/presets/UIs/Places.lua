@@ -18,7 +18,7 @@ function places_vertical(at)
         local bars = two and { { 36, 1632 }, { 544, 1632 }, { 36, 1576 }, { 544, 1576 } } or { { 290, 1632 }, { 290, 1576 }, { 290, 1520 }, { 290, 1464 } }
         for i, q in ipairs(bars) do at("Action Bar " .. i, l, q[1], q[2], 100) end
         local top = l == "Blizzard"
-        at("Player Frame", l, 8, top and 8 or 1290, 100); at("Target Frame", l, top and 330 or 772, top and 8 or 1290, 100)
+        at("Player Frame", l, 8, top and 8 or 1290, 96); at("Target Frame", l, top and 330 or 784, top and 8 or 1290, 96)
         at("Pet Frame", l, 8, top and 131 or 1242, 100); at("Target of Target", l, top and 440 or 882, top and 112 or 1242, 100)
         at("Party Frames", l, 8, top and 181 or 2, 100); at("Raid Frames", l, 120, top and 440 or 290, top and 78 or 88)
         at("Buffs", l, top and 590 or 590, top and 270 or 8, top and 85 or 100); at("Debuffs", l, 356, top and 270 or 8, top and 85 or 100)
@@ -38,11 +38,11 @@ end
 function places_small(at)
     local function set(l, t) for n, q in pairs(t) do at(n, l, q[1], q[2], q[3], q[4]) end end
     set("*", { ["Action Bar 5"] = { 1230, 200, 80, false }, ["Action Bar 6"] = { 1180, 200, 80, false }, ["Action Bar 7"] = { 4, 200, 80, false }, ["Action Bar 8"] = { 50, 200, 80, false },
-        ["Mini Map"] = { 1090, 4, 74 }, ["Quest Tracker"] = { 1172, 198, 66 }, Buffs = { 912, 6, 74 }, Debuffs = { 734, 6, 74 }, ["Boss Frames"] = { 900, 204, 84 }, ["Arena Frames"] = { 900, 204, 84 },
+        ["Mini Map"] = { 1090, 4, 74 }, ["Quest Tracker"] = { 1172, 198, 66 }, Buffs = { 912, 6, 74 }, Debuffs = { 734, 6, 74 }, ["Boss Frames"] = { 900, 204, 78 }, ["Arena Frames"] = { 900, 204, 78 },
         ["Raid Frames"] = { 8, 190, 60 }, ["Info Strip"] = { 420, 4, 64 }, ["Raid Tools"] = { 420, 28, 74 }, ["Raid Cooldowns"] = { 160, 4, 85 }, ["Diminishing Returns"] = { 760, 152, 60 },
         ["Combo Points"] = { 540, 456, 100 }, ["Swing Timer"] = { 530, 480, 100 }, ["Reputation Bar"] = { 508, 493, 55 }, ["Totem Bar"] = { 676, 510, 50 }, ["Cooldown Tracker"] = { 513, 511, 50 },
         Durability = { 420, 58, 62 }, ["Focus Target"] = { 240, 380, 80 }, ["Focus Frame"] = { 240, 322, 68 }, Procs = { 240, 200, 50 }, ["Floating Text"] = { 345, 200, 34 },
-        ["Name Plates"] = { 565, 172, 100 }, ["Flight Progress"] = { 535, 146, 70 }, ["Crafting Progress"] = { 535, 160, 70 } })
+        ["Name Plates"] = { 565, 168, 100 }, ["Flight Progress"] = { 535, 122, 70 }, ["Crafting Progress"] = { 535, 136, 70 } })
     set("Stacked Narrow", { Chat = { 2, 572, 64 }, Meter = { 1040, 572, 64 }, ["Action Bar 1"] = { 430, 676, 80 }, ["Action Bar 2"] = { 430, 631, 80 }, ["Action Bar 3"] = { 430, 586, 80 }, ["Action Bar 4"] = { 430, 541, 80 },
         ["Player Frame"] = { 176, 470, 80 }, ["Target Frame"] = { 864, 470, 80 }, ["Pet Frame"] = { 176, 432, 80 }, ["Target of Target"] = { 952, 432, 80 }, ["Micro Menu"] = { 246, 690, 54 }, ["Bag Bar"] = { 850, 690, 54 },
         ["Stance Bar"] = { 246, 574, 55 }, ["Pet Bar"] = { 246, 598, 55 }, Threat = { 850, 574, 55 }, ["Party Frames"] = { 2, 2, 85 } })
@@ -53,5 +53,5 @@ function places_small(at)
         ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 88, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 128, 80 }, ["Focus Target"] = { 444, 128, 80 },
         ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 444, 168, 45 },
         ["Info Strip"] = { 616, 176, 26, false }, ["Raid Cooldowns"] = { 616, 4, 48, false }, ["Raid Tools"] = { 616, 76, 38 }, Durability = { 616, 92, 58 }, ["Diminishing Returns"] = { 616, 120, 58 },
-        ["Name Plates"] = { 740, 173, 100 }, ["Flight Progress"] = { 738, 151, 54 }, ["Crafting Progress"] = { 738, 161, 54 } })
+        ["Name Plates"] = { 740, 168, 100 }, ["Flight Progress"] = { 738, 131, 54 }, ["Crafting Progress"] = { 738, 141, 54 } })
 end

@@ -1016,38 +1016,29 @@ end
 local function MakeRow(m, rowW, rowH)
     local Rr = R()
     local level = m.frame:GetFrameLevel() + 1
-    local row
-    if m.template and Rr then
-        row = Rr.CloneBar(m.frame, m.layout, m.template, rowW, rowH, level)
-    elseif Rr and Rr.KitBar then
-        row = Rr.KitBar(m.frame, m.layout, m.kit, rowW, rowH, level, 0.5)
-    else
-        local bar = CreateFrame("StatusBar", nil, m.frame)
-        bar:SetSize(rowW, rowH)
-        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-        bar:SetMinMaxValues(0, 1)
-        bar:SetValue(0)
-        local bg = bar:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints(bar)
-        bg:SetColorTexture(0, 0, 0, 0.25)
-        row = { frame = bar, widget = { bar = bar }, colorFill = true, kit = true }
-    end
-    local holder = CreateFrame("Frame", nil, row.frame)
-    holder:SetAllPoints(row.frame)
-    holder:SetFrameLevel(row.frame:GetFrameLevel() + 12)
     local fsize = math.max(7, math.min(16, math.floor(rowH * 0.62 + 0.5)))
-    local name = holder:CreateFontString(nil, "OVERLAY")
-    local value = holder:CreateFontString(nil, "OVERLAY")
+    -- one row: name, bar, value next to each other
+    local box = CreateFrame("Frame", nil, m.frame)
+    box:SetSize(rowW, rowH)
+    local barX, barW, nameX, nameW, valueW = Rr.RowLane(rowW, 0, m.template, m.l, fsize, 8)
+    local row
+    if m.template then row = Rr.CloneBar(box, m.layout, m.template, barW, rowH, level)
+    else row = Rr.KitBar(box, m.layout, m.kit, barW, rowH, level, 0.5) end
+    row.frame:SetPoint("TOPLEFT", box, "TOPLEFT", barX, 0)
+    row.lane, row.frame = row.frame, box
+    local name = box:CreateFontString(nil, "OVERLAY")
+    local value = box:CreateFontString(nil, "OVERLAY")
     for _, fs in ipairs({ name, value }) do
-        if Rr then Rr.KitFont(fs, m.layout, m.kit, fsize, "OUTLINE", FONT) else fs:SetFont(FONT, fsize, "OUTLINE") end
+        Rr.KitFont(fs, m.layout, m.kit, fsize, "OUTLINE", FONT)
         if fs.SetWordWrap then fs:SetWordWrap(false) end
     end
-    name:SetPoint("LEFT", holder, "LEFT", 3, 0)
-    name:SetPoint("RIGHT", holder, "RIGHT", -50, 0)
+    name:SetPoint("LEFT", box, "LEFT", nameX, 0)
+    name:SetWidth(math.max(1, nameW))
     name:SetJustifyH("LEFT")
-    value:SetPoint("RIGHT", holder, "RIGHT", -3, 0)
+    value:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+    value:SetWidth(math.max(1, valueW))
     value:SetJustifyH("RIGHT")
-    row.name, row.value, row.holder = name, value, holder
+    row.name, row.value, row.holder = name, value, box
     row.bar = row.widget.bar   -- (0.4.0 name)
     row.frame:Hide()
     return row

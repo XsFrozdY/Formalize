@@ -112,6 +112,36 @@ float Gfx::Text(const std::wstring& s, const Rect& r, float size, Color c, Align
     return m.widthIncludingTrailingWhitespace;
 }
 
+namespace {
+IDWriteTextFormat* CodeFormat(bool right) {
+    FZ_TRACE();
+    static IDWriteTextFormat* f[2] = {};
+    if (!f[right] && g_dw) {
+        g_dw->CreateTextFormat(L"Consolas", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.f, L"en-us", &f[right]);
+        if (f[right]) { f[right]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); f[right]->SetTextAlignment(right ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING); }
+    }
+    return f[right];
+}
+} // namespace
+
+void Gfx::Code(const std::wstring& s, const Rect& r, Color c, bool right) {
+    FZ_TRACE();
+    if (IDWriteTextFormat* f = CodeFormat(right); f && !s.empty()) rt_->DrawText(s.c_str(), (UINT32)s.size(), f, gfx::R(r), Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+double Gfx::CodeWidth() {
+    FZ_TRACE();
+    static double w = 0;
+    if (w > 0) return w;
+    IDWriteTextLayout* lay = nullptr;
+    if (IDWriteTextFormat* f = CodeFormat(false)) g_dw->CreateTextLayout(L"0000000000", 10, f, 1000.f, 100.f, &lay);
+    if (!lay) return 6.6;
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    lay->Release();
+    return w = m.width / 10;
+}
+
 float Gfx::TextWidth(const std::wstring& s, float size, bool bold) {
     FZ_TRACE();
     if (s.empty()) return 0;

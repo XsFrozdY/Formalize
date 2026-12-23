@@ -46,7 +46,7 @@ R.KINDS["bar"] = function(lf, layout, l, c)
                 if designed then return designed(w, ...) end
             end
             -- bar extras (BarFx.lua): low-health glow, threat glow, tick spark
-            local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark } or nil
+            local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark, glow = l.glow, layout = layout, def = l } or nil
             if widget.fill then
                 widget.fx, widget.ease = fx, tonumber(l.ease)
                 widget.frame = widget.frame or lf

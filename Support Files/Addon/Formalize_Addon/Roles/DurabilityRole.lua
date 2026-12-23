@@ -19,6 +19,13 @@ X.Define("durability", {
             fill:SetColorTexture(1, 1, 1, 1)
             fill:SetWidth(bw)
             fill:SetPoint("BOTTOM", back, "BOTTOM")
+            local holder = CreateFrame("Frame", nil, e.lf)
+            holder:SetAllPoints(back)
+            if S.Style and S.Style.MaskShape then
+                local kit = S.Style.Kit and S.Style.Kit(e.layout)
+                S.Style.MaskShape(back, holder, kit)
+                S.Style.MaskShape(fill, holder, kit)
+            end
             e.bars[i] = { back = back, fill = fill }
         end
     end,

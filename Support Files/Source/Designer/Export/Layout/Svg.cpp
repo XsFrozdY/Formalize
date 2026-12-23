@@ -592,4 +592,49 @@ std::string MaskTga(const OutLayer& l) {
     return out;
 }
 
+std::wstring HaloSvg(const std::vector<const OutLayer*>& layers, int x0, int y0, int x1, int y1, double inside) {
+    FZ_TRACE();
+    // every outline turning the same way round: filled together they are one shape, however they overlap
+    std::vector<Poly> polys;
+    for (const OutLayer* l : layers)
+        for (const Shape* s : l->shapes) {
+            bool closed = false;
+            Poly p = Flatten(*s, closed);
+            if (!closed || p.size() < 3 || std::fabs(PolyArea(p)) < 1) continue;
+            if (PolyArea(p) < 0) std::reverse(p.begin(), p.end());
+            polys.push_back(std::move(p));
+        }
+    std::wstring all, rim;
+    for (size_t i = 0; i < polys.size(); ++i) {
+        std::wstring d;
+        for (const Pt& q : polys[i]) d += (d.empty() ? L"M" : L"L") + Num(q.x - x0 + kHaloPad) + L" " + Num(q.y - y0 + kHaloPad);
+        d += L"Z";
+        all += d;
+        // (a shape that lies inside another has no part of the outline)
+        bool within = false;
+        for (size_t k = 0; k < polys.size() && !within; ++k)
+            within = k != i && std::fabs(PolyArea(polys[k])) > std::fabs(PolyArea(polys[i])) &&
+                     std::all_of(polys[i].begin(), polys[i].end(), [&](const Pt& q) { return InsidePoly(polys[k], q.x, q.y); });
+        if (!within) rim += d;
+    }
+    std::wstring body;
+    for (const auto& r : { std::pair<int, const wchar_t*>{ 18, L"0.10" }, { 12, L"0.16" }, { 7, L"0.26" }, { 3, L"0.6" } })
+        body += L"  <path d=\"" + rim + L"\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"" + std::to_wstring(r.first) + L"\" stroke-opacity=\"" + r.second + L"\" stroke-linejoin=\"round\"/>\n";
+    body += L"  <path d=\"" + all + L"\" fill=\"#ffffff\" fill-opacity=\"" + Num(inside) + L"\" stroke=\"none\"/>\n";
+    return SvgDocument(x1 - x0 + 2 * kHaloPad, y1 - y0 + 2 * kHaloPad, L"", body);
+}
+
+std::wstring MarksSvg(const OutLayer& l) {
+    FZ_TRACE();
+    std::wstring body;
+    const std::vector<Mark> marks = BarMarks(l.shapes, l.pathLine, l.segments);
+    auto line = [&](const Mark& m, uint32_t color, double width, const wchar_t* cap) {
+        body += L"  <path d=\"M" + Num(m.a.x - l.x0 + kMarkPad) + L" " + Num(m.a.y - l.y0 + kMarkPad) + L"L" + Num(m.b.x - l.x0 + kMarkPad) + L" " + Num(m.b.y - l.y0 + kMarkPad) +
+                L"\" fill=\"none\" stroke=\"" + Color(color) + L"\" stroke-width=\"" + Num(width) + L"\" stroke-linecap=\"" + cap + L"\"/>\n";
+    };
+    for (const Mark& m : marks) line(m, kMarkEdgeColor, m.fifth ? kMarkFifth + 2 : kMarkEdge, m.fifth ? L"round" : L"butt");
+    for (const Mark& m : marks) line(m, m.fifth ? l.markFifth : l.markColor, m.fifth ? kMarkFifth : kMarkLine, m.fifth ? L"round" : L"butt");
+    return SvgDocument(l.x1 - l.x0 + 2 * kMarkPad, l.y1 - l.y0 + 2 * kMarkPad, L"", body);
+}
+
 }  // namespace sx

@@ -5,6 +5,6 @@ function quest_tracker(S, x0, y0, x1, y1)
     L[#L + 1] = flat("Header Line", rect(x0 + 12, y0 + 29, x1 - 10, y0 + 31), S.accent)
     L[#L + 1] = shape("Quest List", rect(x0 + 12, y0 + 36, x1 - 6, y1 - 14), WELL, WELL, 0, VISUAL,
         { role = "questlist", ["text.size"] = "11", ["text.color"] = "#FFFFFF", ["quest.bars"] = "1" }, see(WELL, 0.25))
-    L[#L + 1] = S:tbar("Quest Progress Bar", x0 + 22, y0 + 68, x1 - 14, y0 + 78, "quest.progress", S.accent)
+    L[#L + 1] = S:tbar("Quest Progress Bar", x0 + 22, y0 + 73, x1 - 14, y0 + 81, "quest.progress", S.accent)
     return L
 end

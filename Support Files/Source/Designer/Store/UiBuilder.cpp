@@ -97,6 +97,31 @@ void Clear(const std::string& slot) {
     Keep(all);
 }
 
+int Add(const Choice& part, const std::string& type, bool component) {
+    FZ_TRACE();
+    Choice c = part;
+    int n = 0;
+    if (!component) {
+        const auto all = Choices();
+        for (auto& s : Slots()) if (Fits(s, type) && !Of(all, s.key)) { c.slot = s.key; Choose(c); ++n; }
+    }
+    if (!n) { c.slot = (component ? "component:" : "part:") + c.part; Choose(c); n = 1; }
+    return n;
+}
+
+bool Added(const std::string& entry, const std::string& part) {
+    FZ_TRACE();
+    const auto all = Choices();
+    return std::any_of(all.begin(), all.end(), [&](const Choice& c) { return c.entry == entry && c.part == part; });
+}
+
+void Remove(const std::string& entry, const std::string& part) {
+    FZ_TRACE();
+    auto all = Choices();
+    all.erase(std::remove_if(all.begin(), all.end(), [&](const Choice& c) { return c.entry == entry && c.part == part; }), all.end());
+    Keep(all);
+}
+
 int Filled() {
     FZ_TRACE();
     const auto all = Choices();
@@ -140,28 +165,38 @@ std::wstring Make(const std::wstring& name, std::string& error) {
     ui->PutProp("pack", "ui");
     std::map<std::string, Document> docs;
     std::set<std::string> from, ids, taken;
-    for (auto& s : slots) {
-        const Choice& c = *Of(all, s.key);
+    // every line of the checklist, then what was added on top of it
+    std::vector<std::pair<Choice, const Slot*>> take;
+    for (auto& s : slots) take.push_back({ *Of(all, s.key), &s });
+    for (auto& c : all) if (c.slot.rfind("part:", 0) == 0 || c.slot.rfind("component:", 0) == 0) take.push_back({ c, nullptr });
+    Node* loose = nullptr;   // single Components stand in a Widget of their own
+    for (auto& [c, slot] : take) {
+        const std::string label = slot ? slot->label : c.name;
         auto d = docs.find(c.entry);
         if (d == docs.end()) {
             std::string text, err;
             Json j;
             Document doc;
-            if (!paths::ReadFile(DesignOf(c.entry), text)) { error = "download entry " + c.entry + " first (" + s.label + ")"; return L""; }
+            if (!paths::ReadFile(DesignOf(c.entry), text)) { error = "download entry " + c.entry + " first (" + label + ")"; return L""; }
             if (!Json::Parse(text, j) || !doc.FromJson(j, err)) { error = "entry " + c.entry + "'s design couldn't be read"; return L""; }
             d = docs.emplace(c.entry, std::move(doc)).first;
         }
         Node* n = d->second.Find(c.part);
-        if (!n || !Fits(s, n->frameType)) { error = c.name + " isn't in entry " + c.entry + " any more: choose another part for " + s.label; return L""; }
+        if (!n || (slot && !Fits(*slot, n->frameType))) { error = c.name + " isn't in entry " + c.entry + " any more: choose another part for " + label; return L""; }
         if (!taken.insert(c.part).second) continue;   // (one part that fills two lines goes in once)
         // As it is, with its own IDs: the store compares it with the one it checked.
         std::unique_ptr<Node> copy = n->Clone(false);
         std::string twice;
         std::function<void(const Node&)> walk = [&](const Node& q) { if (!ids.insert(q.id).second && twice.empty()) twice = q.name; for (auto& k : q.children) walk(*k); };
         walk(*copy);
-        if (!twice.empty()) { error = c.name + " holds a part another choice brings already (" + twice + "): choose another one for " + s.label; return L""; }
-        copy->parent = ui;
-        ui->children.push_back(std::move(copy));
+        if (!twice.empty()) { error = c.name + " holds a part another choice brings already (" + twice + "): choose another one for " + label; return L""; }
+        Node* into = ui;
+        if (c.slot.rfind("component:", 0) == 0) {
+            if (!loose) { loose = out.Create(Level::Widget, ui, -1, "Components"); loose->frameType = "Custom Element"; }
+            into = loose;
+        }
+        copy->parent = into;
+        into->children.push_back(std::move(copy));
         from.insert(c.entry);
     }
     if (const rules::Result need = rules::Check(out); !need.Ok()) { error = need.Text(12); return L""; }

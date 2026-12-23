@@ -299,7 +299,7 @@ function R.Layer(layout, parentFrame, p, l, level, unit, ctx)
     ctx = ctx or {}
     local w, h = l.w or p.w or 100, l.h or p.h or 100
     local lf = CreateFrame("Frame", nil, parentFrame)
-    lf.FormalizeLayerDef, lf.FormalizeRemap = l, ctx.remap
+    lf.FormalizeLayerDef, lf.FormalizeRemap, lf.FormalizeLayout = l, ctx.remap, layout
     lf:SetFrameLevel(level)
     lf:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", l.x or 0, -(l.y or 0))
     lf:SetSize(w, h)
@@ -1337,8 +1337,8 @@ local function Bool(key, label, section, combat)
     R.DefineSetting(key, { kind = "bool", default = true, label = label, section = section, combat = combat })
 end
 R.DefineSetting("names.format", { kind = "choice", default = "full", label = "Names shown as", section = "names", combat = true,
-    choices = { { value = "full", label = "First and second name" }, { value = "first", label = "First name only" },
-        { value = "last", label = "Second name only" } } })
+    choices = { { value = "full", label = "Player Name Both" }, { value = "first", label = "Player Name First" },
+        { value = "last", label = "Player Name Second" } } })
 Bool("unitframes.incomingheal", "Incoming heals", "unitframes", true)
 Bool("unitframes.shield", "Shields", "unitframes", true)
 Bool("unitframes.emptybehind", "Empty part shown behind", "unitframes")

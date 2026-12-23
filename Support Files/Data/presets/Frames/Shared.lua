@@ -26,18 +26,20 @@ function bar_list() return { "health", "power", "cast" } end
 -- the player's experience: a slim plate of its own under the frame
 function xp_strip(S, L, x0, y0, x1, y1)
     if S.base ~= "Thin" then L[#L + 1] = glass(S, "XP Plate", S:box(x0, y0, x1, y1), 0.95) end
-    local n, a, e = S:run(x0 + 7, y0 + 3, x1 - 46, y1 - 3)
-    if S.base == "Thin" then n, a, e = rect(x0 + 6, y1 - 4, x1 - 6, y1 - 1), { x0 + 6, y1 - 2.5 }, { x1 - 6, y1 - 2.5 } end
+    -- the bar across the whole plate, what it says under it: how many of its 20 bars are in and how many are left
+    local n, a, e = S:run(x0 + 8, y0 + 3, x1 - 8, y0 + 12)
+    if S.base == "Thin" then n, a, e = rect(x0 + 6, y0 + 4, x1 - 6, y0 + 11), { x0 + 6, y0 + 7.5 }, { x1 - 6, y0 + 7.5 } end
     L[#L + 1] = ubar("xp", "player", n, a, e)
-    local ty1 = S.base == "Thin" and y1 - 4 or y1
-    L[#L + 1] = label("XP Text", x0 + 12, y0, x1 - 50, ty1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
-    L[#L + 1] = label("XP Percent", x1 - 45, y0, x1 - 7, ty1, tok("player", "xp.percent"), 9, "RIGHT", XP)
+    local t0, t1 = y0 + 13, y1 - 1
+    L[#L + 1] = label("XP Bars Text", x0 + 14, t0, x0 + 112, t1, tok("player", "xp.bars"), 9, "LEFT", WHITE)
+    if x1 - x0 > 240 then L[#L + 1] = label("XP Text", x0 + 112, t0, x1 - 46, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, "RIGHT", SUB) end
+    L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
 end
--- bars under each other, the numbers in them, the percentage at their end, the spell's icon before the cast bar.
+-- bars under each other, what they say in a column beside them (never on them), the spell's icon before the cast bar.
 -- make(y0, y1) -> x0, x1 of the lane; draw(x0, y0, x1, y1) -> nodes, start, end
 function lanes(L, S, unit, o, top, bottom, size, make, draw, pw)
     local list, weight, gap, total = bar_list(o), { health = 1.75, power = 1, xp = 0.8, cast = 1 }, 3, 0
-    pw = pw or 38
+    local cols = { health = pw or 80, power = pw or 80, cast = pw or 112 }
     for _, w in ipairs(list) do total = total + weight[w] end
     local u, y = (bottom - top - gap * (#list - 1)) / total, top
     for _, what in ipairs(list) do
@@ -48,12 +50,20 @@ function lanes(L, S, unit, o, top, bottom, size, make, draw, pw)
             L[#L + 1] = spell_icon(xa + 1, y, s, unit)
             xa = xa + s + 4
         end
+        local pw = cols[what]
         local n, a, e = draw(xa, y, xb - pw, y1)
         L[#L + 1] = ubar(what, unit, n, a, e)
         local nm, v = bar_text(what, unit)
-        local fs = math.max(9, math.min(size + (what == "health" and 2 or -1), y1 - y - 2))
-        L[#L + 1] = label(nm, xa + 10, y, xb - pw - 10, y1, v, fs, "CENTER")
-        L[#L + 1] = label(PCT[what][1], xb - pw + 3, y, xb, y1, tok(unit, PCT[what][2]), math.max(9, size - 1), "RIGHT", BARS[what][3]())
+        local t0, t1 = xb - pw + 4, xb
+        if what == "health" and y1 - y >= 20 then   -- the percentage over the numbers
+            local ym = y + (y1 - y) * 0.52
+            L[#L + 1] = label(PCT[what][1], t0, y - 1, t1, ym, tok(unit, PCT[what][2]), size, "RIGHT", BARS[what][3]())
+            L[#L + 1] = label(nm, t0, ym, t1, y1 + 1, v, size - 2, "RIGHT")
+        else
+            local pct = what == "cast" and 24 or 27
+            L[#L + 1] = label(nm, t0, y, t1 - pct, y1, v, 9, what == "cast" and "LEFT" or "RIGHT")
+            L[#L + 1] = label(PCT[what][1], t1 - pct, y, t1, y1, tok(unit, PCT[what][2]), 9, "RIGHT", BARS[what][3]())
+        end
         y = y1 + gap
     end
 end

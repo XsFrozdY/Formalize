@@ -28,7 +28,7 @@ T.ITEMS = {
         "Quest windows: the text is readable (light on the dark panel).",
     } },
     { "Bars and unit frames", {
-        "Health bar green > lime > yellow > orange > red; the resource bar coloured by power type; XP text with rested %, 10 segments.",
+        "Health bar green > lime > yellow > orange > red; the resource bar coloured by power type; XP text with rested %, 20 segments with every fifth mark in gold.",
         "A curved or zig-zag Pathing bar fills smoothly, without gaps, at 0 %, 50 % and 100 %.",
         "In combat (secret values) bars and texts like {uf.player.health.percent} keep updating; heals and shields show out of combat.",
         "Pet bar only with a pet; no stance strip on a class without forms (the player frame gets shorter).",

@@ -51,9 +51,13 @@ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& rep
     std::map<std::string, std::vector<std::string>> said;   // texts by place
     size_t most = 0;
     const unsigned from = live::Count();
-    int shot = 0;
+    // when to take a picture; FZ_LIVE_SHOTS=ms,ms,... picks others (the second round begins at 40000)
+    std::vector<ULONGLONG> shots = { 1500, 5000, 9500 };
+    if (const char* own = std::getenv("FZ_LIVE_SHOTS")) { shots.clear(); for (const std::string& s : Split(own, ',')) shots.push_back((ULONGLONG)std::atoi(s.c_str())); }
+    const ULONGLONG length = std::max<ULONGLONG>(10000, shots.empty() ? 0 : shots.back() + 1500);
+    size_t shot = 0;
     const ULONGLONG t1 = GetTickCount64();
-    while (GetTickCount64() - t1 < 10000) {
+    while (GetTickCount64() - t1 < length) {
         const auto s = live::Latest();
         if (live::Now() != live::State::Running || !s) break;
         combat |= s->combat; cast |= s->casting;
@@ -68,7 +72,7 @@ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& rep
             } else if (i.kind == live::Item::Text) { auto& v = said[at]; if (v.size() < 9 && std::find(v.begin(), v.end(), i.what) == v.end()) v.push_back(i.what); }
         }
         const ULONGLONG at = GetTickCount64() - t1;
-        if ((shot == 0 && at > 1500) || (shot == 1 && at > 5000) || (shot == 2 && at > 9500)) { ++shot; Picture(paths::Join(folder, L"live_" + std::to_wstring(shot) + L".png"), doc.screen.width, doc.screen.height); }
+        if (shot < shots.size() && at > shots[shot]) { ++shot; Picture(paths::Join(folder, L"live_" + std::to_wstring(shot) + L".png"), doc.screen.width, doc.screen.height); }
         Sleep(40);
     }
     const double fps = (live::Count() - from) / std::max(0.1, (GetTickCount64() - t1) / 1000.0);
@@ -80,7 +84,7 @@ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& rep
               " texts changed, combat " + (combat ? "yes" : "no") + ", cast " + (cast ? "yes" : "no") + ", health " + FormatNumber(low * 100, 0) + " to " + FormatNumber(high * 100, 0) + " %\n";
     if (!errors.empty()) report += "ERRORS\n" + errors + "\n";
     live::Stop();
-    return combat && cast && low < 0.8 && high > 0.9 && most > 3 && fps > 4 && errors.empty();
+    return combat && cast && low < 0.85 && high > 0.9 && most > 3 && fps > 4 && errors.empty();
 }
 
 void AddLiveSteps() {

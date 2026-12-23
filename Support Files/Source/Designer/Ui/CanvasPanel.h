@@ -41,6 +41,7 @@ public:
     int drawnLastPaint = 0;    // Components drawn last paint (only those near the view are)
     bool drawEverything = false;   // RenderPreview: the whole page, whatever the panel shows
     void CenterOn(const Rect& world);   // moves the view so this area is in the middle (zoom kept)
+    bool Panning() const { return panning_; }
     double PxToWorld(double screenPx) const { return screenPx / zoom; }
 
     // Snaps to a "+" within the tolerance (Shift = off).

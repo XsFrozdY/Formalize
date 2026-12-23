@@ -23,15 +23,16 @@ driver:Hide()
 
 local function Now() return (GetTime and GetTime()) or 0 end
 
-local function Glow(f)
+-- The glow has the bar's own shape (the exporter's picture fx.glow). A design without one has no glow.
+local function Glow(f, fx)
     if f.FormalizeGlow then return f.FormalizeGlow end
+    if not (fx and type(fx.glow) == "table") then return nil end
     local g = CreateFrame("Frame", nil, f)
-    g:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 6)
-    g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 6, -6)
+    g:SetAllPoints(f)
     g:SetFrameLevel((f:GetFrameLevel() or 0) + 12)
-    local t = g:CreateTexture(nil, "OVERLAY")
-    t:SetAllPoints(g)
-    t:SetColorTexture(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3], 1)
+    local t = S.Render.OwnShape(g, f, fx.layout or {}, fx.glow, fx.def)
+    if not t then g:Hide() return nil end
+    t:SetVertexColor(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3])
     if t.SetBlendMode then t:SetBlendMode("ADD") end
     g.tex = t
     g:Hide()
@@ -39,8 +40,9 @@ local function Glow(f)
     return g
 end
 
-local function SetGlow(f, on, why)
-    local g = Glow(f)
+local function SetGlow(f, on, why, fx)
+    local g = Glow(f, fx)
+    if not g then return end
     g.why = g.why or {}
     g.why[why] = on or nil
     local any = next(g.why) ~= nil
@@ -63,7 +65,7 @@ local function Spark(f)
     holder:SetSize(2, math.max(2, (f:GetHeight() or 10) - 2))
     local t = holder:CreateTexture(nil, "OVERLAY")
     t:SetAllPoints(holder)
-    t:SetColorTexture(1, 1, 1, 0.85)
+    if not (t.SetSVG and S.Style and S.Style.Icon and S.Style.Icon(t, "spark")) then t:SetColorTexture(1, 1, 1, 0.85) end
     if t.SetBlendMode then t:SetBlendMode("ADD") end
     holder:Hide()
     f.FormalizeTick = holder
@@ -112,13 +114,13 @@ function F.Update(w, cur, max)
         local low = at > 0 and c and m and m > 0 and c > 0 and c / m * 100 <= at
         if low and not w.wasLow then F.Warn(w) end
         w.wasLow = low and true or nil
-        SetGlow(f, low, "low")
+        SetGlow(f, low, "low", fx)
     end
     if fx.threatGlow and F.Setting("threat.aggroglow", true) == false then
-        SetGlow(f, false, "threat")
+        SetGlow(f, false, "threat", fx)
     elseif fx.threatGlow then
         local status = UnitThreatSituation and UnitThreatSituation("player", w.unit ~= "player" and w.unit or "target")
-        SetGlow(f, (tonumber(status) or 0) >= 3, "threat")
+        SetGlow(f, (tonumber(status) or 0) >= 3, "threat", fx)
     end
     if fx.tickSpark and c then
         local st = w.tickState or {}

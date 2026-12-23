@@ -533,6 +533,8 @@ void Build() {
         if (which.find("live") != std::string::npos) AddLiveSteps();
         if (which.find("canvas") != std::string::npos) AddCanvasSteps();
         if (which.find("timeline") != std::string::npos) AddTimelineSteps();
+        if (which.find("home") != std::string::npos) AddHomeSteps();
+        if (which.find("store") != std::string::npos) AddStoreSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
         st.push_back([&] { Finish(); });
         return;
@@ -552,6 +554,7 @@ void Build() {
     AddExportSteps();    // SelfTestExport.cpp
     AddUploadSteps();    // SelfTestUpload.cpp
     AddLiveSteps();      // SelfTestLive.cpp
+    AddHomeSteps();      // SelfTestHome.cpp
     AddTimelineSteps();  // SelfTestTimeline.cpp
     AddStoreSteps();     // SelfTestStore.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp

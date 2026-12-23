@@ -3,6 +3,12 @@
 
 namespace sx {
 
+// "#RRGGBB" as the exporter's 0x00BBGGRR.
+static uint32_t HexColor(const std::wstring& s) {
+    const unsigned long v = std::wcstoul(s.c_str() + (s[0] == L'#' ? 1 : 0), nullptr, 16);
+    return static_cast<uint32_t>((v >> 16 & 0xFF) | (v & 0xFF00) | (v & 0xFF) << 16);
+}
+
 bool RoleIn::Bar() {
     FZ_TRACE();
     l.source = Trim(li.Prop(L"bar.source"));
@@ -81,6 +87,11 @@ bool RoleIn::Bar() {
     l.segments = xp && ToNumber(Trim(li.Prop(L"bar.segments", L"1")), 1) > 0 ? 20 : 0;
     if (!xp && ToNumber(Trim(li.Prop(L"bar.segments")), 0) > 0)
         d.warnings.push_back(label + L" isn't an XP bar; only XP bars have segments, so they were left out.");
+    if (l.segments) {
+        const std::wstring mc = li.Prop(L"bar.segments.color"), m5 = li.Prop(L"bar.segments.fifth");
+        if (IsColor(mc)) l.markColor = HexColor(mc);
+        if (IsColor(m5)) l.markFifth = HexColor(m5);
+    }
     const bool power = EndsWith(l.source, L".power") || EndsWith(l.source, L".mana") || EndsWith(l.source, L".energy") || EndsWith(l.source, L".rage");
     // Extras: a flashing glow at low health or when a mob turns on you; the tick spark.
     if (li.Prop(L"bar.lowglow") == L"1") l.lowGlow = std::max(1, std::min(90, static_cast<int>(ToNumber(li.Prop(L"bar.lowglow.at"), 25))));
@@ -108,6 +119,8 @@ bool RoleIn::Bar() {
         }
     }
     if (l.source == L"aura.time" && li.Prop(L"aura.debuffs") == L"1") l.variants = DamageVariants();
+    // (a white picture of a list's row: the addon paints it in a class's, a threat's or a cooldown's colour)
+    if (l.source == L"meter.row" || (l.source == L"aura.time" && l.variants.empty())) l.variants.push_back({ L"white", 0xFFFFFFu });
     if (l.segments > 0) line += L", " + std::to_wstring(l.segments) + L" segments";
     if (!l.colorMode.empty()) line += l.colorMode == L"auto" ? L", colour by " + std::wstring(l.variants.size() > 3 ? L"power type" : L"health") : L", static colour";
     if (TemplateSource(l.source)) line += L" (template: cloned per row, not drawn itself)";

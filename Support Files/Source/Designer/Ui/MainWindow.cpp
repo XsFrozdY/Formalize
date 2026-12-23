@@ -1,4 +1,6 @@
 #include "Ui/MainWindow.h"
+#include "Core/Shortcuts.h"
+#include "Ui/Tutorial.h"
 #include "Ui/StorePanel.h"
 #include "App.h"
 #include "Core/Paths.h"
@@ -91,6 +93,7 @@ bool MainWindow::Create(int nCmdShow) {
     app().playMs = [this] { return timeline.playhead; };
     canvas.onPreview = [this] { timeline.playing = false; timeline.playhead = 0; timeline.Invalidate(); };
     top.onOptions = [this] { props.showOptions = !props.showOptions; RefreshAll(); };
+    tutorial::Attach(this);
     top.onStore = [this] { Store().Open(hwnd_); };
     top.optionsShown = [this] { return props.showOptions; };
     app().onRefresh = [this] { RefreshAll(); };
@@ -307,32 +310,33 @@ void MainWindow::RefreshAll() {
 bool MainWindow::Shortcut(UINT vk, int mods) {
     FZ_TRACE();
     App& a = app();
-    bool ctrl = HasMod(mods, Mods::Ctrl), shift = HasMod(mods, Mods::Shift);
-    if (ctrl) {
-        switch (vk) {
-        case 'N': a.New(); return true;
-        case 'S': if (shift) a.SaveAs(); else a.Save(); return true;
-        case 'O': a.LoadDialog(); return true;
-        case 'Z': if (shift) a.Redo(); else a.Undo(); return true;
-        case 'Y': a.Redo(); return true;
-        case 'C': a.Copy(); return true;
-        case 'V': {
-            POINT p; GetCursorPos(&p);
-            HWND under = WindowFromPoint(p);
-            if (under == canvas.hwnd()) a.Paste(true, canvas.ToWorld(canvas.ScreenToDip(p)));
-            else a.Paste(false);
-            return true;
-        }
-        case 'E': dialogs::RunExport(hwnd_); return true;
-        case 'G': gotoid::Run(hwnd_); return true;
-        case '0': canvas.ResetView(); return true;
-        case VK_OEM_PLUS: case VK_ADD: canvas.ZoomIn(); return true;
-        case VK_OEM_MINUS: case VK_SUBTRACT: canvas.ZoomOut(); return true;
-        }
+    std::string id = shortcuts::Find(vk, mods);
+    if (id.empty() && (vk == VK_ADD || vk == VK_SUBTRACT)) id = shortcuts::Find(vk == VK_ADD ? VK_OEM_PLUS : VK_OEM_MINUS, mods);
+    if (id.empty()) return false;
+    static const std::pair<const char*, ToolId> tools[] = { { "navigate", ToolId::Navigate }, { "select", ToolId::Select }, { "draw", ToolId::Draw },
+                                                            { "text", ToolId::Text }, { "pathing", ToolId::Pathing }, { "stretch", ToolId::Stretch } };
+    for (auto& t : tools) if (id == t.first) { if (!a.ActiveTool()->Busy()) a.SetTool(t.second); return true; }
+    if (id == "new") a.New();
+    else if (id == "save") a.Save();
+    else if (id == "saveas") a.SaveAs();
+    else if (id == "load") a.LoadDialog();
+    else if (id == "undo") a.Undo();
+    else if (id == "redo") a.Redo();
+    else if (id == "copy") a.Copy();
+    else if (id == "paste") {
+        POINT p; GetCursorPos(&p);
+        if (WindowFromPoint(p) == canvas.hwnd()) a.Paste(true, canvas.ToWorld(canvas.ScreenToDip(p)));
+        else a.Paste(false);
     }
-    if (vk == VK_F1) { a.opt.help = !a.opt.help; tooltip::SetEnabled(a.opt.help); a.opt.Save(); RefreshAll(); return true; }
-    if (vk == VK_DELETE && !a.ActiveTool()->Busy()) { a.DeleteSelection(); return true; }
-    return false;
+    else if (id == "export") dialogs::RunExport(hwnd_);
+    else if (id == "goto") gotoid::Run(hwnd_);
+    else if (id == "zoomreset") canvas.ResetView();
+    else if (id == "zoomin") canvas.ZoomIn();
+    else if (id == "zoomout") canvas.ZoomOut();
+    else if (id == "help") { a.opt.help = !a.opt.help; tooltip::SetEnabled(a.opt.help); a.opt.Save(); RefreshAll(); }
+    else if (id == "delete") { if (a.ActiveTool()->Busy()) return false; a.DeleteSelection(); }
+    else return false;
+    return true;
 }
 
 LRESULT CALLBACK MainWindow::Proc(HWND h, UINT m, WPARAM w, LPARAM l) {

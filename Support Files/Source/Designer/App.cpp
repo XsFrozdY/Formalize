@@ -9,6 +9,7 @@
 #include "Tools/Tool.h"
 #include "Ui/Dialogs.h"
 #include "Ui/Theme.h"
+#include "Lua/LiveGame.h"
 #include "Ui/Panel.h"
 #include <algorithm>
 #include <stdexcept>
@@ -114,7 +115,7 @@ Tool* App::ActiveTool() { return tools_[(size_t)tool].get(); }
 
 void App::SetTool(ToolId t) {
     FZ_TRACE();
-    if (t != ToolId::Navigate) opt.codeMode = true;   // nothing is edited in Preview
+    if (t != ToolId::Navigate) { opt.codeMode = true; live::Stop(); }   // nothing is edited in Preview or Live
     if (t == tool) { ActiveTool()->Activate(); Refresh(); return; }
     ActiveTool()->Deactivate();
     tool = t;

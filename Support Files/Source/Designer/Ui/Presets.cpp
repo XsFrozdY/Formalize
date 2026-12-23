@@ -74,13 +74,14 @@ void ShowPresetsMenu(HWND owner, const Rect& anchor) {
     std::vector<MenuItem> items;
     // What players made always stands above what Formalize brought along, here and in every other list.
     paths::EnsureDir(paths::Support(L"Downloads"));
+    MenuItem web; web.label = L"Online Store\u2026"; web.value = "#store"; items.push_back(web);
+    items.push_back(MenuItem::Sep());
     AddPackages(paths::Support(L"Downloads"), items, L"Downloaded from the store");
     items.push_back(MenuItem::Sep());
     AddPackages(shared, items, L"Your own");
     items.push_back(MenuItem::Sep());
     AddPackages(store, items, L"Shipped with Formalize");
     items.push_back(MenuItem::Sep());
-    MenuItem web; web.label = L"Online store\u2026"; web.value = "#store"; items.push_back(web);
     MenuItem open; open.label = L"Open the Presets folder"; open.value = "#open"; items.push_back(open);
     std::string pick;
     if (!ShowMenu(owner, anchor, items, pick)) return;

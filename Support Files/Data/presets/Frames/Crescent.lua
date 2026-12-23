@@ -38,7 +38,10 @@ function crescent(S, unit, o)
     L[#L + 1] = label("Health Text", 0, m - 20, x, m - 5, (health_texts(unit)), 11, "RIGHT")
     L[#L + 1] = label("Resource Percent", 0, m + 1, x, m + 17, tok(unit, "power.percent"), 13, "RIGHT", MANA)
     L[#L + 1] = label("Resource Text", 0, m + 17, x, m + 31, (power_texts(unit)), 10, "RIGHT")
-    if o.xp then L[#L + 1] = label("XP Percent", 0, m + 35, x, m + 49, tok("player", "xp.percent"), 10, "RIGHT", XP) end
+    if o.xp then
+        L[#L + 1] = label("XP Percent", 0, m + 35, x, m + 49, tok("player", "xp.percent"), 10, "RIGHT", XP)
+        L[#L + 1] = label("XP Bars Text", 0, m + 49, x, m + 62, tok("player", "xp.bars"), 9, "RIGHT", WHITE)
+    end
     local b = y + 16 + 290 + 18
     L[#L + 1] = spell_icon(W - 126, b, 16, unit)
     L[#L + 1] = label("Cast Name Text", W - 106, b, W - 34, b + 16, tok(unit, "cast"), 11, "LEFT", CAST)
@@ -79,18 +82,18 @@ function FRAME.Crescent(S, unit, W, H, o)
     L[#L + 1] = label("Name Text", x0, 2, x1 - 20, 16, tok(unit, "name"), 11, "LEFT")
     L[#L + 1] = label("Level Text", x1 - 20, 2, x1, 16, tok(unit, "level"), 10, "RIGHT", LEVEL)
     local a, b
-    n, a, b = bow(x0, 18, x1, 11, 6)
+    n, a, b = bow(x0, 18, x1 - 33, 11, 6)
     L[#L + 1] = ubar("health", unit, n, a, b)
-    n, a, b = bow(x0, 18, x1, 4, 6, 13)
+    n, a, b = bow(x0, 18, x1 - 33, 4, 6, 13)
     L[#L + 1] = ubar("power", unit, n, a, b)
-    L[#L + 1] = label("Health Percent", x0 + 30, 17, x1 - 30, 30, tok(unit, "health.percent"), 10, "CENTER")
+    L[#L + 1] = label("Health Percent", x1 - 31, 18, x1, 32, tok(unit, "health.percent"), 10, "RIGHT")
     if o.elite then L[#L + 1] = rank_icon("Elite Icon", 9, 9, 7, unit) end
     return L
 end
 function crescent_raid(S, unit)
     local W, H = 84, 36
-    local n, a, b = bow(5, 18, W - 5, 8, 4)
-    local m, c, d = bow(5, 18, W - 5, 3, 4, 9.5)
+    local n, a, b = bow(5, 18, W - 32, 8, 4)
+    local m, c, d = bow(5, 18, W - 32, 3, 4, 9.5)
     return { flat("Backdrop", S:outline(0, 0, W, H), BG, nil, EDGE, 0.95), ubar("health", unit, n, a, b), ubar("power", unit, m, c, d),
-        label("Name Text", 7, 2, W - 7, 15, tok(unit, "name"), 9, "LEFT"), label("Health Percent", 20, 16, W - 20, 28, tok(unit, "health.percent"), 9, "CENTER") }
+        label("Name Text", 7, 2, W - 7, 15, tok(unit, "name"), 9, "LEFT"), label("Health Percent", W - 31, 17, W - 5, 30, tok(unit, "health.percent"), 9, "RIGHT") }
 end

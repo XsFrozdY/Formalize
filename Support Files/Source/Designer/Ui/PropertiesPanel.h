@@ -5,6 +5,7 @@
 #include "Ui/Panel.h"
 #include "Ui/PropRows.h"
 #include "Doc/Node.h"
+#include <map>
 #include <functional>
 #include <string>
 
@@ -19,6 +20,9 @@ class PropertiesPanel : public Panel {
 public:
     PropertiesPanel();
     bool showOptions = false;
+    // Where a setting's row stands now (false: it isn't shown), and scrolling to it: for the tutorial.
+    bool RowRect(const std::string& key, Rect& r) const;
+    void Reveal(const std::string& key) { reveal_ = key; Invalidate(); }
 
     // Reads and writes a property of a node; "@..." keys are built-in fields.
     static std::string Get(const Node* n, const std::string& key);
@@ -34,6 +38,7 @@ protected:
     void Paint(Gfx& g, const Rect& content) override;
     void MouseWheel(Vec2 p, int delta, int mods) override;
     void HeaderExtras(Gfx& g, Rect& r) override;
+    bool Key(UINT vk, int mods, bool down) override;
 
 private:
     double DrawRow(Gfx& g, const PropRow& row, Node* n, double y, const Rect& area);
@@ -71,6 +76,9 @@ private:
     void ChoiceMenu(Node* n, const std::string& key, const std::string& spec, const Rect& screen);
     std::wstring Explanation(const Node* n) const;
 
+    std::map<std::string, Rect> rows_;
+    Rect rowsArea_;
+    std::string reveal_, keyFor_;   // keyFor_: the shortcut that waits for its new key
     double scroll_ = 0;
     double contentH_ = 0;
 };

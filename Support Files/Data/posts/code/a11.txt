@@ -1,0 +1,1416 @@
+@file Addon/ActionBars.lua|changed|35|0
+@@ 65|65
+ -- used for exports that have no `bar`.
+ function A.ResolveBar(l, index)
+     local b = l.bar
++    if type(b) == "string" then
++        local low = b:lower()
++        if low == "pet" or low == "stance" then return low end
++        b = tonumber(b)
++    end
++    b = tonumber(b)
++    if b then
++        b = math.floor(b)
++        if BARS[b] then return b end
++        return 1
++    end
++    index = tonumber(index) or 1
++    if index >= 1 and index <= 8 then return math.floor(index) end
++    return 1
++end
++
++-- Number of buttons and rows for a layer (old exports: `count` is ignored).
++function A.Shape(l, bar)
++    local max = (BARS[bar] and BARS[bar].max) or 12
++    local n = math.floor(tonumber(l.buttons) or max)
++    if n < 1 then n = 1 elseif n > max then n = max end
++    local rows = math.floor(tonumber(l.rows) or 1)
++    if rows < 1 then rows = 1 elseif rows > n then rows = n end
++    return n, rows
++end
++
++-- Square cells for n buttons in `rows` rows of ceil(n / rows), centred in w x h.
++function A.Grid(w, h, n, rows)
++    local cols = math.ceil(n / rows)
++    local rough = math.min(w / cols, h / rows)
++    local gap = math.max(1, math.floor(rough * 0.07 + 0.5))
++    local size = math.floor(math.min((w - gap * (cols - 1)) / cols, (h - gap * (rows - 1)) / rows))
++    if size < 6 then size = 6 end
++    local gw, gh = cols * size + (cols - 1) * gap, rows * size + (rows - 1) * gap
++    local ox, oy = (w - gw) / 2, (h - gh) / 2
+     local cells = {}
+     for i = 1, n do
+         local r, c = math.floor((i - 1) / cols), (i - 1) % cols
+@file Addon/Anim.lua|changed|71|5
+@@ 110|110
+ end
+ 
+ -- True once a "once" or "continuous" timeline is past its last key (it then holds its end).
+>-- How long one run of a timeline is.
+>local function Length(anim)
+<local function Finished(anim, ms)
+<    if not anim or anim.mode == "loop" or anim.mode == "endless" then return false end
+     local last = 0
+     for _, keys in pairs(type(anim.ch) == "table" and anim.ch or {}) do
+         if type(keys) == "table" then last = math.max(last, tonumber(keys[#keys - 2]) or 0) end
+     end
+     if type(anim.frames) == "table" then last = math.max(last, ((tonumber(anim.frames.n) or 1) - 1) * (tonumber(anim.frames.step) or 33)) end
++    return math.max(1, (anim.mode == "loop" or anim.mode == "endless") and tonumber(anim.stop) or last)
++end
++local function Finished(anim, ms)
++    if not anim then return true end
++    if anim.mode == "loop" or anim.mode == "endless" then return false end
++    local last = 0
++    for _, keys in pairs(type(anim.ch) == "table" and anim.ch or {}) do
++        if type(keys) == "table" then last = math.max(last, tonumber(keys[#keys - 2]) or 0) end
++    end
+     if type(anim.frames) == "table" then last = math.max(last, ((tonumber(anim.frames.n) or 1) - 1) * (tonumber(anim.frames.step) or 33)) end
+     return ms > last
++end
++
++local function Over(e, ms)
++    for _, g in ipairs(e.groups or {}) do if not Finished(g.anim, ms) then return false end end
++    return Finished(e.own, ms) and Finished(e.parent, ms)
+ end
+ 
+ -- Is this the spell a trigger waits for? (No spell named: any.)
+@@ 142|128
+ 
+ -- Whether an effect plays now: always, during, event, after, stopon, stopduring, toggle. Designs
+ -- exported before the triggers were one system name the event itself ("combat", "casting", ...).
++-- logic: the rules of Logic.lua. len = how long one run of it is.
+     local mode, ev = fx.trigger or "always", fx.event
+     if mode == "always" then return true end
++    if mode == "logic" then
++        if type(fx.logic) ~= "table" or not S.Logic then return false end
++        local len = tonumber(fx.total) or (fx.keys and tonumber(fx.keys.stop)) or 1000 / math.max(0.05, tonumber(fx.speed) or 1)
++        return (S.Logic.Playing(S.Logic.Rule(fx.logic, unit), math.max(1, len)))
++    end
++    if not ev then
+         if mode == "combat" then return InCombatLockdown and InCombatLockdown() end
+         return (A.lastEvent[mode] or -1e9) > Now() - 1500
+     end
+@@ 274|253
+         S.FxPlay.Step(e.frame, fxms, plays and function(fx) return FxOn(fx, true, e.unit) end or nil, e.own and function() return A.LocalTime(e.own, ms) end or nil)
+     end
+     -- the parent's animation: about the parent's anchor, then its offset
+>    -- (then the same for the Window and the UI it sits in, each about its own box)
+>    for k = e.parent and 0 or 1, e.groups and #e.groups or 0 do
+<    if e.parent then
+<        local ox, oy, s, r, a, ax, ay = A.Pose(e.parent, ms)
++        local g = k > 0 and e.groups[k]
++        local ox, oy, s, r, a, ax, ay = A.Pose(g and g.anim or e.parent, ms)
+         local px, py = e.pw * ax, e.ph * ay
++        if g then px, py = (g.x or 0) + (g.w or 0) * ax, (g.y or 0) + (g.h or 0) * ay end
+         local rad = math.rad(r)
+         local dx, dy = (cx - px) * s, (cy - py) * s
+         cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox
+@@ 298|274
+         w, h = w * (u.w or 1), h * (u.h or 1)
+     end
+     local f = e.frame
++    if e.holder and e.holder.FormalizeSkinTarget then
++        -- behind a Blizzard window the layer keeps to the window's edges (Skins.lua): only fades and turns
++        f:SetAlpha(alpha)
++        if rot ~= e.turned then e.turned = rot Turn(f, -math.rad(rot), 0, e.any) end
++        e.at = ms
++        return
++    end
+         f:SetSize(w, h)
+     end
+     scale = math.max(0.01, scale)
+@@ 335|304
+             table.remove(playing, i)
+         elseif rates[e.design] == 0 then
+             if not e.still then e.still = true; pcall(Apply, e, 0) end   -- turned off for this UI: at rest
++        elseif e.rule and A.Follow(e, ms) then   -- (Follow answers nothing: only looked after here)
+         elseif e.waiting then
+             any = any or e.fx ~= nil   -- waits for its event (A.Fire); effects on it still run
+             if e.fx then pcall(Apply, e, e.held or 0, (ms - (e.f0 or 0)) * (rates[e.design] or 1)) end
+         else
+             local at = (ms - e.t0) * (rates[e.design] or 1)
+             local ok = pcall(Apply, e, at, (ms - (e.f0 or 0)) * (rates[e.design] or 1))
++            if ok and e.rule then any = true
++            elseif ok and e.event and (e.mode or "event") ~= "stopon" and e.mode ~= "stopduring" and Over(e, at) then
++                e.waiting, e.held = true, at   -- played: holds its end until its event happens again
++            elseif not ok or (not e.fx and not e.event and Over(e, at)) then
+                 table.remove(playing, i)   -- a finished "once" holds where it ended
+             else
+                 any = true
+@@ 378|342
+     local own = type(l) == "table" and type(l.anim) == "table" and l.anim or nil
+     local parent = type(p) == "table" and type(p.anim) == "table" and p.anim or nil
+     local fx = type(l) == "table" and type(l.fx) == "table" and #l.fx > 0 and l.fx or nil
+>    local groups = type(p) == "table" and type(p.groups) == "table" and #p.groups > 0 and p.groups or nil
+<    if not own and not parent and not fx then return end
++    if not own and not parent and not fx and not groups then return end
+     clock0 = clock0 or Now()
+     local e = A.Entry(lf, holder, p, l)
+     e.own, e.parent, e.fx, e.t0, e.f0 = own, parent, fx, Now() - clock0, Now() - clock0
+     local trig = (own and own.trigger and own) or (parent and parent.trigger and parent)
++    for _, g in ipairs(groups or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
++    if trig then
+         e.event, e.spell, e.mode = trig.event, trig.spell, trig.trigger
++        local lasts = e.event and A.on[e.event]
++        if e.mode == "logic" then
++            e.event, e.waiting = "logic", true
++            e.rule = S.Logic and type(trig.logic) == "table" and S.Logic.Rule(trig.logic, unit) or nil
++            e.len = Length(trig)
++        elseif e.mode == "stopon" then e.waiting = nil
+         elseif e.mode == "during" or e.mode == "toggle" then e.waiting = not lasts or nil
+         elseif e.mode == "stopduring" then e.waiting = lasts or nil
+         else e.waiting = true end
+@@ 441|396
+     pcall(Apply, e, e.held or 0)
+ end
+ 
++-- Timelines with logic rules: started, repeated and stopped as their rule says (e.round = the run of
++-- the rule it plays). A loop repeats whatever the item's own Repeats says.
++local function Follow(e, ms)
++    local on, since = S.Logic.Playing(e.rule, e.len / math.max(0.01, rates[e.design] or 1))
++    if on and e.round ~= e.rule.round then
++        e.round = e.rule.round
++        Start(e, (Now() - since) * (rates[e.design] or 1))
++    elseif not on and not e.waiting then
++        -- run once holds its end, what looped goes back to its start
++        local k = e.rule.kind
++        Halt(e, k == "once" or k == "oncestop")
++    end
++    local k = e.rule.kind
++    if not e.waiting and k ~= "once" and k ~= "oncestop" and ms and ms - e.t0 >= e.len / math.max(0.01, rates[e.design] or 1)
++        and Over(e, e.len + 1) then Start(e) end
++end
++A.Follow = Follow
++function A.LogicChanged()
+     clock0 = clock0 or Now()
++    for _, e in ipairs(playing) do if e.rule then Follow(e) end end
+     if #playing > 0 then driver:Show() end
+ end
+ 
+@@ 472|408
+     if event == "casting" then A.casting, A.lastSpell = spell, spell end
+     local was = A.on[event]
+     if lasts then A.on[event] = true end
++    if lasts and S.Logic then S.Logic.StateChanged() end
+     clock0 = clock0 or Now()
+     for _, e in ipairs(playing) do
+         if e.event == event and (event ~= "casting" or Spell(e.spell, spell)) then
+@@ 489|424
+ function A.End(event)
+     if not A.on[event] then return end
+     A.on[event] = nil
++    if S.Logic then S.Logic.StateChanged() end
+     A.lastEnd[event] = Now()
+     clock0 = clock0 or Now()
+     for _, e in ipairs(playing) do
+@file Addon/Chat.lua|changed|13|0
+@@ 776|776
+     local list = (ui.selected and IsCombatLog(ui.selected.frame)) and SubTabs(ui) or {}
+     ui.subList = list
+     local x = 0
++    for i, e in ipairs(list) do
++        local b = ui.subs[i]
++        if not b then
++            b = CreateFrame("Button", nil, ui.subRow)
+             b:RegisterForClicks("AnyUp")
+             b.text = b:CreateFontString(nil, "OVERLAY")
+             b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
+@@ 943|939
+ ---------------------------------------------------------------------------
+ local function Plain(text)
+     if type(text) ~= "string" or Secret(text) then return "[hidden]" end
++    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
++    text = text:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", "?")
++    return text
++end
++
++local copyWin
++local function CopyWindow(kit)
++    local Y = St()
++    if not copyWin then
+         local f = CreateFrame("Frame", nil, UIParent)
+         f:SetSize(560, 380)
+         f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+@file Addon/Formalize_Addon.toc|changed|2|0
+@@ 67|67
+ Stack.lua
+ Adjust.lua
+ Idle.lua
++MinimapLoad.lua
+ FrameMenu.lua
+ GearButton.lua
+ Fade.lua
+@@ 142|141
+ QuestMenu.lua
+ QuestTooltip.lua
+ RewardPick.lua
++GearScore.lua
+ Skins.lua
+ Policy.lua
+ StoreKey.lua
+@file Addon/FxPlay.lua|changed|7|0
+@@ 212|212
+     local v, fx = st.v, st.fx
+     local life = math.max(0.05, N(v.life, 1))
+     if age < 0 or age > life then return end
++    if st.upto and (st.now - age < st.from_ or st.now - age > st.upto) then return end   -- only made between its start and end
+     local sparks, burst, own = fx.what == "sparks", fx.what == "burst", fx.look == "own"
+     local seed = N(v.seed)
+     local k = age / life
+@@ 272|271
+     st.n = 0
+     local now = GetTime and GetTime() or 0
+         local v, what = st.v, st.fx.what
++        local from, to = N(v.from), tonumber(v.to)
++        if to and N(v.again) == 1 and ms > from then ms = from + math.fmod(ms - from, math.max(1, to - from)) end
+         local sec, life = ms / 1000, math.max(0.05, N(st.v.life, 1))
++        st.now, st.from_, st.upto = sec, from / 1000, to and to / 1000
++        if to and what == "rain" and (ms < from or ms > to) then what = "" end
++        if what == "" then   -- (no rain now)
++        elseif what == "rain" then Rain(st, sec)
+         elseif what == "burst" then
+             local every = math.max(0.05, N(v.every, 1))
+             local b = math.floor(sec / every)
+@file Addon/GearScore.lua|changed|456|0
+@@ 1|1
++-- Formalize: gear score and % to BiS (checklist 4.15). Native: works without any design.
++--   * item level on item tooltips (where the game doesn't say it), on every slot of the character
++--     sheet and the inspect window, with the average and the gear score under them
++--     (gear score = the item levels of everything worn added up; a two-hander counts twice)
++--   * your BiS list is the data source: paste any list with item links or numbers (item=16866,
++--     item:16866, or plain numbers) into the window, or /formalize gearscore bis <item link>. Formalize
++--     ships no list of its own: which item is best differs per server, phase and guild. Item
++--     stats come from the game itself. One list per character and build (tank, healer, ...).
++--   * under each stat's tooltip on the character sheet:
++--       Current Strength: 120
++--       BiS Strength: 160 (25% from BiS)
++--   * resistances against the dungeons and raids that deal that damage: how much less you take on
++--     average from casters of that place's highest level (resistance / (level x 5) x 75%, at most 75%)
++--   /formalize gearscore            the window
++-- Settings: gear.tips, gear.sheet, gear.stats (all on)
+ local S = Formalize
+ local G = {}
++S.GearScore = G
+ local C = S.Config
+ 
+ if C then
++    C.Define("gear.tips", { kind = "bool", default = true, label = "Item level in item tooltips", section = "general", combat = true })
++    C.Define("gear.sheet", { kind = "bool", default = true, label = "Item level on character and inspect slots", section = "general", combat = true })
++    C.Define("gear.stats", { kind = "bool", default = true, label = "Current and BiS under each stat", section = "general", combat = true })
++end
++local function On(k) if C then local v = C.Get(k); if v ~= nil then return v and true or false end end return true end
+ local function Call(fn, ...)
+     if type(fn) ~= "function" then return nil end
++    local ok, a, b, c, d, e, f, g, h, i = pcall(fn, ...)
++    if ok then return a, b, c, d, e, f, g, h, i end
++end
+ local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
++local function Num(v) if v == nil or IsSecret(v) then return nil end return tonumber(v) end
++
++G.SLOTS = { { 1, "Head", "Head" }, { 2, "Neck", "Neck" }, { 3, "Shoulder", "Shoulders" }, { 15, "Back", "Back" }, { 5, "Chest", "Chest" },
++    { 9, "Wrist", "Wrists" }, { 10, "Hands", "Hands" }, { 6, "Waist", "Waist" }, { 7, "Legs", "Legs" }, { 8, "Feet", "Feet" },
++    { 11, "Finger0", "Ring 1" }, { 12, "Finger1", "Ring 2" }, { 13, "Trinket0", "Trinket 1" }, { 14, "Trinket1", "Trinket 2" },
++    { 16, "MainHand", "Main hand" }, { 17, "SecondaryHand", "Off hand" }, { 18, "Ranged", "Ranged" } }
++local LOC = { INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 }, INVTYPE_ROBE = { 5 },
+     INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 }, INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 },
+     INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 }, INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 },
+     INVTYPE_SHIELD = { 17 }, INVTYPE_2HWEAPON = { 16 }, INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 },
+     INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 } }
+ 
++-------------------------------------------------------------------- items
++local function EquipLoc(item)
++    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
++    local _, _, _, loc = Call(fn, item)
++    return loc
++end
++function G.ItemLevel(link)
++    local n = Num(Call((C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo, link))
+     if n then return n end
++    local _, _, _, lvl = Call((C_Item and C_Item.GetItemInfo) or GetItemInfo, link)
++    return Num(lvl)
++end
++local function Name(id)
++    local n = Call((C_Item and C_Item.GetItemInfo) or GetItemInfo, "item:" .. id)
++    if not n then Call(C_Item and C_Item.RequestLoadItemDataByID, id) end
++    return n
++end
++local function Stats(item) local R = S.RewardPick; return R and R.Stats and R.Stats(item) or {} end
++
++-- What the unit wears: { [slot] = { link, level } }, average, score, whether any item isn't loaded yet
++function G.Read(unit)
++    local out, sum, count, loading = {}, 0, 0, false
++    local two = false
++    for _, s in ipairs(G.SLOTS) do
++        local link = Call(GetInventoryItemLink, unit, s[1])
++        if link and not IsSecret(link) then
++            local lvl = G.ItemLevel(link)
++            if lvl then
++                out[s[1]] = { link = link, level = lvl }
++                sum, count = sum + lvl, count + 1
++                if s[1] == 16 and EquipLoc(link) == "INVTYPE_2HWEAPON" then two = lvl end
++            else
++                loading = true
++            end
++        end
++    end
++    if two and not out[17] then sum, count = sum + two, count + 1 end
++    return out, count > 0 and sum / count or 0, math.floor(sum + 0.5), loading
++end
++
++-------------------------------------------------------------------- the BiS list
++function G.Role()
++    local b = S.RewardPick and S.RewardPick.Build and Call(S.RewardPick.Build)
++    return type(b) == "table" and b.role or "strdps", b
++end
++function G.List()
+     local db = FormalizeDB
++    db.bis = type(db.bis) == "table" and db.bis or {}
++    local key = tostring(Call(UnitName, "player") or "?") .. "-" .. tostring(Call(GetRealmName) or "?") .. "/" .. G.Role()
++    db.bis[key] = type(db.bis[key]) == "table" and db.bis[key] or {}
++    return db.bis[key]
++end
++-- Puts an item in its slot: the first free one of two, else the first. Returns the slot, or nil.
++function G.Put(id, list)
+     id = tonumber(id)
++    if not id then return nil end
++    list = list or G.List()
++    local loc = EquipLoc(id)
++    local slots = loc and LOC[loc]
++    if not slots then return nil end
++    local at = slots[1]
++    for _, s in ipairs(slots) do if not list[s] then at = s; break end end
++    list[at] = id
++    if loc == "INVTYPE_2HWEAPON" then list[17] = nil end
++    Name(id)
++    return at
++end
++-- Every item number in a pasted text, in order: links and web addresses first, else plain numbers.
++function G.Parse(text)
++    local ids = {}
++    if type(text) ~= "string" then return ids end
++    for id in text:gmatch("item[:=/](%d+)") do ids[#ids + 1] = tonumber(id) end
++    if #ids == 0 then
++        for id in text:gmatch("%f[%w](%d%d%d+)%f[%W]") do ids[#ids + 1] = tonumber(id) end
++    end
++    return ids
++end
++-- Replaces the list with what the text holds. Returns how many fit a slot and how many didn't.
++function G.Import(text)
++    local new, good, bad = {}, 0, 0
++    for _, id in ipairs(G.Parse(text)) do
++        if G.Put(id, new) then good = good + 1 else bad = bad + 1 end
++    end
++    if good == 0 then return 0, bad end   -- (a wrong paste never empties the list)
++    local list = G.List()
++    for k in pairs(list) do list[k] = nil end
++    for k, v in pairs(new) do list[k] = v end
++    G.Changed()
++    return good, bad
++end
++function G.Clear() local l = G.List(); for k in pairs(l) do l[k] = nil end; G.Changed() end
++
++-------------------------------------------------------------------- stats
++-- key = the item stat's name (RewardPick), id = the character's base stat (UnitStat)
++G.STATS = { { "STRENGTH", "Strength", 1 }, { "AGILITY", "Agility", 2 }, { "STAMINA", "Stamina", 3 }, { "INTELLECT", "Intellect", 4 },
++    { "SPIRIT", "Spirit", 5 }, { "ARMOR", "Armor", "armor" }, { "ATTACK_POWER", "Attack power" }, { "SPELL_POWER", "Spell power" },
++    { "HEALING", "Healing" }, { "CRIT_RATING", "Critical strike" }, { "HIT_RATING", "Hit" }, { "HASTE_RATING", "Haste" },
++    { "DEFENSE_SKILL_RATING", "Defense" }, { "DODGE_RATING", "Dodge" }, { "PARRY_RATING", "Parry" }, { "BLOCK_RATING", "Block" },
++    { "MASTERY_RATING", "Mastery" }, { "VERSATILITY", "Versatility" }, { "MANA_REGENERATION", "Mana regeneration" } }
++
++local function Total(stat)   -- the character's whole value, where the game tells it
++    if stat[3] == "armor" then local _, eff = Call(UnitArmor, "player"); return Num(eff) end
++    if stat[3] then local a, b = Call(UnitStat, "player", stat[3]); return Num(b) or Num(a) end
++end
++-- { [key] = { label, now, bis, off = % from BiS } }, in the order of G.STATS as an array too.
++-- A slot without a BiS entry counts as what you wear there: only your listed items make a gap.
++-- With the character's whole value known, both numbers hold everything else (level, race, buffs) too.
++function G.Compare()
++    local worn, list = G.Read("player"), G.List()
++    local now, bis, any = {}, {}, false
++    local two = list[16] and EquipLoc(list[16]) == "INVTYPE_2HWEAPON"
++    for _, s in ipairs(G.SLOTS) do
++        local slot = s[1]
++        local mine = worn[slot] and Stats(worn[slot].link) or {}
++        for k, v in pairs(mine) do now[k] = (now[k] or 0) + v end
++        local best = mine
++        if list[slot] then best, any = Stats("item:" .. list[slot]), true
++        elseif slot == 17 and two then best = {} end
++        for k, v in pairs(best) do bis[k] = (bis[k] or 0) + v end
++    end
++    local out = {}
++    for _, st in ipairs(G.STATS) do
++        local n, b = now[st[1]] or 0, bis[st[1]] or 0
++        if n > 0 or b > 0 then
++            local total = Total(st)
++            local rest = total and total - n or 0
++            local e = { key = st[1], label = st[2], now = n + rest, bis = b + rest }
++            e.off = e.bis > 0 and math.max(0, math.floor((1 - e.now / e.bis) * 100 + 0.5)) or 0
+             out[#out + 1] = e
++            out[st[1]] = e
++        end
++    end
++    return out, any
++end
++-- How far the whole set is, by the stats that count for your build: 0-100 %, or nil without a list.
++function G.Percent()
+     local R = S.RewardPick
++    local list = G.List()
++    if not R or not R.Score or next(list) == nil then return nil end
++    local _, build = G.Role()
++    if type(build) ~= "table" then return nil end
++    local worn = G.Read("player")
++    local now, bis = 0, 0
++    for _, s in ipairs(G.SLOTS) do
++        if list[s[1]] then
++            local b = R.Score(Stats("item:" .. list[s[1]]), build)
++            now = now + math.min(b, worn[s[1]] and R.Score(Stats(worn[s[1]].link), build) or 0)
++            bis = bis + b
++        end
++    end
++    if bis <= 0 then return nil end
++    return math.floor(now / bis * 100 + 0.5)
++end
++
++-------------------------------------------------------------------- resistances
++-- { place, level of its highest enemies, schools } (UnitResistance: 2 fire, 3 nature, 4 frost, 5 shadow, 6 arcane)
++local SCHOOL = { [2] = "Fire", [3] = "Nature", [4] = "Frost", [5] = "Shadow", [6] = "Arcane" }
++G.PLACES = { { "Wailing Caverns", 22, 3 }, { "Shadowfang Keep", 26, 5 }, { "Blackfathom Deeps", 28, 4, 5 }, { "Gnomeregan", 34, 3 },
++    { "Scarlet Monastery", 42, 2, 5 }, { "Razorfen Downs", 41, 4, 5 }, { "Zul'Farrak", 48, 3, 5 }, { "Maraudon", 51, 3 },
++    { "Sunken Temple", 55, 3, 5 }, { "Blackrock Depths", 59, 2 }, { "Blackrock Spire", 62, 2 }, { "Stratholme", 62, 2, 5 },
++    { "Scholomance", 62, 4, 5 }, { "Dire Maul", 62, 3, 5 }, { "Zul'Gurub", 63, 3, 5 }, { "Ruins of Ahn'Qiraj", 63, 3 },
++    { "Onyxia's Lair", 63, 2 }, { "Molten Core", 63, 2 }, { "Blackwing Lair", 63, 2, 5 }, { "Temple of Ahn'Qiraj", 63, 3, 5 }, { "Naxxramas", 63, 4, 5 } }
++
++function G.Resist(school) local _, total = Call(UnitResistance, "player", school); return Num(total) end
++function G.Reduction(resist, level) return math.min(75, math.max(0, resist) / (math.max(20, level) * 5) * 75) end
++-- { { place, { { school, resist, less = % } } } } for the places near your level (from 12 under to any above within 6)
++function G.Places()
++    local lvl = Num(Call(UnitLevel, "player")) or 60
++    local out = {}
++    for _, p in ipairs(G.PLACES) do
++        if p[2] >= lvl - 12 and p[2] <= lvl + 6 then
++            local row = { place = p[1] }
++            for i = 3, #p do
++                local r = G.Resist(p[i])
++                if r then row[#row + 1] = { school = SCHOOL[p[i]], resist = r, less = math.floor(G.Reduction(r, p[2]) + 0.5) } end
++            end
++            if #row > 0 then out[#out + 1] = row end
++        end
++    end
++    return out
++end
++
++-------------------------------------------------------------------- tooltips
++local LEVEL = type(ITEM_LEVEL) == "string" and ITEM_LEVEL:match("^[^%%]+") or "Item Level "
++local function Says(tip, what)   -- whether the tooltip already has a line that starts so
++    local n = tip.GetName and Call(tip.GetName, tip)
++    if not n or not tip.NumLines then return false end
++    for i = 1, tonumber(Call(tip.NumLines, tip)) or 0 do
++        local fs = _G[n .. "TextLeft" .. i]
++        local t = fs and fs.GetText and Call(fs.GetText, fs)
++        if t and not IsSecret(t) and t:sub(1, #what) == what then return true end
++    end
++    return false
++end
++function G.OnItemTip(tip)
+     if not tip or not tip.GetItem then return end
+     local _, link = tip:GetItem()
++    if not link or IsSecret(link) then return end
++    local slots = LOC[EquipLoc(link) or ""]
++    if not slots then return end
++    local added
++    if On("gear.tips") and not Says(tip, LEVEL) and not Says(tip, "Item level") then
++        local lvl = G.ItemLevel(link)
++        if lvl then tip:AddLine("Item level " .. lvl, 1, 0.82, 0); added = lvl end
++    end
++    local id, list = tonumber(link:match("item:(%d+)")), G.List()
+     for _, s in ipairs(slots) do
++        if id and list[s] == id and not Says(tip, "On your BiS list") then tip:AddLine("On your BiS list", 0.3, 1, 0.5); added = added or true; break end
++    end
+     if added and tip.Show then tip:Show() end
+     return added
+ end
+ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
++    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip) pcall(G.OnItemTip, tip) end)
+ elseif GameTooltip and GameTooltip.HookScript then
++    GameTooltip:HookScript("OnTooltipSetItem", function(tip) pcall(G.OnItemTip, tip) end)
++end
++
++-- The two lines of one stat, or nil when neither your gear nor your list has it.
++function G.StatLines(key)
++    local all, any = G.Compare()
++    local e = all[key]
++    if not e then return nil end
++    local a = ("Current %s: %d"):format(e.label, e.now)
++    if not any then return a, ("BiS %s: no list yet (/formalize gearscore)"):format(e.label) end
++    return a, ("BiS %s: %d (%d%% from BiS)"):format(e.label, e.bis, e.off)
++end
++-- the game's own (translated) names of the stats, as the character sheet's tooltips begin with them
++local function StatKey(text)
++    if type(text) ~= "string" or IsSecret(text) then return nil end
++    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
++    local best, long
++    local function try(word, key)
++        if type(word) == "string" and word ~= "" and text:sub(1, #word) == word and (not long or #word > long) then best, long = key, #word end
++    end
++    for i = 1, 5 do try(_G["SPELL_STAT" .. i .. "_NAME"], G.STATS[i][1]) end
++    for k, g in pairs({ ARMOR = "ARMOR", ATTACK_POWER = "ATTACK_POWER_TOOLTIP", CRIT_RATING = "STAT_CRITICAL_STRIKE", HASTE_RATING = "STAT_HASTE",
++        MASTERY_RATING = "STAT_MASTERY", VERSATILITY = "STAT_VERSATILITY", DODGE_RATING = "STAT_DODGE", PARRY_RATING = "STAT_PARRY",
++        BLOCK_RATING = "STAT_BLOCK", SPELL_POWER = "STAT_SPELLPOWER", DEFENSE_SKILL_RATING = "DEFENSE" }) do try(_G[g], k) end
++    for _, st in ipairs(G.STATS) do try(st[2], st[1]) end
++    return best
++end
++G.StatKey = StatKey
++function G.OnStatTip(frame)
++    if not On("gear.stats") or not frame or not GameTooltip or not GameTooltip:IsShown() then return end
++    local key = StatKey(frame.tooltip)
+     if not key then return end
++    local a, b = G.StatLines(key)
++    if not a then return end
++    GameTooltip:AddLine(" ")
++    GameTooltip:AddLine(a, 1, 1, 1)
++    GameTooltip:AddLine(b, 0.3, 1, 0.5)
+     GameTooltip:Show()
+     return a, b
+ end
++if hooksecurefunc and type(PaperDollStatTooltip) == "function" then
++    pcall(hooksecurefunc, "PaperDollStatTooltip", function(f) pcall(G.OnStatTip, f) end)
++end
++
++-------------------------------------------------------------------- the character sheet and inspect
++local marks = {}
++local function Mark(button)
++    if marks[button] then return marks[button] end
++    local t = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
++    t:SetPoint("TOPLEFT", button, "TOPLEFT", 2, -2)
++    marks[button] = t
++    return t
++end
++local foot = {}
++function G.Paint(prefix, unit, parent, y)
++    if not parent then return end
++    local on = On("gear.sheet")
++    local worn, avg, score, loading = G.Read(unit)
++    for _, s in ipairs(G.SLOTS) do
++        local b = _G[prefix .. s[2] .. "Slot"]
++        if b and b.CreateFontString then
++            local w = on and worn[s[1]]
++            if w then
++                local t = Mark(b)
++                t:SetText(tostring(w.level)); t:Show()
++            elseif marks[b] then
++                marks[b]:Hide()
++            end
++        end
++    end
++    local line = foot[prefix]
+     if not line then
++        line = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
++        line:SetPoint("TOP", parent, "TOP", 0, y)
++        foot[prefix] = line
++    end
++    if on and score > 0 then
++        local text = ("Item level %.1f   Gear score %d"):format(avg, score)
++        local pct = unit == "player" and G.Percent()
++        if pct then text = text .. ("   BiS %d%%"):format(pct) end
++        line:SetText(text); line:Show()
++    else
++        line:Hide()
++    end
++    return avg, score, loading
++end
++function G.PaintAll()
++    if PaperDollFrame and PaperDollFrame.IsVisible and PaperDollFrame:IsVisible() then G.Paint("Character", "player", PaperDollFrame, -38) end
++    if InspectFrame and InspectFrame:IsShown() then G.Paint("Inspect", InspectFrame.unit or "target", InspectFrame, -66) end
++end
++
+ -------------------------------------------------------------------- the window
++local W, H, ROW = 700, 636, 18
++local LEFT, RIGHT = 24, 372   -- (inside the left and right sections)
++local function Hex(off) return off <= 0 and "|cff40ff80" or (off <= 25 and "|cffffd200" or "|cffff7060") end
++function G.Draw()
++    local f = G.window
+     if not f then return end
++    local worn, avg, score = G.Read("player")
++    local list, pct = G.List(), G.Percent()
++    f.head:SetText(("Item level %.1f     Gear score %d     %s"):format(avg, score, pct and ("BiS " .. pct .. "%") or "No BiS list yet: paste one below"))
++    for i, s in ipairs(G.SLOTS) do
++        local w, id = worn[s[1]], list[s[1]]
++        local have = w and id and tonumber(w.link:match("item:(%d+)")) == id
++        local r = f.slots[i]
++        r.a:SetText(("%s  %s"):format(s[3], w and w.level or "-"))
++        r.b:SetText(id and ((have and "|cff40ff80" or "|cffffd200") .. (Name(id) or ("item " .. id)) .. "|r") or "|cff808890-|r")
++    end
++    local all, any = G.Compare()
++    for i, r in ipairs(f.stats) do
++        local e = all[i]
++        r.a:SetText(e and e.label or "")
++        r.b:SetText(e and (any and ("%d / %d  %s%d%% from BiS|r"):format(e.now, e.bis, Hex(e.off), e.off) or tostring(math.floor(e.now + 0.5))) or "")
++    end
++    local places = G.Places()
++    -- the last (highest) ones when they don't all fit
++    local first = math.max(0, #places - #f.places)
++    for i, r in ipairs(f.places) do
++        local p = places[first + i]
++        local t = {}
++        for _, x in ipairs(p or {}) do t[#t + 1] = ("%s %d: -%d%%"):format(x.school, x.resist, x.less) end
++        r.a:SetText(p and p.place or (i == 1 and "Nothing near your level" or ""))
++        r.b:SetText(table.concat(t, "   "))
++    end
++end
++function G.Changed()
++    if G.window and G.window:IsShown() then G.Draw() end
++    pcall(G.PaintAll)
++end
++
++function G.Open()
++    if not G.window then
+         local UI = S.Designs and S.Designs.UI
+         if not UI then return end
++        local f = UI.Window("FormalizeGearScore", W, H, "Gear Score")
++        -- a section: its own panel with a heading; nothing of one reaches into another
++        local function Section(text, x, y, w, h)
++            local bg = f:CreateTexture(nil, "BORDER")
++            bg:SetColorTexture(1, 1, 1, 0.05)
++            bg:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
++            bg:SetSize(w, h)
++            if text then
++                local t = UI.Text(f, 13, "accent")
++                t:SetPoint("TOPLEFT", f, "TOPLEFT", x + 12, y - 8)
+                 t:SetText(text)
+             end
+         end
++        local function Rows(n, x, y, width, split)
++            local out = {}
++            for i = 1, n do
+                 local r = CreateFrame("Frame", nil, f)
++                r:SetSize(width, ROW)
++                r:SetPoint("TOPLEFT", f, "TOPLEFT", x, y - (i - 1) * ROW)
++                r.a, r.b = UI.Text(r, 11), UI.Text(r, 11)
++                r.a:SetPoint("LEFT", r, "LEFT", 0, 0); r.a:SetWidth(split - 6); r.a:SetJustifyH("LEFT")
++                r.b:SetPoint("LEFT", r, "LEFT", split, 0); r.b:SetWidth(width - split); r.b:SetJustifyH("LEFT")
++                if r.a.SetWordWrap then r.a:SetWordWrap(false); r.b:SetWordWrap(false) end
++                out[i] = r
++            end
++            return out
++        end
++        f.head = UI.Text(f, 14)
++        f.head:SetPoint("TOPLEFT", f, "TOPLEFT", LEFT, -51)
++        Section(nil, 12, -42, W - 24, 32)
++        Section("Worn item level, and your BiS", 12, -82, 340, 396)
++        f.slots = Rows(#G.SLOTS, LEFT, -110, 316, 106)
++        Section("Stats: current / BiS", 360, -82, 328, 252)
++        f.stats = Rows(12, RIGHT, -110, 304, 116)
++        Section("Resistances: damage from casters there", 360, -342, 328, 136)
++        f.places = Rows(5, RIGHT, -370, 304, 116)
++        Section("Paste a BiS list (item links or numbers)", 12, -486, W - 24, 138)
++        local box = CreateFrame("Frame", nil, f)
++        box:SetSize(W - 2 * LEFT, 66)
++        box:SetPoint("TOPLEFT", f, "TOPLEFT", LEFT, -512)
++        local bg = box:CreateTexture(nil, "BACKGROUND")
++        bg:SetAllPoints(box); bg:SetColorTexture(0, 0, 0, 0.45)
++        local sf = CreateFrame("ScrollFrame", nil, box)
++        sf:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -4)
++        sf:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -6, 4)
+         local eb = CreateFrame("EditBox", nil, sf)
++        eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetWidth(W - 2 * LEFT - 12)
++        if eb.SetFontObject then eb:SetFontObject("ChatFontSmall") end
+         eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+         sf:SetScrollChild(eb)
+         box:EnableMouse(true)
++        box:SetScript("OnMouseDown", function() eb:SetFocus() end)
++        f.box = eb
++        f.note = UI.Text(f, 11)
++        f.note:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LEFT, 24)
++        f.note:SetWidth(400); f.note:SetJustifyH("LEFT")
++        f.use = UI.Button(f, "Use this list", 110, 24, function()
++            local good, bad = G.Import(eb:GetText() or "")
++            f.note:SetText(good > 0 and ("%d items on your list%s."):format(good, bad > 0 and (", " .. bad .. " can't be worn or aren't known") or "")
++                or "No item links or numbers found: your list stays as it was.")
++            if good > 0 then eb:SetText("") end
++            eb:ClearFocus()
++        end)
++        f.use:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -LEFT, 18)
++        f.clear = UI.Button(f, "Clear list", 100, 24, function()
++            local function yes() G.Clear(); f.note:SetText("Your BiS list is empty.") end
++            if S.Ask then S.Ask("Clear your BiS list?", yes, nil, { "Clear", "Keep" }) else yes() end
++        end)
++        f.clear:SetPoint("RIGHT", f.use, "LEFT", -6, 0)
+         if f.Skin then pcall(f.Skin, f, S.Style and S.Style.Active and S.Style.Active() or nil) end
++        for _, b in ipairs({ f.use, f.clear }) do if b.Skin then pcall(b.Skin, b, S.Style and S.Style.Active and S.Style.Active() or nil) end end
++        G.window = f
++    end
++    G.Draw()
++    G.window:Show()
++    return G.window
++end
++
+ -------------------------------------------------------------------- events
+ local soon
++local function Soon()   -- (item data and stats arrive in bursts: one redraw for all of them)
++    if soon then return end
++    if C_Timer and C_Timer.After then soon = true; C_Timer.After(0.2, function() soon = nil; pcall(G.Changed) end) else pcall(G.Changed) end
++end
+ local hooked = {}
++local function Hook()
++    for _, f in ipairs({ PaperDollFrame or false, InspectFrame or false }) do
++        if f and f.HookScript and not hooked[f] then hooked[f] = true; f:HookScript("OnShow", Soon) end
++    end
++end
+ local ev = CreateFrame("Frame")
++for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "INSPECT_READY", "GET_ITEM_INFO_RECEIVED", "ADDON_LOADED",
++    "UNIT_RESISTANCES", "PLAYER_LEVEL_UP" }) do pcall(ev.RegisterEvent, ev, e) end
++ev:SetScript("OnEvent", function(_, e, a)
++    pcall(Hook)
++    if e == "UNIT_RESISTANCES" and a ~= "player" then return end
++    if e ~= "ADDON_LOADED" and ((G.window and G.window:IsShown()) or (PaperDollFrame and PaperDollFrame.IsVisible and PaperDollFrame:IsVisible())
++        or (InspectFrame and InspectFrame:IsShown())) then Soon() end
++end)
++if C and C.OnChange then C.OnChange("gear.sheet", function() pcall(G.PaintAll) end) end
++
+ if S.AddCommand then
+     S.AddCommand({ "gearscore", "gs" }, "gear score, stats against your BiS list, resistances; /formalize gearscore bis <item link>", function(rest)
++        local cmd, arg = (rest or ""):match("^(%S*)%s*(.-)$")
++        if cmd:lower() == "bis" then
++            local id = G.Parse(arg)[1]
++            local slot = id and G.Put(id)
++            if slot then S.Print("Added to your BiS list."); G.Changed() else S.Print("Give an item you can wear: /formalize gearscore bis <item link>") end
++        else
++            G.Open()
++        end
++    end)
++end
+@file Addon/Idle.lua|changed|47|0
+@@ 1|1
++-- Formalize: Widgets that only matter sometimes (a flight or crafting bar, the swing timer, totems, diminishing
++-- returns, combo points, cooldowns) are shown while they have something to show: showWhen = "content". Which
++-- Widgets these are is the design's say (the Designer's "Shown" setting) or the player's (the frame's menu).
+ local S = Formalize
+ local I = {}
+ S.Idle = I
+ 
+ local B = S.Bindings
++-- bars whose empty value means "nothing is going on"
++local BARS = { ["travel.flight"] = true, ["craft.progress"] = true, ["totem.time"] = true, ["swing.melee"] = "swing", ["swing.ranged"] = "swing" }
++
++local function BarBusy(source)
++    local how, def = BARS[source], B and B.BAR_GLOBAL and B.BAR_GLOBAL[source]
++    if not how or not def then return nil end
++    local ok, cur, max = pcall(def.fn)
++    if not ok then return true end                                   -- (better there than gone by mistake)
++    if B.IsSecret and (B.IsSecret(cur) or B.IsSecret(max)) then return true end
++    cur, max = tonumber(cur) or 0, tonumber(max) or 1
++    if how == "swing" and cur >= max then return false end           -- the weapon has been ready for a while
++    return cur > 0
++end
++
++-- true / false, or nil when the layer says nothing about it (a plate, a text, an icon)
++local function LayerBusy(lf, l)
++    local kind = type(l.kind) == "string" and l.kind:lower() or ""
++    if kind == "bar" then return BarBusy(l.source) end
++    local e = lf and lf.FormalizeExtra
++    local spec = e and S.Extras and S.Extras.kinds and S.Extras.kinds[e.kind]
++    if spec and spec.busy then
++        local ok, v = pcall(spec.busy, e)
++        return not ok or v == true
++    end
++    local cd = lf and lf.FormalizeCooldowns
++    if cd then return (S.Cooldowns and S.Cooldowns.entries and #S.Cooldowns.entries or cd.shown or 0) > 0 end
++end
++
++-- Has this frame something to show? One that can't tell is always shown.
++function I.Busy(f)
+     local p = f.FormalizeDef
++    if type(p) ~= "table" then return true end
++    local knows = false
+     for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do
+         local lf
+         for _, o in ipairs(f.FormalizeLayerFrames or {}) do if o.FormalizeLayerDef == l then lf = o break end end
+         local v = LayerBusy(lf, l)
++        if v then return true elseif v == false then knows = true end
++    end
++    return not knows
++end
++
+ local driver = CreateFrame("Frame")
+ local since = 0
+ driver:SetScript("OnUpdate", function(_, dt)
++    since = since + dt
++    if since < 0.15 then return end
++    since = 0
++    for _, f in ipairs(S.Render.conditional) do
++        if f.FormalizeOn and S.Render.ShowWhenOf(f.FormalizeDef) == "content" then S.Render.ApplyShowWhen(f) end
++    end
++end)
+@file Addon/Kinds/Auras.lua|changed|1|0
+@@ 459|459
+ 
+     local acc = 0
+         local e = row.entry
++        if not e then return nil end
+         if acc < 0.05 then return end
+         acc = 0
+         local now = GetTime()
+@file Addon/Kinds/BarKind.lua|changed|10|0
+@@ 3|3
+ local R = S.Render
+ local AddTicks, BuildSingleBar, BuildSlicedBar = R.AddTicks, R.BuildSingleBar, R.BuildSlicedBar
+ 
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["bar"] = function(lf, layout, l, c)
++    local unit, preview, ctx, remap, w, h = c.unit, c.preview, c.ctx, c.remap, c.w, c.h
++    if R.TEMPLATE_SOURCES[tostring(l.source or "")] then
++        -- a row template (R.CloneBar): the questlist / aura / meter layer of this parent draws it
++        lf.FormalizeTemplate = true
++    else
++        local widget
++        if type(l.slices) == "table" and #l.slices > 0 then widget = BuildSlicedBar(lf, layout, l, w, h) end
++        if not widget then widget = BuildSingleBar(lf, layout, l, w, h) end
+         if preview then
+             local f = tonumber(l.preview) or 0.7
+             if widget.fill then
+@file Addon/Kinds/BarPieces.lua|changed|4|0
+@@ 66|66
+     end
+     return widget
+ end
++
++-- (used by other files)
++R.BuildSingleBar = BuildSingleBar
++R.BuildSlicedBar = BuildSlicedBar
+@file Addon/Kinds/BarTicks.lua|changed|3|0
+@@ 76|76
+     R.ticks[#R.ticks + 1] = t
+     R.DrawTicks(t)
+ end
++
++-- (used by other files)
++R.AddTicks = AddTicks
+@file Addon/Kinds/Buttons.lua|changed|3|0
+@@ 147|147
+     lf.FormalizeButton, lf.FormalizeButtonAction, lf.FormalizeButtonMicro = b, action, micro
+     return art
+ end
++
++-- (used by the files beside this one)
++W.ACTIONS = ACTIONS
+@file Addon/Kinds/CastIconKind.lua|changed|8|0
+@@ 44|44
+             end
+         end })
+ end
++
++
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["casticon"] = function(lf, layout, l, c)
++    local unit, preview, remap = c.unit, c.preview, c.remap
++    BuildCastIcon(lf, layout, l, remap(l.unit or unit or "player"), preview)
++    if not preview then AddToggle(lf, "castbar.icon", l) end
++end
+@file Addon/Kinds/EliteKind.lua|changed|8|0
+@@ 24|24
+         end,
+         events = { UNIT_CLASSIFICATION_CHANGED = true } })
+ end
++
++
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["elite"] = function(lf, layout, l, c)
++    local unit, preview, remap = c.unit, c.preview, c.remap
++    BuildElite(lf, layout, l, remap(l.unit or unit or "target"), preview)
++    if not preview then AddToggle(lf, "unitframes.elite", l) end
++end
+@file Addon/Kinds/MinimapKind.lua|changed|18|0
+@@ 4|4
+ local Label, MakeVector = R.Label, R.MakeVector
+ 
+ -- "minimap": moves the game's Minimap into the layer's box.
++local minimapHome
+ function R.PlaceMinimap(lf, l, layout)
++    local mm = Minimap
++    if not mm or not lf then return end
++    if not minimapHome then
++        local points = {}
++        for i = 1, mm:GetNumPoints() do points[i] = { mm:GetPoint(i) } end
++        minimapHome = { parent = mm:GetParent(), points = points, w = mm:GetWidth(), h = mm:GetHeight(),
++            strata = mm:GetFrameStrata(), level = mm:GetFrameLevel() }
++    end
++    local size = math.max(16, math.min(lf:GetWidth(), lf:GetHeight()))
+     pcall(function()
+         mm:SetParent(lf)
+         mm:ClearAllPoints()
+@@ 75|65
+     lf.FormalizeMinimap = l
+     lf.FormalizeMinimapLayout = layout   -- (its mask picture is one of the layout's parts)
+ end
++
++
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["minimap"] = function(lf, layout, l, c)
++    local preview = c.preview
++    BuildMinimap(lf, layout, l, preview)
++end
++R.KINDS["map"] = R.KINDS["minimap"]
+@file Addon/Kinds/PortraitKind.lua|changed|8|0
+@@ 64|64
+         clear = function() tex:Hide() if model then model:Hide() end end,
+         events = { UNIT_PORTRAIT_UPDATE = true, UNIT_MODEL_CHANGED = true } })
+ end
++
++
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["portrait"] = function(lf, layout, l, c)
++    local unit, preview, remap = c.unit, c.preview, c.remap
++    BuildPortrait(lf, layout, l, remap(l.unit or unit or "player"), preview)
++    if not preview then AddToggle(lf, "unitframes.portraits", l) end
++end
+@file Addon/Kinds/ShapeKind.lua|changed|2|0
+@@ 44|44
+ R.Label = Label
+ 
+ 
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["shape"] = function(lf, layout, l, c)
+     BuildShape(lf, layout, l)
+ end
+@file Addon/Kinds/TextKind.lua|changed|5|0
+@@ 21|21
+ end
+ 
+ 
++-- Builds one layer of this kind. c: { unit, preview, ctx, remap, w, h } (see R.Layer).
++R.KINDS["text"] = function(lf, layout, l, c)
++    local unit, preview, remap = c.unit, c.preview, c.remap
++    local widget = BuildText(lf, layout, l)
++    lf.FormalizeFS = widget.fs   -- (live controls, Controls.lua, set some texts themselves)
+     if preview then
+         widget.fs:SetText(l.preview or l.text or "")
+     elseif l.bind then
+@file Addon/Kinds/WidgetShared.lua|changed|9|0
+@@ 67|67
+     if S.Render and S.Render.Setting then return S.Render.Setting(key, default) end
+     return default
+ end
++
++-- (used by the files beside this one)
++W.FONT = FONT
++W.NUMBER_FONT = NUMBER_FONT
++W.IsSecret = IsSecret
++W.Vector = Vector
++W.SaveHome = SaveHome
++W.RestoreHome = RestoreHome
++W.Setting = Setting
+@file Addon/MinimapLoad.lua|changed|47|0
+@@ 1|1
++-- Formalize: the minimap loads every map (checklist 4.10). The game picks the minimap's picture again
++-- only when its zoom changes, so after it was moved into a design's box, resized, or the player walked into a
++-- city, a building or a cave it can stay empty or keep the old place. One step of zoom and back, at those
++-- moments, makes the game load the right one. The player's own zoom is always put back.
+ local S = Formalize
+ local M = {}
++S.MinimapLoad = M
++
++-- One step away and back; true when done.
++function M.Nudge()
++    local mm = Minimap
++    if not mm or not mm.GetZoom or not mm.SetZoom then return false end
++    local ok, zoom = pcall(mm.GetZoom, mm)
++    zoom = ok and tonumber(zoom) or nil
++    if not zoom then return false end
++    local okL, levels = pcall(mm.GetZoomLevels, mm)
++    levels = okL and tonumber(levels) or 6
++    if levels < 2 then return false end
++    pcall(mm.SetZoom, mm, zoom > 0 and zoom - 1 or zoom + 1)
++    pcall(mm.SetZoom, mm, zoom)
++    return true
++end
++
++-- Now-ish: many events in a row make one nudge a frame later, and one more when the new place has streamed in.
++function M.Soon()
++    if M.waiting then return end
++    if not (C_Timer and C_Timer.After) then M.Nudge() return end
++    M.waiting = true
++    C_Timer.After(0.05, M.Nudge)
++    C_Timer.After(1.5, function() M.waiting = false M.Nudge() end)
++end
++
++local function Wrap(name)
++    local before = S.Render[name]
++    if not before then return end
++    S.Render[name] = function(...)
++        local r = before(...)
++        M.Soon()
++        return r
++    end
++end
++Wrap("PlaceMinimap")
++Wrap("RestoreMinimap")
++
+ local f = CreateFrame("Frame")
++for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED" }) do
++    pcall(f.RegisterEvent, f, e)
++end
++f:SetScript("OnEvent", function() M.Soon() end)
++M.frame = f
+@file Addon/PROClaim.lua|changed|39|0
+@@ 198|198
+ end
+ 
+ local function SpellTexture(id)
++    if not id then return nil end
++    if C_Spell and C_Spell.GetSpellTexture then
++        local texture = SafeCall(C_Spell.GetSpellTexture, id)
++        if texture then return texture end
++    end
++    return SafeCall(GetSpellTexture, id)
++end
++
+ local function SpellName(id)
++    if not id then return nil end
++    if C_Spell and C_Spell.GetSpellName then
++        local name = SafeCall(C_Spell.GetSpellName, id)
+         if name then return name end
+     end
+     if C_Spell and C_Spell.GetSpellInfo then
+@@ 225|214
+ local spellNameCache = {}
+ local function CachedSpellName(id)
+     id = tonumber(id)
++    if not id then return nil end
++    if spellNameCache[id] == nil then
+         local name = SpellName(id)
+         spellNameCache[id] = name or false
+     end
+@@ 396|383
+     frame.overlayArt:SetTexCoord(0, 1/cols, 0, 1/rows)
+     frame:SetScript("OnUpdate", function(self, dt)
+         local a = self.sprite
++        if not a then return end
++        a.elapsed = a.elapsed + dt
++        local step = 1 / a.fps
++        if a.elapsed < step then return end
++        local n = math.floor(a.elapsed / step)
++        a.elapsed = a.elapsed - n * step
++        a.index = a.index + n
++        if a.index >= a.count then
++            if a.loop then a.index = a.index % a.count else a.index = a.count - 1 end
++        end
++        local x, y = a.index % a.columns, math.floor(a.index / a.columns)
++        self.overlayArt:SetTexCoord(x/a.columns, (x+1)/a.columns, y/a.rows, (y+1)/a.rows)
++    end)
++end
++
++local function CreateButtonOverlay(button)
++    if buttonOverlays[button] then return buttonOverlays[button] end
++    local f = CreateFrame("Frame", nil, button)
++    f:SetAllPoints(button)
++    f:SetFrameLevel(button:GetFrameLevel() + 8)
++    f:Hide()
++    f.art = f:CreateTexture(nil, "ARTWORK")
++    f.art:SetAllPoints(f)
++    f.overlayArt = f:CreateTexture(nil, "ARTWORK")
++    f.overlayArt:SetAllPoints(f)
++    f.overlayArt:SetDrawLayer("ARTWORK", 1)
+     local border = f:CreateTexture(nil, "OVERLAY")
+     border:SetAllPoints(f)
+     border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+@file Addon/Render.lua|changed|17|91
+@@ 10|10
+ local S = Formalize
+ local R = {}
+ S.Render = R
++R.KINDS = {}   -- layer kind -> function(lf, layout, l, c) that builds it (Kinds\*.lua)
+ 
+ local hiddenParent = CreateFrame("Frame")
+ hiddenParent:Hide()
+@@ 233|232
+     lf.FormalizeToggledOff = R.Setting(key, true) == false or nil
+     if lf.FormalizeToggledOff then lf:SetAlpha(0) end
+ end
++-- (used by the layer kinds in Kinds\)
++R.DEFAULT_FONT = DEFAULT_FONT
++R.WHITE = WHITE
++R.MakeBox = MakeBox
++R.Label = Label
++R.AddToggle = AddToggle
++
+ -- A layer's opacity: the design's, what its UI's settings do with it and the toggles below. What the
+ -- player set for this one part comes on top (Anim.PlaceUser).
+ function R.LayerAlpha(lf)
+@@ 290|282
+     ctx.parentDef = ctx.parentDef or p
+ 
+     local kind = tostring(l.kind or "shape"):lower()
+>    local build = R.KINDS[kind]   -- (Kinds\: a file each)
+>    if build then
+>        build(lf, layout, l, { unit = unit, preview = preview, ctx = ctx, remap = remap, w = w, h = h })
+<    if kind == "bar" and R.TEMPLATE_SOURCES[tostring(l.source or "")] then
+<        -- a row template (R.CloneBar): the questlist / aura / meter layer of this parent draws it
+<        lf.FormalizeTemplate = true
+-    elseif kind == "bar" then
+-        local widget
+-        if type(l.slices) == "table" and #l.slices > 0 then widget = BuildSlicedBar(lf, layout, l, w, h) end
+-        if not widget then widget = BuildSingleBar(lf, layout, l, w, h) end
+-        if preview then
+-            local f = tonumber(l.preview) or 0.7
+-            if widget.fill then
+-                S.Bindings.SetSlices(widget.fill, f)
+-                S.Bindings.SetSlices(widget.heal, math.min(1, f + 0.05))
+-                S.Bindings.SetSlices(widget.absorb, math.min(1, f + 0.1))
+-                S.Bindings.SetSlices(widget.rested, math.min(1, f + 0.15))
+-            else
+-                S.Bindings.SetSingle({ bar = widget.bar, clip = widget.clip }, f, 1)
+-                if widget.healS then S.Bindings.SetSingle(widget.healS, math.min(1, f + 0.05), 1) end
+-                if widget.absorbS then S.Bindings.SetSingle(widget.absorbS, math.min(1, f + 0.1), 1) end
+-                if widget.restedS then S.Bindings.SetSingle(widget.restedS, math.min(1, f + 0.15), 1) end
+-            end
+-            S.Bindings.SetLag({ lag = widget.lag, singleLag = widget.lagS }, 0.12, false)
+-            S.Bindings.PlaceSpark(widget, f)
+-        elseif l.source then
+-            local source = remap(l.source)
+-            -- A cast bar hides while its unit isn't casting: the whole parent if it is only a cast bar.
+-            local castFrame = source:match("%.cast$") and (ctx.castParent or lf) or nil
+-            -- power / health colours (R.BarColor; Bindings calls it after each update)
+-            local okC, colorize = pcall(R.BarColor, widget, layout, l, source)
+-            if not okC then
+-                S.Warn("barcolor:" .. tostring(l.fzid or l.id), "The colours of bar '" .. tostring(l.name or l.id) .. "' could not be set up: " .. tostring(colorize))
+-                colorize = nil
+-            end
+-            lf.FormalizeColorState = colorize and widget.colorState or nil
+-            -- bar extras (BarFx.lua): low-health glow, threat glow, tick spark
+-            local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark } or nil
+-            if widget.fill then
+-                widget.fx = fx
+-                widget.frame = widget.frame or lf
+-                widget.castFrame = castFrame
+-                widget.colorize = colorize
+-                S.Bindings.AttachBar(widget, source)
+-            else
+-                S.Bindings.AttachBar({ name = widget.name, frame = lf,
+-                    single = { bar = widget.bar, clip = widget.clip, smooth = widget.smooth },
+-                    singleHeal = widget.healS, singleAbsorb = widget.absorbS, singleRested = widget.restedS,
+-                    singleLag = widget.lagS, spark = widget.spark, sparkBox = widget.sparkBox,
+-                    castFrame = castFrame, colorize = colorize, fx = fx }, source)
+-            end
+-        elseif l.bind then
+-            S.Bindings.Attach(widget, l.bind, unit)
+-        end
+-        local tickSource = type(l.source) == "string" and remap(l.source) or nil
+-        AddTicks(lf, layout, l, widget, tickSource)
+-        if not preview and tickSource and tickSource:match("^uf%.") then
+-            R.ufBars[#R.ufBars + 1] = widget
+-            if R.Setting("unitframes.emptybehind", true) == false and widget.bgArt and widget.bgArt.SetAlpha then
+-                widget.bgArt:SetAlpha(0)
+-            end
+-        end
+-    elseif kind == "text" then
+-        local widget = BuildText(lf, layout, l)
+-        lf.FormalizeFS = widget.fs   -- (live controls, Controls.lua, set some texts themselves)
+-        if preview then
+-            widget.fs:SetText(l.preview or l.text or "")
+-        elseif l.bind then
+-            S.Bindings.Attach(widget, l.bind, unit)
+-        elseif type(l.text) == "string" and l.text:find("{", 1, true) then
+-            widget.fs:SetText("")
+-            lf.FormalizeTextW = S.Bindings.AttachText(widget.fs, lf, remap(l.text), l.name or l.id,
+-                { nameFormat = l.nameFormat, color = { ParseColor(l.color, 1, 1, 1, 1) } })
+-        end
+-        -- XP texts follow the setting xp.text
+-        if not preview and ((type(l.text) == "string" and l.text:find("{uf%.[%w]+%.xp"))
+-            or (type(l.bind) == "string" and l.bind:lower():find("%.xp"))) then
+-            AddToggle(lf, "xp.text", l)
+-        end
+-    elseif kind == "portrait" then
+-        BuildPortrait(lf, layout, l, remap(l.unit or unit or "player"), preview)
+-        if not preview then AddToggle(lf, "unitframes.portraits", l) end
+-    elseif kind == "elite" then
+-        BuildElite(lf, layout, l, remap(l.unit or unit or "target"), preview)
+-        if not preview then AddToggle(lf, "unitframes.elite", l) end
+-    elseif kind == "casticon" then
+-        BuildCastIcon(lf, layout, l, remap(l.unit or unit or "player"), preview)
+-        if not preview then AddToggle(lf, "castbar.icon", l) end
+-    elseif kind == "minimap" or kind == "map" then
+-        BuildMinimap(lf, layout, l, preview)
+     elseif kind == "actionbar" and S.ActionBars then
+         S.ActionBars.Build(lf, layout, l, preview, ctx)
+     elseif kind == "aura" and S.Widgets then
+@@ 319|395
+     elseif S.Extras and S.Extras.kinds[kind] then   -- the Update 1 roles (Extras*.lua)
+         S.Extras.Build(kind, lf, layout, l, preview, ctx, unit)
+     elseif kind == "custom" then
+>        if l.svg then R.KINDS.shape(lf, layout, l) end
+<        if l.svg then BuildShape(lf, layout, l) end
+         if not preview and S.Sandbox then
+             S.Sandbox.Run(lf, l, layout, remap(unit or ""), w, h)
+         end
+>    else -- anything unknown: the picture
+>        R.KINDS.shape(lf, layout, l)
+<    else -- "shape" and anything unknown: the picture
+<        BuildShape(lf, layout, l)
+     end
+     -- A layer turned off in the designer (disabled) is built but hidden, and never moves
+     -- Blizzard frames (chat, micro menu, bags) or takes key bindings.
+@@ 738|814
+ function R.ApplyShowWhen(f)
+     if not f.FormalizeShowWhen or not f.FormalizeOn or f.FormalizeWatched then return end
+     if InCombatLockdown() and f.IsProtected and f:IsProtected() then return end
+>    local when = R.ShowWhenOf(f.FormalizeDef)
+<    local want = S.unlocked or ConditionMet(R.ShowWhenOf(f.FormalizeDef))
++    local want
++    if S.unlocked then want = true elseif when == "content" then want = not S.Idle or S.Idle.Busy(f) else want = ConditionMet(when) end
+     if want and not f:IsShown() then f:Show() elseif not want and f:IsShown() then f:Hide() end
+ end
+ 
+@file Addon/Roles/ButtonsHelpers.lua|changed|4|0
+@@ 19|19
+         GameTooltip:Show()
+     end)
+ end
++
++-- (used by the files beside this one)
++X.IconButton = IconButton
++X.Tip = Tip
+@file Addon/Roles/CombatHelpers.lua|changed|3|0
+@@ 7|7
+     if CombatLogGetCurrentEventInfo then return Call(CombatLogGetCurrentEventInfo) end
+     if C_CombatLog and C_CombatLog.GetCurrentEventInfo then return Call(C_CombatLog.GetCurrentEventInfo) end
+ end
++
++-- (used by the files beside this one)
++X.CombatLog = CombatLog
+@file Addon/Roles/ComboPointPips.lua|changed|6|0
+@@ 19|19
+             e.pips[i] = pip
+         end
+     end,
++    busy = function(e)
++        local have = Call(GetComboPoints, "player", "target")
++        if have == nil then have = Call(UnitPower, "player", (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4) end
++        if S.Bindings.IsSecret(have) then return true end
++        return (Num(have) or 0) > 0
++    end,
+     preview = function(e) for i, p in ipairs(e.pips) do p:SetAlpha(i <= 3 and 1 or 0.25) end end,
+     events = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "PLAYER_TARGET_CHANGED", "UNIT_COMBO_POINTS" },
+     update = function(e)
+@file Addon/Roles/DiminishingReturns.lua|changed|4|0
+@@ 36|36
+             drs[guid][cat] = d
+         end)
+     end,
++    busy = function()
+         local guid = Call(UnitGUID, "target")
++        for _, d in pairs(guid and not S.Bindings.IsSecret(guid) and drs[guid] or {}) do if Now() < d.untilT and d.count > 0 then return true end end
++        return false
++    end,
+     preview = function(e) e.rows.Fill({ "Stun  1/2  12s", "Fear  immune  4s" }) end,
+     events = { "PLAYER_TARGET_CHANGED" },
+     poll = "slow",
+@file Addon/Roles/RaidCooldowns.lua|changed|2|0
+@@ 29|29
+             if sub ~= "SPELL_CAST_SUCCESS" or not RAID_CDS[spell] or not who then return end
+             local inGroup = COMBATLOG_OBJECT_AFFILIATION_OUTSIDER and flags and bit and bit.band(flags, COMBATLOG_OBJECT_AFFILIATION_OUTSIDER) == 0
+             if inGroup == false then return end   -- only your group's
++    busy = function() return next(used) ~= nil end,
++    preview = function(e) e.rows.Fill({ { "Rebirth (Nightpaw)", "ready", 1, true }, { "Shield Wall (Brakka Stonefist)", "4:10", 0.7 } }) end,
+     poll = "slow",
+     update = function(e)
+         local list, now = {}, Now()
+@file Addon/Roles/StatusHelpers.lua|changed|3|0
+@@ 8|8
+     if type(u) ~= "string" or u == "" or u == "party" then u = (u == "party") and "party1" or "player" end
+     return u
+ end
++
++-- (used by the files beside this one)
++X.UnitOf = UnitOf
+@file Addon/Roles/Totems.lua|changed|7|0
+@@ 17|17
+             e.slots[i] = f
+         end
+     end,
++    busy = function()
++        for i = 1, 4 do
+             local have, _, start, dur = Call(GetTotemInfo, i)
++            if S.Bindings.IsSecret(start) then return true end
+             start, dur = Num(start), Num(dur)
++            if have and start and dur and start + dur > Now() then return true end
++        end
++        return false
++    end,
+     preview = function(e) for i, f in ipairs(e.slots) do f.time:SetText(i .. ":00") end end,
+     events = { "PLAYER_TOTEM_UPDATE" },
+     poll = "fast",
+@file Addon/Skins.lua|changed|36|0
+@@ 7|7
+ -- window's own frame level (below its content), covering the window. Layer boxes follow the
+ -- window's size: with `stretch = "fit"` every layer keeps its distance to the nearest window
+ -- edges (wide layers stretch, small ones keep their size; shapes with `nine` keep their
++-- corners), with `stretch = "scroll"` the design keeps its proportions at the window's width and what
++-- doesn't fit below scrolls with the mouse wheel; otherwise every box is scaled by window size / parent
++-- size (0.4.0). With strip =
++-- true the window's own background art is set to alpha 0 (and again on every OnShow). Two
++-- skin parents on the same window: the first one in use shows.
++--
++-- 2. The generic reskin (Formalize 0.5.0): while a complete UI is in use (S.Style.InUse), every
++-- standard Blizzard window that appears (list below), StaticPopups, tooltips, dropdown/context
++-- menus and Edit Mode get Formalize's style kit (S.Style): Blizzard art at alpha 0, and (0.6.0)
++-- exactly ONE kit panel behind each window, anchored to the window's corners and grown by the
++-- room its Blizzard border pieces (NineSlice, corners, edges) took, plus a kit title bar when
++-- the window has a title region. Each real control (button, checkbox, slider, dropdown, edit
++-- box, tab, scroll bar) gets its one kit art sized to the control. Border pieces, insets,
++-- Left/Middle/Right textures and other decoration are only made invisible, never given kit
++-- art. Pooled ScrollBox rows are reskinned too. Only cosmetic changes are made to Blizzard
++-- frames; a protected window met in combat is finished when combat ends. Turning the design
++-- off gives Blizzard's art back.
++
+ local S = Formalize
+ local K = {}
+ S.Skins = K
+@@ 167|149
+             if l then K.FitLayer(lf, f, l, p) end
+         end
+         return
++    end
++    local sx, sy = bw / math.max(1, p.w or bw), bh / math.max(1, p.h or bh)
++    local up = 0
++    if p.stretch == "scroll" then
++        sy = sx
++        f.FormalizeScrollMax = math.max(0, (p.h or bh) * sy - bh)
++        up = math.max(0, math.min(f.FormalizeScroll or 0, f.FormalizeScrollMax))
++        f.FormalizeScroll = up
++        if f.SetClipsChildren then f:SetClipsChildren(true) end
++        if not f.FormalizeWheel then
++            f.FormalizeWheel = true
++            f:SetScript("OnMouseWheel", function(self, d)
++                if InCombatLockdown() and self:IsProtected() then return end
++                self.FormalizeScroll = (self.FormalizeScroll or 0) - d * 40
++                K.Layout(self)
++            end)
++        end
++        f:EnableMouseWheel(f.FormalizeScrollMax > 0)   -- (nothing to scroll: the wheel stays Blizzard's)
+     end
+     for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
+         local l = lf.FormalizeLayerDef
+@file Addon/TestChecklist.lua|changed|5|1
+@@ 1|1
+>-- Formalize: the in-game test checklist (checklist 4.20)
+<-- Formalize: the in-game test checklist (checklist 4.20), carried over from the sUIte README
+ -- ("First things to test in game", 0.4.0 - 0.6.0) and brought up to date for Formalize.
+ -- /formalize checklist opens it: one tick box per test, kept in FormalizeDB.testChecklist, a
+ -- report (what's ticked, what isn't, and which client functions this client has) that can be
+@@ 46|46
+         "Bar 1 pages in cat / bear form, stealth and vehicles; pet and stance bars show the right buttons.",
+         "The Blizzard action bars, micro menu, bags, objective tracker and buff frame stay gone (after /reload, Edit Mode layout changes, a fight) and come back when the design is off.",
+         "Hover-to-bind (/formalize bind) binds keys to Formalize's and the game's buttons.",
++    } },
++    { "Gear score", {
++        "/formalize gearscore: the window; a pasted BiS list fills the slots; stats and resistances match the character sheet.",
++        "Item levels on the character sheet and the inspect window; hovering a stat shows Current and BiS under it.",
+     } },
+     { "Settings", {
+         "The settings window: every tab, checkbox, slider, dropdown, scroll area and the Frames list work; OK / Cancel / Reset.",
+@file Addon/Widgets.lua|changed|1|0
+@@ 12|12
+ local S = Formalize
+ local W = {}
+ S.Widgets = W
++-- (each kind is a file of its own in Kinds\)

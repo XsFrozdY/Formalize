@@ -5,11 +5,11 @@ function FRAME.Crest(S, unit, W, H, o)
     local b0, b1 = s + m + pw + (small and 6 or 10), W - (small and 5 or 9)
     if small then
         head_texts(L, x, b0, b1, unit, 2, 14, nil, 10)
-        local n, a, e = para(x, b0, b1, 18, 33)
+        local n, a, e = para(x, b0, b1 - 34, 18, 33)
         L[#L + 1] = ubar("health", unit, n, a, e)
         n, a, e = para(x, b0, b1, 36, H - 3)
         L[#L + 1] = ubar("power", unit, n, a, e)
-        L[#L + 1] = label("Health Percent", x(b0, 33) + 10, 18, x(b1, 33) - 5, 33, tok(unit, "health.percent"), 11, "CENTER")
+        L[#L + 1] = label("Health Percent", x(b1 - 34, 18) + 2, 18, x(b1, 33), 33, tok(unit, "health.percent"), 11, "RIGHT")
     else
         header(L, unit, x, b0, b1, 4, o)
         lanes(L, S, unit, o, 37, H - 6, 11, function(y0, y1) return x(b0, y1), x(b1, y1) end,

@@ -9,8 +9,11 @@
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Export/Export.h"
+#include "Lua/LiveGame.h"
 #include "Lua/AddonTester.h"
 #include "Lua/PresetGen.h"
+#include "Store/Update.h"
+#include "Ui/UpdateWindow.h"
 #include "Ui/UiMaker.h"
 #include "Plugins/PluginHost.h"
 #include "Render/Gfx.h"
@@ -69,7 +72,7 @@ int WriteIconSheet(const std::wstring& png) {
     static const char* names[] = { "navigate", "select", "draw", "text", "pathing", "stretch", "element", "vfx", "new", "save", "save_as",
                                    "load", "export", "presets", "share", "undo", "redo", "copy", "paste", "check", "help", "options",
                                    "eye", "eye_off", "undock", "dock", "timeline", "keyframe", "graph", "trigger", "play", "pause",
-                                   "stack", "plus", "remove", "designer_app", "addon_app", "file_fpf", "file_fbf", "file_faf", "file_fdpi", "file_fbpi", "file_fapi" };
+                                   "stack", "plus", "remove", "store", "update", "tutorial", "designer_app", "addon_app", "file_fpf", "file_fbf", "file_faf", "file_fdpi", "file_fbpi", "file_fapi" };
     const int n = (int)(sizeof names / sizeof names[0]), cols = 10, cell = 64;
     int rows = (n + cols - 1) / cols;
     int w = cols * cell, h = rows * cell + 110;
@@ -250,6 +253,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
         paths::EnsureDir(paths::Support(L"Logs"));
         paths::WriteFileAtomic(paths::Support(L"Logs\\store_refresh.log"), out);
     }
+    // --make-update <program folder> <store repository folder>: the files the update button fetches (Store/Update.h).
+    else if (args.size() >= 3 && args[0] == L"--make-update") {
+        std::string out;
+        rc = update::Make(args[1], args[2], out) ? 0 : 1;
+        paths::EnsureDir(paths::Support(L"Logs"));
+        paths::WriteFileAtomic(paths::Support(L"Logs\\make_update.log"), out);
+    }
+    // --update <process id> [project]: the "Updating" window. --update-picture <png> <parts> [failed]: how it looks.
+    else if (args.size() >= 2 && args[0] == L"--update") rc = update::RunWindow(std::wcstoul(args[1].c_str(), nullptr, 10), args.size() >= 3 ? args[2] : L"");
+    else if (args.size() >= 3 && args[0] == L"--update-picture") rc = update::Picture(args[1], std::clamp(_wtoi(args[2].c_str()), 1, 3), args.size() >= 4);
     else if (!args.empty() && args[0] == L"--store-batch") {
         std::vector<std::string> a;
         for (size_t i = 1; i < args.size(); ++i) a.push_back(Narrow(args[i]));
@@ -269,6 +282,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
     MainWindow win;
     if (!win.Create(nCmdShow)) { report::Error("The main window could not be created."); return 1; }
     plugins::LoadAll();
+    update::CleanUp();
+    if (args.empty() || args[0].rfind(L"--", 0) != 0 || args[0] == L"--updated") update::LookLater(win.hwnd());
     store::IdentityOnStart();   // User state: the Designer ID, once, in the background (Part 6)
 
     // --screenshot <png>: opens the Designer, captures its window after it has drawn, and exits (for checking).
@@ -308,14 +323,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
         }
         DeleteFileW(RecoveryPath().c_str());
         DeleteFileW(paths::Support(L"Cache\\recovery.txt").c_str());
+    } else if (!args.empty() && (args[0] == L"--updated" || args[0] == L"--not-updated")) {   // back from the Updating window
+        if (args.size() >= 2) theApp.Load(args[1]);
+        if (args[0] == L"--updated") theApp.SetStatus(L"Formalize is up to date. What changed is in the Store under Home.");
     } else if (!args.empty() && args[0].rfind(L"--", 0) != 0) {
         theApp.Load(args[0]);
     }
 
     int code = win.Run();
+    live::Stop();
     plugins::UnloadAll();
     settings::Save();
     gfx::Shutdown();
     CoUninitialize();
+    // Everything is saved and stopped. A normal end unloads Windows' text input parts, which sometimes never
+    // finishes (a Designer without a window kept running, and an update couldn't replace it).
+    fflush(nullptr);
+    TerminateProcess(GetCurrentProcess(), (UINT)code);
     return code;
 }

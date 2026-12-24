@@ -43,6 +43,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
                                                    m.Get("element").Str(), m.Get("element_id").Str(), "");
             auto nl = full.find('\n');
             g.Text(Widen(full.substr(0, nl)), { b.l, by, b.r, by + 18 }, 11.f, t.muted, Align::Left, true);
+            Mark(g, m.Get("from").Str(), b.l + g.TextWidth(Widen(full.substr(0, nl)), 11.f, true) + 5, by + 9, 13);
             by += 20;
             by += store::safetext::Draw(&g, store::safetext::Parse(m.Get("text").Str()), b.l + 8, by, b.W() - 8, t.text, t.accent, &links_) + 4;
             if (nl != std::string::npos) {   // the design element
@@ -131,6 +132,20 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
                 }, true);
             else g.Text(L"This ban can't be appealed.", { b.l, by, b.r, by + 20 }, 12.f, t.muted);
             by += 34;
+        }
+        if (const auto taken = store::standing::Restricted(bans_, me, NowIso()); !taken.empty()) {
+            const std::string until = bans_.Get("restricted").Get(me).Get("until").Str();
+            std::wstring what;
+            for (auto& x : taken) what += (what.empty() ? L"" : L", ") + Widen(store::standing::RightName(x));
+            g.Text(L"\u26A0 Restricted " + (until.empty() ? std::wstring(L"for now") : L"until " + When(until)) + L": " + what + L".", { b.l, by, b.r, by + 20 }, 12.f, t.danger, Align::Left, true);
+            by += 26;
+            if (until.empty()) {
+                ui.Button(g, { b.l, by, b.l + 160, by + 26 }, L"Appeal", [this] {
+                    std::wstring why = dialogs::AskText(hwnd(), L"Appeal", L"Why should the restriction be lifted?", L"");
+                    if (!why.empty()) Appeal("", why);
+                }, true);
+                by += 34;
+            }
         }
         for (auto& id2 : myBannedEntries_) {
             const Json& eb = bans_.Get("entries").Get(id2);

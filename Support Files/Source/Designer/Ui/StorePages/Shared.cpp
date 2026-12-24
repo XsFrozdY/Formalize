@@ -31,13 +31,22 @@ const wchar_t* const kPublic = L"This isn't a messaging app. What you write here
 
 double DrawBadge(Gfx& g, double x, double middle, double size) {
     FZ_TRACE();
-    const double r = size / 2;
-    const Vec2 c{ x + r, middle };
-    g.FillCircle(c, r, Color::Rgb(0x2F8FE6));
-    const Color white{ 1, 1, 1, 1 };
-    g.Line({ c.x - r * 0.45, c.y + r * 0.02 }, { c.x - r * 0.10, c.y + r * 0.40 }, white, (float)(size * 0.14));
-    g.Line({ c.x - r * 0.10, c.y + r * 0.40 }, { c.x + r * 0.50, c.y - r * 0.36 }, white, (float)(size * 0.14));
+    g.Icon("verified", { x, middle - size / 2, x + size, middle + size / 2 });   // the Formalize logo as a seal
     return size;
+}
+
+double StorePanel::Mark(Gfx& g, const std::string& login, double x, double middle, double size) {
+    FZ_TRACE();
+    return Verified(login) ? DrawBadge(g, x, middle, size) + 4 : 0;
+}
+
+std::wstring StorePanel::Barred(const std::string& kind, const std::map<std::string, std::string>& fields) const {
+    FZ_TRACE();
+    const std::string right = store::standing::RightOf(kind, fields), me = store::SignedInAs();
+    const auto taken = store::standing::Restricted(bans_, me, NowIso());
+    if (right.empty() || std::find(taken.begin(), taken.end(), right) == taken.end()) return L"";
+    const std::string until = bans_.Get("restricted").Get(me).Get("until").Str();
+    return Widen(store::standing::RightName(right)) + L" is restricted for you" + (until.empty() ? L". You can appeal on your Account page." : L" until " + When(until) + L".");
 }
 
 Color Fade(Color c, float a) { FZ_TRACE(); c.a *= a; return c; }
@@ -46,6 +55,7 @@ std::wstring Lower(std::wstring s) { FZ_TRACE(); for (auto& ch : s) ch = (wchar_
 
 void QueueAndSend(StorePanel* p, store::OutboxItem item, const std::string& done) {
     FZ_TRACE();
+    if (const std::wstring no = p->Barred(item.kind, item.fields); !no.empty()) { p->status_ = Narrow(no); p->Invalidate(); return; }
     store::Queue(item);
     auto log = std::make_shared<std::string>();
     store::pages::Run([log] { store::SendDue(*log); }, [p, log, done] {

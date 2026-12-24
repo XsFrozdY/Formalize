@@ -8,6 +8,9 @@ name: store-gate
 on:
   issues:
     types: [opened]
+  # (only looks at who opened it; nothing of a pull request is ever checked out or run here)
+  pull_request_target:
+    types: [opened, reopened]
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
@@ -19,6 +22,7 @@ concurrency:
 permissions:
   contents: write
   issues: write
+  pull-requests: write
 
 jobs:
   batch:
@@ -40,6 +44,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./host/scripts/get-checker.ps1 -Repo "${{ vars.DESIGNER_REPO || 'XsFrozdY/Formalize' }}" -PublicKey host/keys/release.pub -Out checker
+
+      - name: Issues and pull requests of restricted accounts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./host/scripts/restricted.ps1 -Repo "${{ github.repository }}" -Admin host/Admin
 
       - name: Waiting issues
         shell: pwsh

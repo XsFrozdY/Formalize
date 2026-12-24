@@ -38,6 +38,13 @@ void StorePanel::Open(HWND owner) {
     SetForegroundWindow(hwnd());
     if (posts_.empty()) posts_ = store::pages::ShippedPosts();
     if (index_.empty()) Reload();
+    if (!store::SignedInAs().empty()) LoadAccount();   // (what may be done, the badge, the Inbox's star)
+    if (!store::SignedInAs().empty() && store::pages::FirstToday()) {   // a day in the store (it counts for the Verified badge)
+        store::OutboxItem o;
+        o.kind = "visit";
+        o.fields["day"] = NowIso().substr(0, 10);
+        QueueAndSend(this, o, status_);
+    }
 }
 
 void StorePanel::Reload() {

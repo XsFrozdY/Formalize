@@ -10,7 +10,7 @@ const char* kScheme() { FZ_TRACE(); return "formalize-store-v1"; }
 
 bool KnownKind(const std::string& k) {
     FZ_TRACE();
-    return k == "upload" || k == "update" || k == "delete" || k == "like" || k == "comment" || k == "report" || k == "appeal" || k == "profile" || k == "view" || k == "download" || k == "rename" || k == "verify";
+    return k == "upload" || k == "update" || k == "delete" || k == "like" || k == "comment" || k == "report" || k == "appeal" || k == "profile" || k == "view" || k == "download" || k == "rename" || k == "dislike" || k == "visit";
 }
 
 std::string SignedText(const Action& a) {

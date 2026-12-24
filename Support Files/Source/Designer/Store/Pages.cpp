@@ -6,6 +6,7 @@
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Store/Meta.h"
+#include "Upload/common.h"
 #include <algorithm>
 #include <atomic>
 #include <ctime>
@@ -203,6 +204,8 @@ void MarkRead(const Post& p) {
     std::lock_guard<std::mutex> l(g_readLock);
     Json j = LoadRead();
     Json r = Json::Object();
+    const Json was = j.Get(p.id);
+    for (const char* k : { "cleared", "end" }) if (was.Get(k).AsBool(false)) r.Set(k, true);
     r.Set("hash", p.hash);
     r.Set("at", (double)std::time(nullptr));
     j.Set(p.id, r);
@@ -217,12 +220,35 @@ void MarkRead(const std::vector<Post>& posts) {
     for (auto& p : posts) {
         if (j.Get(p.id).IsObject() && j.Get(p.id).Get("hash").Str() == p.hash) continue;
         Json r = Json::Object();
+        r.Set(j.Get(p.id).Get("end").AsBool(false) ? "end" : "cleared", true);
         r.Set("hash", p.hash);
         r.Set("at", (double)std::time(nullptr));
         j.Set(p.id, r);
     }
     paths::EnsureDir(paths::Support(L"Settings"));
     paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+}
+
+bool ReadToEnd(const Post& p) {
+    FZ_TRACE();
+    if (p.tree != "News") return false;
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json j = LoadRead(), r = j.Get(p.id);
+    if (!r.IsObject() || r.Get("end").AsBool(false) || r.Get("cleared").AsBool(false)) return false;
+    r.Set("end", true);
+    j.Set(p.id, r);
+    return paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+}
+
+bool FirstToday() {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json j = LoadRead();
+    const std::string today = upload::UtcNow().substr(0, 10);
+    if (j.Get("visited").Str() == today) return false;
+    j.Set("visited", today);
+    paths::EnsureDir(paths::Support(L"Settings"));
+    return paths::WriteFileAtomic(ReadFile(), j.Dump(true));
 }
 
 std::wstring ReadAgo(const Post& p, long long now) {

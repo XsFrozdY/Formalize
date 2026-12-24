@@ -1,4 +1,4 @@
-// The Store window: the Verified badge (what it takes, where you stand, asking for it) and everything that
+// The Store window: the Verified badge (what it takes, where you stand) and everything that
 // is written to someone: messages, feature requests and reports.
 #include "Ui/StorePages/StorePages.h"
 
@@ -25,59 +25,38 @@ double StorePanel::PaintBadge(Gfx& g, const Rect& r) {
         g.Text(L"You have the Verified badge.", box.Inset(14, 0), 13.f, t.text, Align::Left, true);
         return box.b + 16 - r.t;
     }
-    // where the user stands (the store checks the same list again)
-    store::badge::Facts f;
-    const std::string now = NowIso();
-    auto day = [](const std::string& iso) {   // days since 1970, near enough to count with
-        std::tm tm{};
-        if (iso.size() < 10 || std::sscanf(iso.c_str(), "%4d-%2d-%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) != 3) return 0LL;
-        tm.tm_year -= 1900; tm.tm_mon -= 1;
-        return (long long)_mkgmtime(&tm) / 86400;
-    };
-    for (auto& e : index_) {
-        if (e.login != me || e.storeMade) continue;
-        ++f.uploads;
-        f.likes += e.likes;
-        if (day(e.created) > 0) f.days = std::max(f.days, (int)(day(now) - day(e.created)));
-    }
-    f.about = !me_.Get("profile").Get("name").Str().empty() && !me_.Get("profile").Get("note").Str().empty();
-    f.banned = bans_.Get("logins").Get(me).IsObject() || !myBannedEntries_.empty();
-    f.renaming = renames_.Get("logins").Get(me).IsObject();
-    for (auto& kv : renames_.Get("entries").Members()) if (kv.second.Get("login").Str() == me) f.renaming = true;
+    // where the user stands: the store counts, this only shows it
+    const store::badge::Facts f = store::standing::FromJson(me_.Get("progress"));
     const auto list = store::badge::Check(f, badges_);
     g.Text(L"What it takes", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
+    g.Text(std::to_wstring(f.points) + (f.points == 1 ? L" bonus point" : L" bonus points"), { r.l, y, r.r, y + 22 }, 13.f, t.accent, Align::Right, true);
     y += 28;
     for (auto& c : list) {
-        const Rect row{ r.l, y, r.r, y + 30 };
+        const std::wstring now = Widen(c.now), text = Widen(c.text);
+        const double nw = g.TextWidth(now, 12.f, true) + 24, th = g.TextHeight(text, (float)(r.W() - 48 - nw), 12.5f);
+        const Rect row{ r.l, y, r.r, y + std::max(30.0, th + 12) };
         g.FillRound(row, 4, t.panel);
         g.Text(c.met ? L"\u2713" : L"\u2717", { row.l + 10, row.t, row.l + 30, row.b }, 14.f, c.met ? t.ok : t.danger, Align::Left, true);
-        g.Text(Widen(c.text), { row.l + 36, row.t, row.r - 120, row.b }, 12.5f, t.text);
-        if (c.need > 1) g.Text(std::to_wstring(c.have) + L" of " + std::to_wstring(c.need), { row.r - 110, row.t, row.r - 12, row.b }, 12.f, c.met ? t.ok : t.muted, Align::Right);
-        y += 34;
+        g.Text(text, { row.l + 36, row.t + (row.H() - th) / 2 - 1, row.r - nw, row.b }, 12.5f, t.text, Align::Left, false, false, true);
+        g.Text(now, { row.r - nw, row.t, row.r - 12, row.b }, 12.f, c.met ? t.ok : t.muted, Align::Right, true);
+        y = row.b + 4;
     }
     y += 8;
-    const bool asked = me_.Get("badge").Get("state").Str() == "asked", ready = store::badge::AllMet(list);
-    if (me_.Get("badge").Get("state").Str() == "refused" && !me_.Get("badge").Get("reason").Str().empty()) {
-        g.Text(L"Last time it was refused: " + Widen(me_.Get("badge").Get("reason").Str()), { r.l, y, r.r, y + 20 }, 12.f, t.warn);
-        y += 26;
+    const std::wstring rest = store::badge::AllMet(list) ? L"You have all of it. Formalize's author sees your name now and decides."
+                                                         : L"There is nothing to ask for: once all of it is there, Formalize's author sees your name and decides. Your own votes never count. A ban or a restriction starts all of it again from zero.";
+    h = g.TextHeight(rest, (float)r.W(), 12.f);
+    g.Text(rest, { r.l, y, r.r, y + h + 2 }, 12.f, t.muted, Align::Left, false, false, true);
+    y += h + 12;
+    if (me_.Get("badge").Get("state").Str() == "dismissed") {
+        const std::wstring why = L"You were dismissed because:\n" + Widen(me_.Get("badge").Get("reason").Str());
+        h = g.TextHeight(why, (float)r.W() - 24, 12.f);
+        const Rect box{ r.l, y, r.r, y + h + 16 };
+        g.FillRound(box, 4, t.warn.WithAlpha(0.12f));
+        g.DrawRound(box, 4, t.warn);
+        g.Text(why, box.Inset(12, 8), 12.f, t.text, Align::Left, false, false, true);
+        y = box.b + 12;
     }
-    ui.Button(g, { r.l, y, r.l + 240, y + 30 }, asked ? L"Asked; waiting for an answer" : L"Ask for the Verified badge", [this] {
-        AskBadge(AskPublic(L"Verified Badge", L"What do you make, and why should you have the badge?"));
-    }, true, ready && !asked, ready ? L"" : L"Everything on the list has to be there first.");
-    return y + 44 - r.t;
-}
-
-void StorePanel::AskBadge(const std::wstring& why) {
-    FZ_TRACE();
-    if (why.empty()) return;
-    store::OutboxItem o;
-    o.kind = "verify";
-    o.fields["text"] = Narrow(why);
-    Json b = Json::Object();
-    b.Set("state", "asked");
-    me_.Set("badge", b);   // shown at once; the store confirms later
-    QueueAndSend(this, o, "Your request was sent to Formalize's author.");
-    Invalidate();
+    return y - r.t;
 }
 
 // ------------------------------------------------------------------ messages

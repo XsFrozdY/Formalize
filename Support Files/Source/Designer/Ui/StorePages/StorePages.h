@@ -11,6 +11,7 @@
 #include "Core/Trace.h"
 #include "Render/Gfx.h"
 #include "Store/Meta.h"
+#include "Store/Standing.h"
 #include "Upload/identity.h"
 #include "Core/Installed.h"
 #include "Core/Report.h"
@@ -34,7 +35,7 @@ std::string NowIso();
 std::wstring When(const std::string& iso);
 std::wstring Bytes(double b);
 Color Fade(Color c, float a);
-// The Verified badge: a filled ring with a tick. Returns how wide it is.
+// The Verified badge: Formalize's logo as a seal, with a tick. Returns how wide it is.
 double DrawBadge(Gfx& g, double x, double middle, double size);
 extern const wchar_t* const kPublic;   // what every place with messages says
 std::wstring Lower(std::wstring s);

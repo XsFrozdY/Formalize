@@ -8,6 +8,7 @@
 #include "Core/Trace.h"
 #include "Data/UploadRules.h"
 #include "Store/Badge.h"
+#include "Store/Standing.h"
 #include "Store/Batch.h"
 #include "Store/Fetch.h"
 #include "Store/Package.h"
@@ -95,22 +96,77 @@ void AddTalkSteps() {
         Check(ids && wrong.empty() && box && seen, "Store: feature requests, answers, \"the Designer can't do this yet\" and reports of a comment, message and user reach who they should; plain messages don't reach the review list",
               wrong + (box ? "" : "boxes; ") + (seen ? "" : "review: " + review.substr(0, 500)));
 
-        // the badge: refused until the whole list is there; asking gives nothing by itself; given in verified.json
+        // votes: one takes the other's place, comments have them too; one right taken away; days, news and names
         wrong.clear();
-        run(issue(B, "bob", "verify", { { "text", "me" } }), "rejected", "[ ] At least 3 entries", "badge without entries");
-        run(issue(A, "alice", "verify", { { "text", "me" } }), "rejected", "[ ] Your About page", "badge without an About page");
-        run(issue(A, "alice", "profile", { { "name", "Alice" }, { "note", "Frames" } }), "accepted", "", "profile");
-        run(issue(A, "alice", "verify", { { "text", "I make frames" } }), "review", "was sent", "badge");
-        run(issue(A, "alice", "verify", { { "text", "I make frames" } }), "rejected", "still waiting", "badge twice");
-        bool none = Read(paths::Join(sd, L"index.json")).Get("verified").size() == 0;
-        for (auto& e : Read(paths::Join(sd, L"index.json")).Get("entries").Items()) none &= !e.Get("verified").AsBool(true);
+        run(issue(B, "bob", "dislike", { { "entry", "e1" } }), "accepted", "Downvoted.", "downvote");
+        run(issue(B, "bob", "like", { { "entry", "e1" } }), "accepted", "Liked.", "like instead");
+        run(issue(B, "bob", "like", { { "entry", "e1" }, { "comment", "77" } }), "accepted", "Liked.", "like a comment");
+        run(issue(B, "bob", "dislike", { { "entry", "e1" }, { "comment", "78" } }), "rejected", "isn't there", "downvote no comment");
+        run(issue(B, "bob", "dislike", { { "entry", "e2,e3" } }), "accepted", "2 like(s) changed", "bundled downvotes");
+        const Json m1 = Read(paths::Join(sd, L"entries\\e1\\meta.json")), m2 = Read(paths::Join(sd, L"entries\\e2\\meta.json"));
+        const bool votes = m1.Get("likes").size() == 10 && m1.Get("dislikes").size() == 0 && m1.Get("comments")[0].Get("likes").size() == 1 && m2.Get("dislikes").size() == 1 && m2.Get("likes").size() == 9;
+        paths::WriteFileAtomic(paths::Join(ad, L"bans.json"), R"({"restricted":{"bob":{"what":["comments","requesting"],"until":""},"alice":{"what":["comments"],"until":"2026-01-01T00:00:00Z"}}})");
+        run(issue(B, "bob", "comment", { { "entry", "e1" }, { "text", "hello" } }), "restricted", "Comments is restricted", "comment without the right");
+        run(issue(B, "bob", "report", { { "entry", "e1" }, { "type", "request" }, { "reason", "more bars" } }), "restricted", "Requesting", "request without the right");
+        run(issue(B, "bob", "report", { { "entry", "e1" }, { "type", "message" }, { "reason", "a few words" } }), "accepted", "Sent", "message with the right");
+        run(issue(A, "alice", "comment", { { "entry", "e1" }, { "text", "hello" } }), "accepted", "Comment added", "a restriction that ended");
+        run(issue(B, "bob", "appeal", { { "user", "bob" }, { "text", "sorry" } }), "review", "sent", "appeal of a restriction");
+        const Json pub = Read(paths::Join(sd, L"bans.json")).Get("restricted");
+        const bool shown = pub.Get("bob").Get("what").size() == 2 && !pub.Get("alice").IsObject();
+        paths::WriteFileAtomic(paths::Join(ad, L"bans.json"), "{}");
+        paths::WriteFileAtomic((paths::EnsureDir(paths::Join(root, L"posts")), paths::Join(root, L"posts\\index.json")), R"({"posts":[{"id":"n1","tree":"News"},{"id":"n2","tree":"News"},{"id":"g1","tree":"Guide"}]})");
+        run(issue(B, "bob", "visit", { { "day", TestNow().substr(0, 10) }, { "posts", "n1,g1,nothing" } }), "accepted", "1 News post", "visit");
+        run(issue(B, "bob", "visit", { { "posts", "n1,n2" } }), "accepted", "1 News post", "news once");
+        run(issue(B, "bob", "rename", { { "name", "Robert" } }), "accepted", "shown as", "rename");
+        paths::ReadFile(paths::Join(ad, L"review.jsonl"), review);
+        const Json p = Read(paths::Join(ad, L"people.json")).Get("bob"), prog = Read(paths::Join(sd, L"users\\bob.json")).Get("progress");
+        const bool counted = p.Get("days").Get("run").AsInt() == 1 && p.Get("news").size() == 2 && prog.Get("news").AsInt() == 2 && prog.Get("points").AsInt() == 2 && prog.Get("days").AsInt() == 1;
+        const bool named = review.find("name change user bob") != std::string::npos && review.find("bob\\nRobert") != std::string::npos;
+        Check(wrong.empty() && votes && shown && counted && named, "Store: up- and downvotes on entries and comments, single rights taken away and given back, days and News counted once, every new name shown for review",
+              wrong + (votes ? "" : "votes; ") + (shown ? "" : "public list; ") + (counted ? "" : "counts " + p.Dump(false) + prog.Dump(false) + "; ") + (named ? "" : "name; "));
+
+        // the badge's list, counted by the store: runs of days, one's own votes, parts of a UI, and the whole of it
+        std::string sums;
+        auto want = [&](int have, int need, const char* what) { if (have != need) sums += std::string(what) + " " + std::to_string(have) + " not " + std::to_string(need) + "; "; };
+        Json walk = Json::Object();
+        for (const char* d : { "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-01", "2026-11-30", "2026-12-05", "2026-12-06" }) store::standing::Visit(walk, d);
+        want(walk.Get("days").Get("best").AsInt(), 4, "best run"); want(walk.Get("days").Get("run").AsInt(), 2, "run");
+        const std::wstring bs = paths::Join(root, L"badge\\store"), ba = paths::Join(root, L"badge\\admin");
+        auto votesOf = [](int n, const char* first) { std::string s = first; for (int i = 0; i < n; ++i) s += std::string(s.empty() ? "" : ",") + "\"f" + std::to_string(i) + "\""; return s; };
+        auto entry = [&](const std::wstring& id, const std::string& section, const std::string& parts, int up, int down, const std::string& comments) {
+            paths::EnsureDir(paths::Join(bs, L"entries\\" + id));
+            paths::WriteFileAtomic(paths::Join(bs, L"entries\\" + id + L"\\meta.json"), "{\"id\":\"" + Narrow(id) + "\",\"login\":\"zed\",\"section\":\"" + section + "\",\"parts\":[" + parts + "],\"likes\":[" + votesOf(up, "\"zed\"") +
+                                       "],\"dislikes\":[" + votesOf(down, "") + "],\"comments\":[" + comments + "]}");
+        };
+        std::string talk;
+        for (int i = 0; i < 25; ++i) talk += std::string(i ? "," : "") + "{\"login\":\"zed\",\"issue\":" + std::to_string(i + 1) + ",\"likes\":[\"f1\",\"f2\",\"f3\",\"zed\"],\"dislikes\":[\"f4\"]}";
+        entry(L"e1", "UI", "\"ui:a\",\"widget:in\"", 20, 8, talk);
+        entry(L"e2", "Action Bars", "\"widget:in\",\"widget:w1\",\"widget:w2\"", 30, 5, "");
+        entry(L"e3", "Bars", "\"widget:w3\",\"widget:w4\",\"widget:w5\"", 20, 10, "");
+        paths::WriteFileAtomic(paths::Join(bs, L"keys.json"), R"({"D":{"login":"zed","first_seen":"2026-10-01T00:00:00Z"}})");
+        paths::EnsureDir(ba);
+        std::string read;
+        for (int i = 0; i < 230; ++i) read += std::string(i ? "," : "") + "\"n" + std::to_string(i) + "\"";
+        paths::WriteFileAtomic(paths::Join(ba, L"people.json"), "{\"zed\":{\"days\":{\"last\":\"2026-12-01\",\"run\":1,\"best\":7},\"news\":[" + read + "],\"reports\":2}}");
+        auto facts = [&] { return store::standing::Gather(Narrow(bs), Narrow(ba), "2026-12-24T00:00:00Z")["zed"]; };
+        store::badge::Facts f = facts();
+        want(f.uis, 1, "UIs"); want(f.widgets, 5, "Widgets"); want(f.widgetUps, 50, "Widget upvotes"); want(f.widgetDowns, 15, "Widget downvotes"); want(f.ups, 145, "upvotes");
+        want(f.comments, 25, "comments"); want(f.commentUps, 75, "comment upvotes"); want(f.member, 84, "days a user"); want(f.points, 250, "points");
+        const auto whole = store::badge::Check(f, Json::Object());
+        if (!store::badge::AllMet(whole)) sums += "not the whole list: " + store::badge::InWords(whole) + "; ";
+        if (store::badge::Check(store::standing::FromJson(store::standing::ToJson(f)), Json::Object()).size() != whole.size() || store::standing::FromJson(store::standing::ToJson(f)).ups != f.ups) sums += "the numbers don't come back; ";
+        entry(L"e1", "UI", "\"ui:a\",\"widget:in\"", 20, 9, talk);   // 68 %
+        if (facts().uis != 0 || store::badge::AllMet(store::badge::Check(facts(), Json::Object()))) sums += "68 % passes; ";
+        entry(L"e1", "UI", "\"ui:a\",\"widget:in\"", 20, 8, talk);
+        paths::WriteFileAtomic(paths::Join(ba, L"bans.json"), R"({"restricted":{"zed":{"what":["issues"],"until":""}}})");
+        if (facts().clean) sums += "a restriction passes; ";
         paths::WriteFileAtomic(paths::Join(sd, L"verified.json"), R"({"logins":{"alice":{"since":"2026-12-22T00:00:00Z"}}})");
-        run(issue(A, "alice", "verify", { { "text", "more" } }), "rejected", "already have", "badge when verified");
+        run(issue(A, "alice", "visit", { { "posts", "n1" } }), "accepted", "", "visit of the verified");
         const Json idx = Read(paths::Join(sd, L"index.json"));
         bool all = idx.Get("verified").size() == 1 && idx.Get("entries").size() == 3;
         for (auto& e : idx.Get("entries").Items()) all &= e.Get("verified").AsBool(false);
-        Check(wrong.empty() && none && all, "Store: the Verified badge is asked for only with the whole list met, given only through the store's own list, and then stands on every entry",
-              wrong + (none ? "" : "a badge before it was given; ") + (all ? "" : "not on every entry"));
+        Check(wrong.empty() && sums.empty() && all, "Store: the Verified badge's list is counted by the store (votes of others only, Widgets outside UIs, runs of days, News, reports), and the badge stands on every entry of who has it",
+              wrong + sums + (all ? "" : "not on every entry"));
 
         // a trusted Designer: its uploads carry the badge and its native plugins don't wait; the signature decides, not the name
         wrong.clear();
@@ -155,7 +211,7 @@ void AddTalkSteps() {
                     "\",\"verified\":" + (i % 2 ? "true" : "false") + ",\"likes\":3,\"updated\":\"2026-12-21T10:00:00Z\",\"created\":\"2026-11-01T10:00:00Z\",\"package\":\"store/entries/e" + std::to_string(i) + "/package.zip\",\"sha512\":\"x\"}";
                 reply += "]}";
             }
-            else if (path == b + "store/entries/e1/meta.json") reply = R"({"id":"e1","likes":[],"comments":[{"login":"carl","time":"2026-12-22T09:00:00Z","text":"buy gold","issue":77}]})";
+            else if (path == b + "store/entries/e1/meta.json") reply = R"({"id":"e1","likes":[],"pardoned":["carl"],"comments":[{"login":"carl","time":"2026-12-22T09:00:00Z","text":"buy gold","issue":77,"likes":["dora"]},{"login":"alice","time":"2026-12-22T09:00:00Z","text":"Lovely","issue":79}]})";
             else if (path == b + "posts/index.json") reply = R"({"posts":[{"id":"zz1","tree":"News","part":"Author Projects","title":"One","time":"2026-12-20T12:00:00Z","file":"posts/zz1.md","hash":"h"}]})";
             else if (path == b + "posts/zz1.md") reply = "# One\nWords.\n";
             else if (path == b + "store/files/one.bin") reply = pic;
@@ -164,7 +220,7 @@ void AddTalkSteps() {
             else if (path == "/user") reply = R"({"login":"bob"})";
             else if (path == "/repos/S/store/issues" && method == "POST") { Json j; Json::Parse(body, j); sent += j.Get("body").Str(); status = 201; reply = R"({"number":9})"; }
             else if (path == b + "store/users/bob.json")
-                reply = R"({"login":"bob","profile":{"name":"Bob","note":"Bars"},"inbox":[{"id":5,"kind":"feature request","from":"dora","to":"bob","entry":"e2","name":"Pack 2","text":"Add a stance bar","time":"2026-12-22T10:00:00Z"}],"sent":[],"mentions":[]})";
+                reply = R"({"login":"bob","profile":{"name":"Bob","note":"Bars"},"progress":{"uis":1,"widgets":5,"widget_ups":31,"widget_downs":4,"ups":64,"days":7,"member":41,"news":12,"comments":9,"comment_ups":9,"comment_downs":1,"reports":1,"points":22,"clean":true},"inbox":[{"id":5,"kind":"feature request","from":"dora","to":"bob","entry":"e2","name":"Pack 2","text":"Add a stance bar","time":"2026-12-22T10:00:00Z"}],"sent":[],"mentions":[]})";
             else { status = 404; reply = "{}"; }
         });
         store::Config cfg;
@@ -221,7 +277,7 @@ void AddTalkSteps() {
         side(XBUTTON1); at(sp.Current() == StorePanel::Page::Home && sp.postId_.empty(), "post list");
         while (sp.Current() == StorePanel::Page::Home && sp.at_ > 0) side(XBUTTON1);
         at(sp.Current() == StorePanel::Page::User && sp.user_ == "alice", "user");
-        side(XBUTTON1); at(sp.Current() == StorePanel::Page::Entry && sp.entryId_ == "e1" && sp.comments_.size() == 1, "entry");
+        side(XBUTTON1); at(sp.Current() == StorePanel::Page::Entry && sp.entryId_ == "e1" && sp.comments_.size() == 2, "entry");
         side(XBUTTON1); at(sp.Current() == StorePanel::Page::Generated && down > 400 && std::fabs(sp.Here().scroll - down) < 1, "list where it was left");
         side(XBUTTON2); at(sp.Current() == StorePanel::Page::Entry, "forward");
         side(XBUTTON2); at(sp.Current() == StorePanel::Page::User, "forward again");
@@ -268,24 +324,38 @@ void AddTalkSteps() {
         // the badge beside names, its page, the Inbox's buttons and what they send
         sp.Go(StorePanel::Page::Account); sp.accountTab_ = "Verified Badge";
         wait();
-        const Hit* ask = Find(sp, "btn:Ask for the Verified badge");
-        const bool locked = ask && !ask->enabled;   // (bob has the whole list)
+        const bool nothingToAsk = !Find(sp, "btn:Ask for") && sp.me_.Get("progress").Get("points").AsInt() == 22;
         Shot("store_badge", sp.hwnd());
-        dialogs::g_testTexts = { L"I make bars" };
-        const bool asked = Press(sp, "btn:Ask for the Verified badge");
-        wait();
-        const bool warned = dialogs::g_testLastPrompt.find(L"anyone can fetch it and read it") != std::wstring::npos;
         sp.accountTab_ = "Inbox";
         wait();
         Shot("store_inbox_buttons", sp.hwnd());
         dialogs::g_testTexts = { L"There is no stance bar" };
         const bool cant = Press(sp, "btn:The Designer can't do this yet");
+        const bool warned = dialogs::g_testLastPrompt.find(L"anyone can fetch it and read it") != std::wstring::npos;
         wait();
         dialogs::g_testTexts = { L"On its way" };
         const bool answer = Press(sp, "btn:Answer");
         wait();
         sp.OpenEntry("e1"); wait();
+        const bool voted = Press(sp, "btn:\u25BD  Downvote") && Press(sp, "up:77") && sp.dislikedBy_.size() == 1 && sp.comments_[0].up.size() == 2;
+        wait();
+        const bool turned = Press(sp, "like") && sp.dislikedBy_.empty() && sp.likedBy_.size() == 1;
+        wait();
         Shot("store_entry_people", sp.hwnd());
+        // a right that was taken: said at once, nothing is sent
+        Json less = Json::Object(), none = Json::Object(), what = Json::Array();
+        what.Push("comments"); none.Set("what", what); less.Set("bob", none);
+        const Json before2 = sp.bans_;
+        sp.bans_.Set("restricted", less);
+        const size_t boxed = store::Outbox().size();
+        sp.AddComment(L"hello");
+        const bool barred = sp.status_.find("Comments is restricted") != std::string::npos && store::Outbox().size() == boxed;
+        sp.bans_ = before2;
+        // News read to its end is kept for the next visit, once
+        sp.Go(StorePanel::Page::Home); sp.tree_ = "News"; sp.part_ = "Author Projects"; sp.OpenPost("zz1"); wait(); Draw(sp); Draw(sp);
+        int reads = 0;
+        for (auto& o : store::Outbox()) if (o.kind == "visit" && o.fields.count("posts") && o.fields.at("posts") == "zz1") ++reads;
+        sp.OpenEntry("e1"); wait();
         dialogs::g_testTexts = { L"spam" };
         const bool flag = Press(sp, "flag:77");
         wait();
@@ -299,10 +369,10 @@ void AddTalkSteps() {
         wait();
         dialogs::g_testTexts.clear();
         std::string lacks;
-        for (const char* k : { "\"verify\"", "\"cant\"", "\"answers\": \"5\"", "\"comment\": \"77\"", "\"request\"", "\"user\": \"alice\"" }) if (sent.find(k) == std::string::npos) lacks += std::string(k) + " ";
-        Check(!locked && asked && warned && cant && answer && flag && request && report && lacks.empty() && sp.Verified("alice") && !sp.Verified("bob"),
+        for (const char* k : { "\"dislike\"", "\"cant\"", "\"answers\": \"5\"", "\"comment\": \"77\"", "\"request\"", "\"user\": \"alice\"" }) if (sent.find(k) == std::string::npos) lacks += std::string(k) + " ";
+        Check(nothingToAsk && voted && turned && barred && reads <= 1 && warned && cant && answer && flag && request && report && lacks.empty() && sp.Verified("alice") && !sp.Verified("bob"),
               "Store: the badge's page, the Inbox's Answer and \"The Designer can't do this yet\", and every report and request button send what they say; each says first that it is public",
-              std::string(locked ? "badge locked; " : "") + (asked ? "" : "ask; ") + (warned ? "" : "no warning; ") + (cant ? "" : "can't; ") + (answer ? "" : "answer; ") + (flag ? "" : "flag; ") + (request ? "" : "request; ") +
+              std::string(nothingToAsk ? "" : "badge page; ") + (voted ? "" : "votes; ") + (turned ? "" : "turned vote; ") + (barred ? "" : "barred: " + sp.status_ + "; ") + "reads " + std::to_string(reads) + "; " + (warned ? "" : "no warning; ") + (cant ? "" : "can't; ") + (answer ? "" : "answer; ") + (flag ? "" : "flag; ") + (request ? "" : "request; ") +
               (report ? "" : "report; ") + "not sent: " + lacks);
 
         store::SignOut();

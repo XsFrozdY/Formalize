@@ -209,7 +209,17 @@ double StorePanel::PaintPost(Gfx& g, const Rect& r, const store::pages::Post& p)
         if (!x.caption.empty()) { g.Text(x.caption, { r.l, y, r.l + wide, y + 18 }, 11.f, t.muted); y += 18; }
         y += 12;
     }
+    if (y <= body_.b + 4 && !store::pages::Busy()) ReadPost(p);   // its last line is on screen, and nothing is loading that would push it down
     return y - r.t;
+}
+
+void StorePanel::ReadPost(const store::pages::Post& p) {
+    FZ_TRACE();
+    if (store::SignedInAs().empty() || !store::pages::ReadToEnd(p)) return;
+    store::OutboxItem o;
+    o.kind = "visit";
+    o.fields["posts"] = p.id;
+    store::Queue(o);
 }
 
 double StorePanel::PaintCode(Gfx& g, const Rect& r) {

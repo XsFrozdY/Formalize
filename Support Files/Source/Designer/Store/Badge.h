@@ -1,6 +1,7 @@
-// The Verified badge: what it takes to ask for one. Asking is all this does; the store's author decides,
-// and a badge never lets anything into the store unchecked. The store can change the numbers
-// (store/verified.json: "criteria"), and lists who has the badge ("logins").
+// The Verified badge: what it takes. The store counts all of it on its own (Store/Standing.h); nobody asks for
+// the badge. Whoever has the whole list is shown to Formalize's author, who gives it; a badge never lets
+// anything into the store unchecked. The store can change the numbers (store/verified.json: "criteria"), and
+// lists who has the badge ("logins").
 #pragma once
 #include "Core/Json.h"
 #include <string>
@@ -8,19 +9,28 @@
 
 namespace fz::store::badge {
 
+constexpr int kUiUps = 20, kPercent = 70, kReportPoints = 10;
+
+// Votes are always other people's: one's own never count.
 struct Facts {
-    int uploads = 0, likes = 0, days = 0;   // entries in the store, likes others gave them, days since the first one
-    bool banned = false, renaming = false, about = false;   // about: a name and a note on the About page
+    int uis = 0;                                          // UIs with 20 upvotes or more, 70 % of their votes up
+    int widgets = 0, widgetUps = 0, widgetDowns = 0;      // Widgets that aren't part of one's UIs
+    int ups = 0;                                          // upvotes on everything
+    int days = 0, member = 0;                             // the longest run of days in a row; days since registering
+    int news = 0;                                         // News posts read to the end
+    int comments = 0, commentUps = 0, commentDowns = 0;
+    int reports = 0, points = 0;                          // reports that were right; bonus points
+    bool clean = true;                                    // no ban, no restriction, no name change waiting
 };
 struct Criterion {
-    std::string id, text;   // "Three uploads in the store"
-    int need = 0, have = 0;
+    std::string id, text, now;                            // now: "12 of 20 upvotes"
     bool met = false;
 };
+int Percent(int up, int down);                            // of the votes that are up; 0 without any
 // verified: store/verified.json (an empty object: the usual numbers).
 std::vector<Criterion> Check(const Facts& f, const Json& verified);
 bool AllMet(const std::vector<Criterion>& c);
-std::string InWords(const std::vector<Criterion>& c);   // one line each, for the store's author
+std::string InWords(const std::vector<Criterion>& c);     // one line each
 bool Has(const Json& verified, const std::string& login);
 
 } // namespace fz::store::badge

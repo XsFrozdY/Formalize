@@ -58,6 +58,10 @@ void StorePanel::PaintUser(Gfx& g, Rect r) {
         g.Text(L"Verified", { bx + 24, r.t, bx + 100, r.t + 26 }, 12.f, t.muted);
     }
     const std::string me = store::SignedInAs();
+    if (other_.Get("pardoned").AsBool(false)) {
+        const double px = r.l + 104 + g.TextWidth(Widen(user_), 18.f, true) + (Verified(user_) ? 90 : 0);
+        g.Text(Widen(user_) + L" has been pardoned", { px, r.t, r.r - 300, r.t + 26 }, 12.f, t.ok, Align::Left, true);
+    }
     if (me != user_) {
         const std::string who = user_;
         ui.Button(g, { r.r - 290, r.t, r.r - 150, r.t + 26 }, L"Write a message", [this, who] { Write("", who, "message"); }, false, !me.empty(),

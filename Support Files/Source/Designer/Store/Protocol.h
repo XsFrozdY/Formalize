@@ -22,7 +22,7 @@ namespace fz::store {
 // upload  (fields: name, section, sha512, bytes, gist)       new entry; the package is in a gist
 // update  (fields: entry, sha512, bytes, gist)                new version of your own entry
 // delete  (fields: entry)                                     your own entry only
-// like    (fields: entry)                                     toggles
+// like, dislike (fields: entry, and comment for one comment)  toggles; one takes the other's place
 // comment (fields: entry, text)
 // report  (fields: entry or user, reason)
 // Reports (about an entry, a user, one comment or one message) reach the Formalize Manager:
@@ -32,7 +32,7 @@ namespace fz::store {
 //   type=request   a feature request; the Formalize Manager sees both, in case the Designer has to change first
 //   type=message   a few words, also an answer (answers = the message's number)
 //   type=cant      (message) the uploader can't: the Designer doesn't have what a request needs
-// verify  (fields: text)                                     asks for the Verified badge (Store/Badge.h)
+// visit   (fields: day, posts "n1,n2")                       a day in the store, News read to the end (Store/Standing.h)
 // appeal  (fields: entry or user, text)
 // profile (fields: name, age, country, languages, note)      your About page, all optional
 // view, download (fields: entry, or several "e1,e2")        counted once per GitHub login

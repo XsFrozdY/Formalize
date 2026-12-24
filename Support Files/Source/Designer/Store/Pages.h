@@ -43,7 +43,11 @@ bool FetchPostFile(const Post& p, const std::string& file, size_t most, std::str
 // again when its hash changes.
 bool IsNew(const Post& p);
 void MarkRead(const Post& p);
-void MarkRead(const std::vector<Post>& posts);   // all of them at once; what was read keeps its time
+void MarkRead(const std::vector<Post>& posts);   // all of them at once (the button); what was read keeps its time
+// A News post read to its end counts for the Verified badge, once, and only when it wasn't cleared with the
+// button. True when this was the first time.
+bool ReadToEnd(const Post& p);
+bool FirstToday();                        // true once a day: the store was opened
 std::wstring ReadAgo(const Post& p, long long nowUnix);   // "Read just now", "Read 3 days ago", "" (unread)
 bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::string& part = "");
 

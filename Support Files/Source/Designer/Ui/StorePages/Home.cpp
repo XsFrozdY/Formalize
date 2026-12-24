@@ -30,7 +30,7 @@ void StorePanel::PaintHome(Gfx& g, Rect r) {
     const int stars = Stars();
     const Rect clear{ tree.l, y + 6, tree.r, y + 34 };
     ui.Button(g, clear, L"Clear all stars", [this] { ClearStars(); }, false, stars > 0,
-              stars > 0 ? L"Marks every post as read and takes the red stars off your account's lists (" + std::to_wstring(stars) + L" now)." : L"There is no red star anywhere.");
+              stars > 0 ? L"Marks every post as read and takes the red stars off your account's lists (" + std::to_wstring(stars) + L" now). News cleared this way doesn't count for the Verified badge." : L"There is no red star anywhere.");
     y = clear.b + 6;
     g.Line({ tree.r + 10, body_.t }, { tree.r + 10, body_.b }, t.border);
     // the posts of the chosen branch, or the one that is open

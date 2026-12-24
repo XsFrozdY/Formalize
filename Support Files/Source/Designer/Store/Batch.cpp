@@ -6,6 +6,7 @@
 #include "Core/Trace.h"
 #include "Doc/Document.h"
 #include "Store/Badge.h"
+#include "Store/Standing.h"
 #include "Store/Meta.h"
 #include "Store/Protocol.h"
 #include "Store/Signing.h"
@@ -58,19 +59,11 @@ Json ReadJson(const fs::path& p, Json fallback) {
     return j;
 }
 
-// "YYYY-MM-DDTHH:MM:SSZ" -> seconds; -1 when it isn't one.
-long long Seconds(const std::string& t) {
-    FZ_TRACE();
-    std::tm tm{};
-    if (t.size() < 19 || std::sscanf(t.c_str(), "%4d-%2d-%2d%*c%2d:%2d:%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) return -1;
-    tm.tm_year -= 1900;
-    tm.tm_mon -= 1;
-    return (long long)_mkgmtime(&tm);
-}
+using standing::Seconds;
 
 struct State {
     fs::path store, admin;
-    Json parts, keys, bans, index, renames, verified;   // renames: the Formalize Manager's forced name changes
+    Json parts, keys, bans, index, renames, verified, people;   // renames: the Formalize Manager's forced name changes
     std::set<std::string> trusted;                      // Designer IDs whose uploads carry the badge
     std::set<std::string> nonces, malicious, removed;   // removed: content the Formalize Manager took out
     std::string now;
@@ -397,28 +390,37 @@ void Review(State& s, int number, const std::string& login, const std::string& w
     s.adminChanged = true;
 }
 
-// What the badge's list is checked against.
-badge::Facts FactsOf(const State& s, const Json& user) {
+// A vote on an entry or a comment (`on`): the same one again takes it back, the other one turns it round.
+std::string Vote(Json& on, const std::string& login, bool up) {
     FZ_TRACE();
-    const std::string login = user.Get("login").Str();
-    badge::Facts f;
-    f.banned = Banned(s, "logins", login) != nullptr;
-    f.renaming = s.renames.Get("logins").Get(login).IsObject();
-    f.about = !user.Get("profile").Get("name").Str().empty() && !user.Get("profile").Get("note").Str().empty();
-    std::error_code ec;
-    for (auto& d : fs::directory_iterator(s.store / "entries", ec)) {
-        const Json m = ReadJson(d.path() / "meta.json", Json::Object());
-        if (m.Get("login").Str() != login) continue;
-        const std::string id = m.Get("id").Str();
-        if (Banned(s, "entries", id)) { f.banned = true; continue; }
-        if (s.renames.Get("entries").Get(id).IsObject()) f.renaming = true;
-        if (m.Get("store_made").AsBool(false)) continue;   // (put together from others' parts)
-        ++f.uploads;
-        for (auto& l : m.Get("likes").Items()) if (l.Str() != login) ++f.likes;
-        const long long at = Seconds(m.Get("created").Str());
-        if (at > 0) f.days = std::max(f.days, (int)((s.nowS - at) / 86400));
+    bool had = false;
+    for (const char* list : { "likes", "dislikes" }) {
+        Json l = on.Get(list).IsArray() ? on.Get(list) : Json::Array();
+        auto& it = l.Items();
+        const auto f = std::find_if(it.begin(), it.end(), [&](const Json& x) { return x.Str() == login; });
+        const bool mine = up == (std::string(list) == "likes");
+        if (f != it.end()) { it.erase(f); if (mine) had = true; }
+        else if (mine) l.Push(login);
+        on.Set(list, l);
     }
-    return f;
+    return up ? (had ? "Like removed." : "Liked.") : (had ? "Downvote removed." : "Downvoted.");
+}
+
+// The user's own list of what they like.
+void Given(Json& user, const std::string& entry, bool liked) {
+    FZ_TRACE();
+    for (auto& kv : user.Members())
+        if (kv.first == "likes_given") {
+            auto& g = kv.second.Items();
+            g.erase(std::remove_if(g.begin(), g.end(), [&](const Json& x) { return x.Str() == entry; }), g.end());
+            if (liked) kv.second.Push(entry);
+        }
+}
+
+bool Likes(const Json& on, const std::string& login) {
+    FZ_TRACE();
+    for (auto& l : on.Get("likes").Items()) if (l.Str() == login) return true;
+    return false;
 }
 
 // Bug reports, feature requests and plain messages: into the receiver's Inbox and the sender's Sent. These
@@ -552,6 +554,9 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         if (!printable) return reject("a name is 2 to 40 characters, no < or >");
         if (F("entry").empty()) {
             Json u = User(s, is.login);
+            const std::string old = u.Get("display").Str(is.login);
+            if (old == name) return reject("that is your name already");
+            Review(s, is.number, is.login, "name change user " + is.login, old + "\n" + name);
             u.Set("display", name);
             SaveUser(s, u);
             for (auto& kv : s.renames.Members()) if (kv.first == "logins") kv.second.Erase(is.login);
@@ -562,6 +567,8 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         Json m = Meta(s, F("entry"));
         if (!m.IsObject()) return reject("there is no entry " + upload::Quote(F("entry")));
         if (m.Get("login").Str() != is.login) return reject("only the uploader can rename an entry");
+        if (m.Get("name").Str() == name) return reject("that is its name already");
+        Review(s, is.number, is.login, "name change entry " + F("entry"), m.Get("name").Str() + "\n" + name);
         m.Set("name", name);
         SaveMeta(s, m);
         for (auto& kv : s.renames.Members()) if (kv.first == "entries") kv.second.Erase(F("entry"));
@@ -570,6 +577,13 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         return o;
     }
     if (mustRename && a.kind != "appeal") return reject("the store's admin asks you to change your name first (Account page)");
+    // what was taken from them (one right or several, without a ban)
+    if (const std::string right = standing::RightOf(a.kind, a.fields); !right.empty()) {
+        const auto taken = standing::Restricted(s.bans, is.login, s.now);
+        const std::string until = s.bans.Get("restricted").Get(is.login).Get("until").Str();
+        if (std::find(taken.begin(), taken.end(), right) != taken.end())
+            return reject(standing::RightName(right) + " is restricted for you" + (until.empty() ? std::string(" (you may appeal)") : " until " + until.substr(0, 16)), "restricted");
+    }
 
     if (a.kind == "profile") {
         // About the user: all optional, plain text
@@ -585,23 +599,23 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         o.accepted = true; o.label = "accepted"; o.comment = "Your About page was updated.";
         return o;
     }
-    if (a.kind == "verify") {
-        if (badge::Has(s.verified, is.login)) return reject("you already have the Verified badge");
-        const Json u = User(s, is.login);
-        if (u.Get("badge").Get("state").Str() == "asked") return reject("your request for the badge is still waiting");
-        const auto list = badge::Check(FactsOf(s, u), s.verified);
-        if (!badge::AllMet(list)) return reject("not everything on the badge's list is there yet:\n" + badge::InWords(list));
-        Review(s, is.number, is.login, "verified badge user " + is.login, badge::InWords(list) + "\n" + OneLine(F("text"), 1000));
-        Json n = u, b = Json::Object();
-        b.Set("state", "asked");
-        b.Set("time", s.now);
-        n.Set("badge", b);
-        SaveUser(s, n);
-        o.accepted = true; o.label = "review"; o.comment = "Your request for the Verified badge was sent to the store's author.";
+    if (a.kind == "visit") {
+        // a day in the store, and the News posts read to the end since the last one
+        Json& p = Sub(s.people, is.login);
+        const std::string signedOn = a.timestamp.substr(0, 10), day = F("day");
+        if (!day.empty()) standing::Visit(p, day == signedOn || Seconds(day + "T00:00:00Z") == Seconds(signedOn + "T00:00:00Z") - 86400 ? day : signedOn);
+        const Json posts = ReadJson(s.store / ".." / "posts" / "index.json", Json::Object());
+        std::vector<std::string> read;
+        for (auto& id : Split(F("posts"), ','))
+            for (auto& x : posts.Get("posts").Items()) if (x.Get("id").Str() == id && x.Get("tree").Str() == "News") { read.push_back(id); break; }
+        const int n = standing::ReadNews(p, read);
+        s.adminChanged = true;
+        o.accepted = true; o.label = "accepted"; o.comment = "Welcome back. " + std::to_string(n) + " News post(s) counted.";
         return o;
     }
     if (a.kind == "appeal") {
         const Json* b = !F("entry").empty() ? Banned(s, "entries", F("entry")) : bl ? bl : bi;
+        if (!b && F("entry").empty() && !standing::Restricted(s.bans, is.login, s.now).empty()) b = &s.bans.Get("restricted").Get(is.login);
         if (!b) return reject("there is no ban to appeal");
         if (!F("entry").empty()) { Json m = Meta(s, F("entry")); if (!m.IsObject() || m.Get("login").Str() != is.login) return reject("only the uploader can appeal for an entry"); }
         // a full "Ban" and temporary bans can't be appealed
@@ -735,8 +749,8 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         o.accepted = true; o.label = "accepted"; o.comment = std::to_string(n) + " " + a.kind + "(s) counted.";
         return o;
     }
-    if (a.kind == "like" && F("entry").find(',') != std::string::npos) {
-        // bundled likes (the outbox sends several as one issue): each toggles
+    if ((a.kind == "like" || a.kind == "dislike") && F("entry").find(',') != std::string::npos) {
+        // bundled votes (the outbox sends several as one issue): each toggles
         int n = 0;
         std::vector<std::string> ids = Split(F("entry"), ',');
         if (ids.size() > 50) return reject("too many likes in one request");
@@ -744,19 +758,9 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         for (auto& id : ids) {
             Json m = Meta(s, id);
             if (!m.IsObject()) continue;
-            Json likes = m.Get("likes").IsArray() ? m.Get("likes") : Json::Array();
-            auto& it = likes.Items();
-            auto f = std::find_if(it.begin(), it.end(), [&](const Json& x) { return x.Str() == is.login; });
-            bool liked = f == it.end();
-            if (liked) likes.Push(is.login); else it.erase(f);
-            m.Set("likes", likes);
+            Vote(m, is.login, a.kind == "like");
             SaveMeta(s, m);
-            for (auto& kv : u.Members())
-                if (kv.first == "likes_given") {
-                    auto& g = kv.second.Items();
-                    g.erase(std::remove_if(g.begin(), g.end(), [&](const Json& x) { return x.Str() == id; }), g.end());
-                    if (liked) kv.second.Push(id);
-                }
+            Given(u, id, Likes(m, is.login));
             ++n;
         }
         if (n > 0) SaveUser(s, u);
@@ -794,23 +798,25 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         o.accepted = true; o.label = "accepted"; o.comment = "Entry " + id + " was deleted.";
         return o;
     }
-    if (a.kind == "like") {
-        Json likes = m.Get("likes").IsArray() ? m.Get("likes") : Json::Array();
-        auto& it = likes.Items();
-        auto f = std::find_if(it.begin(), it.end(), [&](const Json& x) { return x.Str() == is.login; });
-        bool liked = f == it.end();
-        if (liked) likes.Push(is.login); else it.erase(f);
-        m.Set("likes", likes);
+    if (a.kind == "like" || a.kind == "dislike") {
+        const bool up = a.kind == "like";
+        if (!F("comment").empty()) {   // a vote on one comment
+            for (auto& kv : m.Members())
+                if (kv.first == "comments") for (auto& c : kv.second.Items()) if (std::to_string(c.Get("issue").AsInt()) == F("comment")) {
+                    o.comment = Vote(c, is.login, up);
+                    o.accepted = true;
+                }
+            if (!o.accepted) return reject("that comment isn't there (any more)");
+            SaveMeta(s, m);
+            o.label = "accepted";
+            return o;
+        }
+        o.comment = Vote(m, is.login, up);
         SaveMeta(s, m);
         Json u = User(s, is.login);
-        for (auto& kv : u.Members())
-            if (kv.first == "likes_given") {
-                auto& g = kv.second.Items();
-                g.erase(std::remove_if(g.begin(), g.end(), [&](const Json& x) { return x.Str() == id; }), g.end());
-                if (liked) kv.second.Push(id);
-            }
+        Given(u, id, Likes(m, is.login));
         SaveUser(s, u);
-        o.accepted = true; o.label = "accepted"; o.comment = liked ? "Liked." : "Like removed.";
+        o.accepted = true; o.label = "accepted";
         return o;
     }
     if (a.kind == "comment") {
@@ -881,6 +887,7 @@ void RebuildIndex(State& s) {
         e.Set("author", display.empty() ? m.Get("login").Str() : display);
         e.Set("downloads", (int)m.Get("downloaders").size());
         e.Set("likes", (int)m.Get("likes").size());
+        e.Set("dislikes", (int)m.Get("dislikes").size());
         e.Set("comments", (int)m.Get("comments").size());
         // from the repository's root: the gate's public folder is its store/ folder
         e.Set("package", "store/entries/" + m.Get("id").Str() + "/package.zip");
@@ -974,6 +981,7 @@ void LoadState(State& s, const std::string& storeDir, const std::string& adminDi
     s.bans = ReadJson(s.admin / "bans.json", Json::Object());
     s.renames = ReadJson(s.store / "renames.json", Json::Object());
     s.verified = ReadJson(s.store / "verified.json", Json::Object());
+    s.people = ReadJson(s.admin / "people.json", Json::Object());
     const Json trusted = ReadJson(s.admin / "trusted.json", Json::Object());
     for (auto& id : trusted.Get("ids").Items()) s.trusted.insert(id.Str());
     for (const std::string& l : Split(ReadText(s.admin / "nonces.txt"), '\n')) if (!l.empty()) s.nonces.insert(l);
@@ -1008,10 +1016,32 @@ void SaveState(State& s) {
             }
             pub.Set(list, l);
         }
+        Json less = Json::Object();   // who may not do what (the Designer says so before anything is sent)
+        for (auto& kv : s.bans.Get("restricted").Members()) {
+            const auto what = standing::Restricted(s.bans, kv.first, s.now);
+            if (what.empty()) continue;
+            Json r = Json::Object(), w = Json::Array();
+            for (auto& x : what) w.Push(x);
+            r.Set("what", w);
+            r.Set("until", kv.second.Get("until").Str());
+            less.Set(kv.first, r);
+        }
+        pub.Set("restricted", less);
         WriteText(s.store / "bans.json", pub.Dump(true) + "\n");
     }
     std::string e;
     WriteText(s.admin / "bans.json", s.bans.Dump(true) + "\n");
+    WriteText(s.admin / "people.json", s.people.Dump(true) + "\n");
+    // how far everybody is on the badge's list (their own file, so their Designer can show it)
+    for (auto& kv : standing::Gather(s.store.u8string(), s.admin.u8string(), s.now)) {
+        std::error_code ec;
+        if (!SafeLogin(kv.first)) continue;
+        const Json p = standing::ToJson(kv.second);
+        Json u = User(s, kv.first);
+        if (u.Get("progress").Dump(false) == p.Dump(false)) continue;
+        u.Set("progress", p);
+        SaveUser(s, u);
+    }
     if (!s.newNonces.empty()) upload::AppendLine((s.admin / "nonces.txt").u8string(), s.newNonces.substr(0, s.newNonces.size() - 1), e);
     if (!s.review.empty()) upload::AppendLine((s.admin / "review.jsonl").u8string(), s.review.substr(0, s.review.size() - 1), e);
     if (!s.log.empty()) upload::AppendLine((s.admin / "log.jsonl").u8string(), s.log.substr(0, s.log.size() - 1), e);

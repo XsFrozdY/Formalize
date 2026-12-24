@@ -38,7 +38,7 @@ struct Entry {
     std::string id, name, section, login, designerId, description, created, updated, sha512, package, preview;
     std::string author;   // the shown name: the login, or the name it was changed to
     bool verified = false;   // it carries the Verified badge
-    int version = 1, likes = 0, comments = 0;
+    int version = 1, likes = 0, dislikes = 0, comments = 0;
     long long bytes = 0, downloads = 0, views = 0;
     // Addition.md: every Component of the entry (the store's Component section), and whether it is a
     // Store-Made Package (only parts already in the store, crediting the entries they came from)
@@ -80,7 +80,7 @@ std::string Token();                                         // for GitHub's own
 // ------------------------------------------------------------------ the outbox
 struct OutboxItem {
     std::string id;                                          // local, for the list
-    std::string kind;                                        // upload, update, delete, like, comment, report, appeal, verify
+    std::string kind;                                        // upload, update, delete, like, dislike, comment, report, appeal, visit
     std::map<std::string, std::string> fields;
     std::string packageFolder;                               // upload / update: the Shared package folder
     std::string state = "waiting";                           // waiting, sent, accepted, rejected

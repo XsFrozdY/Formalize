@@ -60,8 +60,8 @@ public:
     void OpenCode();
     void OpenCodeFile(int i);
     void ClosePost();
-    std::vector<std::string> likedBy_;
-    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; int number = 0; };
+    std::vector<std::string> likedBy_, dislikedBy_, pardoned_;   // pardoned_: who was reported here, and pardoned
+    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; int number = 0; std::vector<std::string> up, down; };
     std::vector<Comment> comments_;
     std::vector<store::safetext::Block> description_;
     bool reported_ = false;
@@ -76,7 +76,9 @@ public:
     std::vector<std::string> myBannedEntries_, verified_;   // verified_: the logins with the badge
     Json badges_ = Json::Object();                        // store/verified.json, for the badge's page
     bool Verified(const std::string& login) const;
-    void AskBadge(const std::wstring& why);
+    std::wstring Barred(const std::string& kind, const std::map<std::string, std::string>& fields) const;   // why the store would say no, or ""
+    double Mark(Gfx& g, const std::string& login, double x, double middle, double size);   // the badge beside a name, when they have it
+    void ReadPost(const store::pages::Post& p);         // to its end
     Json renames_ = Json::Object();                       // the Formalize Manager's name changes
     std::map<std::string, std::wstring> renameDraft_;
     void SendRename(const std::string& entry, const std::wstring& name);
@@ -101,7 +103,8 @@ public:
     void Install(const std::string& id);
     void UpdateItems(bool all);
     void DeleteItems(bool all);
-    void Like();
+    void Like() { Vote(true); }
+    void Vote(bool up, int comment = 0);                        // the open entry, or one of its comments
     void ReportEntry(const std::wstring& reason, bool bug);
     void AddComment(const std::wstring& text);
     void DeleteOwn();

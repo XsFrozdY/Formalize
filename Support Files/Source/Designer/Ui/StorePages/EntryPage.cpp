@@ -27,9 +27,14 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
         g.Text(by, { x, y + 30, r.r, y + 48 }, 12.f, ui.Hot(name) ? t.accent : t.muted);
         ui.Add(name, "by:" + who).click = [this, who] { OpenUser(who); };
         if (e->verified) bx += DrawBadge(g, bx, y + 39, 14) + 4;
+        if (std::find(pardoned_.begin(), pardoned_.end(), who) != pardoned_.end()) {
+            const std::wstring said = Widen(e->author) + L" has been pardoned";
+            g.Text(said, { bx + 4, y + 30, r.r, y + 48 }, 11.5f, t.ok, Align::Left, true);
+            bx += g.TextWidth(said, 11.5f, true) + 10;
+        }
         g.Text(L" \u2022 " + Widen(e->section) + L" \u2022 version " + std::to_wstring(e->version), { bx, y + 30, r.r, y + 48 }, 12.f, t.muted);
     }
-    g.Text(L"\u2665 " + std::to_wstring(e->likes) + L" likes   \u2193 " + std::to_wstring(e->downloads) + L" downloads   \u270E " + std::to_wstring(e->comments) +
+    g.Text(L"\u2665 " + std::to_wstring(e->likes) + L" likes   \u25BC " + std::to_wstring(e->dislikes) + L" downvotes   \u2193 " + std::to_wstring(e->downloads) + L" downloads   \u270E " + std::to_wstring(e->comments) +
                L" comments   " + std::to_wstring(e->views) + L" views   " + Bytes((double)e->bytes),
            { x, y + 50, r.r, y + 68 }, 12.f, t.muted);
     g.Text(L"Created " + When(e->created) + L"   Updated " + When(e->updated), { x, y + 68, r.r, y + 86 }, 11.f, t.muted);
@@ -62,6 +67,11 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
         ui.Button(g, { x + 230, y + 134, x + 450, y + 162 }, L"Ask for a feature", [this, id, who] { Write(id, who, "request"); }, false, !me.empty(),
                   L"Goes to the uploader's Inbox. Formalize's author sees it too, in case the Designer can't do it yet.");
         ui.Button(g, { x + 230, y + 170, x + 450, y + 196 }, L"Write to the uploader", [this, id, who] { Write(id, who, "message"); }, false, !me.empty(), kPublic);
+    }
+    if (me != e->login) {
+        const bool down = !me.empty() && std::find(dislikedBy_.begin(), dislikedBy_.end(), me) != dislikedBy_.end();
+        ui.Button(g, { x + 230, y + 204, x + 450, y + 230 }, down ? L"\u25BC  You have downvoted this" : L"\u25BD  Downvote", [this] { Vote(false); }, down, !me.empty(),
+                  me.empty() ? L"Log in to vote." : L"Says it isn't good. Press again to take it back.");
     }
     Rect rb{ x, y + 204, x + 220, y + 230 };
     Color tri = reported_ ? t.danger : Fade(t.warn, 0.55f);
@@ -128,7 +138,30 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     y += 30;
     if (comments_.empty()) { g.Text(L"No comments yet.", { r.l, y, r.r, y + 20 }, 12.f, t.muted); y += 24; }
     for (auto& cm : comments_) {
-        g.Text(Widen(cm.login) + L"  \u2022  " + When(cm.time), { r.l, y, r.r - 90, y + 18 }, 11.f, t.muted, Align::Left, true);
+        double cx = r.l + g.TextWidth(Widen(cm.login), 11.f, true) + 4;
+        g.Text(Widen(cm.login), { r.l, y, cx, y + 18 }, 11.f, t.muted, Align::Left, true);
+        cx += Mark(g, cm.login, cx, y + 9, 13);
+        if (std::find(pardoned_.begin(), pardoned_.end(), cm.login) != pardoned_.end()) {
+            const std::wstring said = Widen(cm.login) + L" has been pardoned";
+            g.Text(said, { cx, y, r.r, y + 18 }, 11.f, t.ok, Align::Left, true);
+            cx += g.TextWidth(said, 11.f, true) + 4;
+        }
+        g.Text(L"  \u2022  " + When(cm.time), { cx, y, r.r - 220, y + 18 }, 11.f, t.muted, Align::Left, true);
+        if (cm.number > 0) {   // votes: the ones there are, and yours
+            double vx = r.r - 206;
+            for (const bool up : { true, false }) {
+                const auto& list = up ? cm.up : cm.down;
+                const bool on = !me.empty() && std::find(list.begin(), list.end(), me) != list.end();
+                const Rect v{ vx, y, vx + 54, y + 18 };
+                g.Text((up ? L"\u25B2 " : L"\u25BC ") + std::to_wstring(list.size()), v, 11.f, on ? (up ? t.ok : t.danger) : ui.Hot(v) ? t.text : t.muted, Align::Center, on);
+                Hit& h = ui.Add(v, (up ? "up:" : "down:") + std::to_string(cm.number));
+                h.enabled = !me.empty() && cm.login != me;
+                h.tip = me.empty() ? L"Log in to vote." : cm.login == me ? L"Your own comment." : up ? L"A good comment. Press again to take it back." : L"Not a good comment. Press again to take it back.";
+                const int number = cm.number;
+                h.click = [this, up, number] { Vote(up, number); };
+                vx += 58;
+            }
+        }
         if (cm.number > 0 && !me.empty() && cm.login != me) {
             const int n = cm.number;
             const Rect flag{ r.r - 80, y, r.r, y + 18 };
@@ -158,6 +191,8 @@ void StorePanel::LoadEntry(const std::string& id) {
     entryId_ = id;
     reported_ = false;
     likedBy_.clear();
+    dislikedBy_.clear();
+    pardoned_.clear();
     comments_.clear();
     const store::Entry* e = Find(id);
     description_ = store::safetext::Parse(e ? e->description : "");
@@ -177,21 +212,34 @@ void StorePanel::LoadEntry(const std::string& id) {
         Json j;
         if (!Json::Parse(*meta, j)) return;
         likedBy_.clear();
-        for (auto& l : j.Get("likes").Items()) likedBy_.push_back(l.Str());
+        dislikedBy_.clear();
+        pardoned_.clear();
+        auto names = [](const Json& list, std::vector<std::string>& out) { for (auto& l : list.Items()) out.push_back(l.Str()); };
+        names(j.Get("likes"), likedBy_);
+        names(j.Get("dislikes"), dislikedBy_);
+        names(j.Get("pardoned"), pardoned_);
         comments_.clear();
-        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()), c.Get("issue").AsInt() });
+        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()), c.Get("issue").AsInt(), {}, {} });
+        for (size_t i = 0; i < comments_.size(); ++i) { names(j.Get("comments")[i].Get("likes"), comments_[i].up); names(j.Get("comments")[i].Get("dislikes"), comments_[i].down); }
         Invalidate();
     });
 }
 
-void StorePanel::Like() {
+void StorePanel::Vote(bool up, int comment) {
     FZ_TRACE();
     store::OutboxItem o;
-    o.kind = "like";
+    o.kind = up ? "like" : "dislike";
     o.fields["entry"] = entryId_;
-    std::string me = store::SignedInAs();
-    auto it = std::find(likedBy_.begin(), likedBy_.end(), me);
-    if (it == likedBy_.end()) likedBy_.push_back(me); else likedBy_.erase(it);   // shown at once; the store confirms later
+    if (comment) o.fields["comment"] = std::to_string(comment);
+    const std::string me = store::SignedInAs();
+    // shown at once; the store confirms later
+    auto turn = [&](std::vector<std::string>& mine, std::vector<std::string>& other) {
+        other.erase(std::remove(other.begin(), other.end(), me), other.end());
+        const auto it = std::find(mine.begin(), mine.end(), me);
+        if (it == mine.end()) mine.push_back(me); else mine.erase(it);
+    };
+    if (!comment) up ? turn(likedBy_, dislikedBy_) : turn(dislikedBy_, likedBy_);
+    for (auto& c : comments_) if (comment && c.number == comment) up ? turn(c.up, c.down) : turn(c.down, c.up);
     QueueAndSend(this, o, "Sent.");
     Invalidate();
 }

@@ -211,7 +211,7 @@ bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* 
         x.id = e.Get("id").Str(); x.name = e.Get("name").Str(); x.author = e.Get("author").Str(); x.section = e.Get("section").Str(); x.login = e.Get("login").Str();
         x.designerId = e.Get("designer_id").Str(); x.description = e.Get("description").Str(); x.created = e.Get("created").Str();
         x.updated = e.Get("updated").Str(); x.sha512 = e.Get("sha512").Str(); x.package = e.Get("package").Str(); x.preview = e.Get("preview").Str();
-        x.version = e.Get("version").AsInt(1); x.likes = e.Get("likes").AsInt(); x.comments = e.Get("comments").AsInt();
+        x.version = e.Get("version").AsInt(1); x.likes = e.Get("likes").AsInt(); x.dislikes = e.Get("dislikes").AsInt(); x.comments = e.Get("comments").AsInt();
         x.bytes = (long long)e.Get("bytes").AsNumber(); x.downloads = (long long)e.Get("downloads").AsNumber(); x.views = (long long)e.Get("views").AsNumber();
         if (x.author.empty()) x.author = x.login;
         x.verified = e.Get("verified").AsBool(false);
@@ -471,6 +471,7 @@ std::string SendOne(OutboxItem& o) {
     Action a;
     a.kind = o.kind;
     a.fields = o.fields;
+    a.fields.erase("queued");
     if (o.kind == "upload" || o.kind == "update") {
         upload::Bytes zip = ZipPackage(Widen(o.packageFolder));
         if (zip.empty()) return "the package folder has no design.fpf";
@@ -520,6 +521,17 @@ std::string Queue(const OutboxItem& item) {
         for (auto& x : items) if (x.kind == o.kind && x.fields["entry"] == o.fields["entry"]) return x.id;
         o.fields["queued"] = std::to_string(Now());
     }
+    if (o.kind == "visit") {
+        // one visit waits at a time and collects: the day, and the News read
+        for (auto& x : items) {
+            if (x.kind != "visit" || x.state != "waiting") continue;
+            if (!o.fields["day"].empty()) x.fields["day"] = o.fields["day"];
+            if (!o.fields["posts"].empty()) x.fields["posts"] += (x.fields["posts"].empty() ? "" : ",") + o.fields["posts"];
+            SaveOutbox(items);
+            return x.id;
+        }
+        o.fields["queued"] = std::to_string(Now());
+    }
     items.push_back(o);
     SaveOutbox(items);
     return o.id;
@@ -532,9 +544,16 @@ int SendDue(std::string& log) {
     int sent = 0;
     // Small actions of the same kind are bundled: every due like goes out in one issue; views and
     // downloads wait until there are 10, or the oldest is a day old, then go out together.
-    for (const char* kind : { "like", "view", "download" }) {
+    // A visit goes out with its day; News read later waits for the next day, or until there are five.
+    for (auto& o : items) {
+        if (o.kind != "visit" || o.state != "waiting") continue;
+        const auto posts = Split(o.fields["posts"], ',');
+        if (o.fields["day"].empty() && posts.size() < 5 && Now() - std::atoll(o.fields["queued"].c_str()) < 24 * 3600) o.state = "holding";
+    }
+    for (const char* kind : { "like", "dislike", "view", "download" }) {
         const std::string k = kind;
-        if (k != "like") {
+        const bool vote = k == "like" || k == "dislike";
+        if (!vote) {
             int waiting = 0;
             long long oldest = Now();
             for (auto& o : items)
@@ -548,8 +567,8 @@ int SendDue(std::string& log) {
         std::string list;
         int count = 0;
         for (auto& o : items) {
-            if (o.kind != k || o.state != "waiting" || o.nextTry > Now() || o.fields["entry"].find(',') != std::string::npos) continue;
-            if (count >= (k == "like" ? 50 : 200)) break;
+            if (o.kind != k || o.state != "waiting" || o.nextTry > Now() || o.fields["entry"].find(',') != std::string::npos || o.fields.count("comment")) continue;
+            if (count >= (vote ? 50 : 200)) break;
             if (!first) first = &o;
             else o.state = "bundled:" + first->id;
             list += (list.empty() ? "" : ",") + o.fields["entry"];
@@ -576,7 +595,7 @@ int SendDue(std::string& log) {
         o.note = r == "wait" ? "GitHub says too many requests; trying again later" : r;
         // a bundle that didn't go out comes apart again; each like waits on its own
         for (auto& b : items) if (b.state == "bundled:" + o.id) b.state = "waiting";
-        if (o.kind == "like" || o.kind == "view" || o.kind == "download") { auto c = o.fields["entry"].find(','); if (c != std::string::npos) o.fields["entry"].resize(c); }
+        if (o.kind == "like" || o.kind == "dislike" || o.kind == "view" || o.kind == "download") { auto c = o.fields["entry"].find(','); if (c != std::string::npos) o.fields["entry"].resize(c); }
         log += o.kind + ": " + o.note + "\n";
         if (r == "wait") break;
     }

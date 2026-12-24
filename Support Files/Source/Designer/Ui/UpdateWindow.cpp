@@ -73,7 +73,7 @@ void Begin(HWND main) {
 // how it stands and the button.
 class UpdatePanel : public Panel {
 public:
-    UpdatePanel() : Panel(L"Updating", "updating", false) { showHeader_ = false; }
+    UpdatePanel() : Panel(L"Updating", "updating", false) { reading_ = true; showHeader_ = false; }
     static constexpr double W = 520, Pad = 16, HeadH = 62, PartH = 76, FootH = 58;
     static double Need(int parts) { FZ_TRACE(); return Pad + HeadH + 12 + parts * (PartH + 10) + (parts > 1 ? PartH + 10 : 0) + 2 + FootH + Pad; }
     std::mutex lock;

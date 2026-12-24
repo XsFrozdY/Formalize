@@ -16,7 +16,7 @@ const double kRuler = 24, kRow = 22;
 const char* kModes = "once=Once,loop=Loop,continuous=Continuous,endless=Endless";
 } // namespace
 
-TimelinePanel::TimelinePanel() : Panel(L"Timeline", "timeline", true) {}
+TimelinePanel::TimelinePanel() : Panel(L"Timeline", "timeline", true) { readable_ = false; }
 
 Rect TimelinePanel::Track() const {
     FZ_TRACE();

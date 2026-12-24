@@ -40,7 +40,7 @@ std::string AspectLabel(const std::string& v) {
 }
 } // namespace
 
-CanvasPanel::CanvasPanel() : Panel(L"Canvas", "canvas", false) {}
+CanvasPanel::CanvasPanel() : Panel(L"Canvas", "canvas", false) { readable_ = false; }
 
 void CanvasPanel::Resized() {
     FZ_TRACE();

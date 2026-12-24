@@ -296,6 +296,12 @@ void Run(std::function<void()> fn, std::function<void()> done) {
     }).detach();
 }
 
+void Later(std::function<void()> fn) {
+    FZ_TRACE();
+    { std::lock_guard<std::mutex> l(g_jobs); g_done.push_back(std::move(fn)); }
+    if (g_notify) PostMessageW(g_notify, g_msg, 0, 0);
+}
+
 void Pump() {
     FZ_TRACE();
     std::deque<std::function<void()>> todo;

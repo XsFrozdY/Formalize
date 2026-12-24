@@ -21,7 +21,7 @@
 
 namespace fz {
 
-TopBarPanel::TopBarPanel() : Panel(L"Top", "top", false) { showHeader_ = false; }
+TopBarPanel::TopBarPanel() : Panel(L"Top", "top", false) { readable_ = false; showHeader_ = false; }
 
 // Between the buttons is empty: a click there deselects.
 void TopBarPanel::MouseDown(Vec2, int b, int) { if (b == 0) app().SelectNone(); }

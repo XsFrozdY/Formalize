@@ -9,6 +9,7 @@
 #include <dwrite.h>
 #include <wincodec.h>
 #include <string>
+#include <vector>
 
 namespace fz {
 
@@ -28,6 +29,18 @@ inline D2D1_POINT_2F P(Vec2 p) { return D2D1::Point2F((float)p.x, (float)p.y); }
 } // namespace gfx
 
 enum class Align { Left, Center, Right };
+
+// A piece of text as it was drawn, so it can be selected (Ui/TextSelect.h).
+struct TextRun {
+    std::wstring text;
+    Rect r, ink, clip;                 // the box it was given, where the letters are, what could be seen
+    float size = 13;
+    Align align = Align::Left;
+    bool bold = false, vcenter = true, wrap = false;
+    bool code = false, goesOn = false; // a line of code; the rest of the line above
+    bool pick = true, seen = true;     // may be selected; drawn (not only scrolled past)
+    IDWriteTextLayout* Layout() const; // the caller releases it
+};
 
 class Gfx {
 public:
@@ -52,7 +65,11 @@ public:
                bool bold = false, bool vcenter = true, bool wrap = false);
     float TextWidth(const std::wstring& s, float size, bool bold = false);
     // Code: one line in a fixed-width face; every character is CodeWidth() wide.
-    void Code(const std::wstring& s, const Rect& r, Color c, bool right);
+    void Code(const std::wstring& s, const Rect& r, Color c, bool right, bool goesOn = false);
+    void Unseen(const std::wstring& s, const Rect& r, bool goesOn);   // code scrolled out of view: only remembered
+    std::vector<TextRun>* runs = nullptr;                             // set: what is drawn is remembered here
+    bool goesOn = false;                                              // on: the next pieces belong to the paragraph before
+    bool pick = true;                                                 // off: a button's label and the like
     double CodeWidth();
     float TextHeight(const std::wstring& s, float width, float size, bool bold = false);
 
@@ -66,6 +83,8 @@ public:
     static ID2D1StrokeStyle* RoundCaps();
 
 private:
+    void Keep(const std::wstring& s, const Rect& r, const Rect& ink, float size, Align a, bool bold, bool vcenter, bool wrap, bool code, bool goesOn, bool seen);
+    std::vector<Rect> clips_;
     ID2D1RenderTarget* rt_;
     ID2D1SolidColorBrush* brush_ = nullptr;
 };

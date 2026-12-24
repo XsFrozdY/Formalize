@@ -62,6 +62,7 @@ public:
     bool Up(Vec2 p, int button);
     bool Move(Vec2 p);
     bool Dbl(Vec2 p);
+    void Cancel() { pressedId_.clear(); pressed_ = Hit{}; }   // the press became something else
     void Leave() { mouse_ = { -1e9, -1e9 }; }
     Vec2 Mouse() const { return mouse_; }
     bool Dragging() const { return !pressedId_.empty(); }

@@ -23,7 +23,7 @@ class DialogPanel : public Panel {
 public:
     DialogPanel(const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons)
         : Panel(title, "dialog", false), text_(text), buttons_(buttons),
-          textH_(std::max(18.f, std::ceil(gfx::MeasureTextHeight(text, W - 2 * Pad, 13.f)))) {}
+          textH_(std::max(18.f, std::ceil(gfx::MeasureTextHeight(text, W - 2 * Pad, 13.f)))) { reading_ = true; }
     int result = -1;
     bool done = false;
     bool settled = false;   // painted at its final size

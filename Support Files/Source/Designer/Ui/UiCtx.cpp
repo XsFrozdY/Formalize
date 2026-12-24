@@ -87,7 +87,9 @@ void UiCtx::Button(Gfx& g, const Rect& r, const std::wstring& label, std::functi
     if (!enabled) bg = t.panel2.Mix(t.panel, 0.5f);
     g.FillRound(r, 3, bg);
     g.DrawRound(r, 3, primary ? t.accent : t.border, 1);
+    g.pick = false;
     g.Text(label, r, 12.5f, enabled ? (primary ? Color::Rgb(0xFFFFFF) : t.text) : t.muted, Align::Center);
+    g.pick = true;
     Hit& h = Add(r, id);
     h.click = std::move(onClick);
     h.enabled = enabled;
@@ -106,7 +108,9 @@ void UiCtx::IconButton(Gfx& g, const Rect& r, const std::string& icon, const std
     if (Pressed(id)) g.FillRound(r, 4, t.accentDim);
     Rect ir{ r.l + 3, r.t + 3, r.r - 3, r.b - 3 };
     if (!g.Icon(icon, ir, enabled ? 1.f : 0.35f)) {
+        g.pick = false;
         g.Text(name, r, 10.5f, enabled ? t.text : t.muted, Align::Center);
+        g.pick = true;
     }
     Hit& h = Add(r, id);
     h.click = std::move(onClick);

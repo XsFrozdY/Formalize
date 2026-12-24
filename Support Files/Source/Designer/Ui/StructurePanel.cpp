@@ -25,7 +25,7 @@ std::string LevelIcon(const Node* n) {
 }
 } // namespace
 
-StructurePanel::StructurePanel() : Panel(L"Structure", "structure", true) {}
+StructurePanel::StructurePanel() : Panel(L"Structure", "structure", true) { readable_ = false; }
 
 Rect StructurePanel::ListRect() const {
     FZ_TRACE();

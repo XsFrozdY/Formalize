@@ -75,6 +75,7 @@ struct Script {
 extern Script S;
 
 void Check(bool ok, const std::string& name, const std::string& detail = "");
+inline bool Check2(bool ok, const std::string& name) { if (!ok) Check(false, name); return ok; }   // something the next checks need: only told when it is missing
 void Shot(const std::string& name, HWND h = nullptr);
 int CountNodes();
 Node* ByName(const std::string& name);
@@ -131,6 +132,7 @@ void AddProofSteps();     // SelfTestProof.cpp
 void AddFxGameSteps();    // SelfTestFxGame.cpp
 void AddShippedSteps();   // SelfTestShipped.cpp
 void AddHomeSteps();      // SelfTestHome.cpp
+void AddWordSteps();      // SelfTestWords.cpp
 void AddLogicSteps();     // SelfTestLogic.cpp
 void AddLiveSteps();      // SelfTestLive.cpp
 bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& report);

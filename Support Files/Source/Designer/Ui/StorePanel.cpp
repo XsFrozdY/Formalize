@@ -7,7 +7,7 @@ namespace fz {
 // Never destroyed: it would outlive Direct2D and its window at exit (Windows frees it with the process).
 StorePanel& Store() { FZ_TRACE(); static StorePanel* s = new StorePanel; return *s; }
 
-StorePanel::StorePanel() : Panel(L"Store", "store", false) { showHeader_ = false; }
+StorePanel::StorePanel() : Panel(L"Store", "store", false) { reading_ = true; showHeader_ = false; }
 
 StorePanel::~StorePanel() {
     FZ_TRACE();

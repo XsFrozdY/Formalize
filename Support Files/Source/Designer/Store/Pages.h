@@ -56,6 +56,8 @@ bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::
 void Run(std::function<void()> fn, std::function<void()> done = {});
 // Called by the store window when the worker posts (and by the self-test to wait).
 void Pump();
+// From a worker thread: runs fn on the UI thread, through Pump().
+void Later(std::function<void()> fn);
 bool Busy();
 void SetNotify(void* hwnd, unsigned msg);   // where to post when something finished
 

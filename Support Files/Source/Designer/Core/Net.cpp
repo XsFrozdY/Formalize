@@ -76,9 +76,29 @@ Response Once(const Request& r) {
         if (h.first.find_first_of("\r\n:") != std::string::npos || h.second.find_first_of("\r\n") != std::string::npos) continue;
         hdrs += Widen(h.first) + L": " + Widen(h.second) + L"\r\n";
     }
+    // A long body goes up in pieces: the time limit is one piece's, not the whole file's, so a slow line only takes longer.
+    constexpr size_t kPiece = 64 * 1024;
+    const bool pieces = r.body.size() > kPiece;
+    if (pieces) WinHttpSetTimeouts(req.h, 10000, 10000, 60000, 180000);   // (the server also takes a while to put a big file away)
     if (!WinHttpSendRequest(req.h, hdrs.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdrs.c_str(), hdrs.empty() ? 0 : (DWORD)-1L,
-                            r.body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)r.body.data(), (DWORD)r.body.size(), (DWORD)r.body.size(), 0) ||
-        !WinHttpReceiveResponse(req.h, nullptr)) {
+                            r.body.empty() || pieces ? WINHTTP_NO_REQUEST_DATA : (LPVOID)r.body.data(), pieces ? 0 : (DWORD)r.body.size(), (DWORD)r.body.size(), 0)) {
+        out.error = LastError("send");
+        return out;
+    }
+    Progress up;
+    up.total = (long long)r.body.size();
+    const auto began = std::chrono::steady_clock::now();
+    for (size_t at = 0; pieces && at < r.body.size();) {
+        if (r.cancel && r.cancel->load()) { out.error = "cancelled"; return out; }
+        DWORD put = 0;
+        if (!WinHttpWriteData(req.h, r.body.data() + at, (DWORD)std::min(kPiece, r.body.size() - at), &put) || put == 0) { out.error = LastError("send"); return out; }
+        at += put;
+        up.done = (long long)at;
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        up.bytesPerSecond = secs > 0 ? (double)at / secs : 0;
+        if (r.onSent) r.onSent(up);
+    }
+    if (!WinHttpReceiveResponse(req.h, nullptr)) {
         out.error = LastError("send");
         return out;
     }

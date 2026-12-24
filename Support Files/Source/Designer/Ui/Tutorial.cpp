@@ -39,7 +39,7 @@ bool Task() { FZ_TRACE(); const Card* c = Current(); return c && c->done && !g_n
 // Sections, top to bottom: which step | what to do | (waiting: how long) | the buttons.
 class Guide : public Panel {
 public:
-    Guide() : Panel(L"Tutorial", "tutorial", false) { showHeader_ = false; }
+    Guide() : Panel(L"Tutorial", "tutorial", false) { reading_ = true; showHeader_ = false; }
     static constexpr double W = 430, Pad = 14, HeadH = 44, BtnH = 30;
     std::wstring Words() const {
         FZ_TRACE();

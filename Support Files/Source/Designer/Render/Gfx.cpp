@@ -109,6 +109,7 @@ float Gfx::Text(const std::wstring& s, const Rect& r, float size, Color c, Align
     lay->GetMetrics(&m);
     rt_->DrawTextLayout(D2D1::Point2F((float)r.l, (float)r.t), lay, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     lay->Release();
+    if (runs) Keep(s, r, { r.l + m.left, r.t + m.top, r.l + m.left + m.width, r.t + m.top + m.height }, size, a, bold, vcenter, wrap, false, goesOn, true);
     return m.widthIncludingTrailingWhitespace;
 }
 
@@ -124,8 +125,32 @@ IDWriteTextFormat* CodeFormat(bool right) {
 }
 } // namespace
 
-void Gfx::Code(const std::wstring& s, const Rect& r, Color c, bool right) {
+IDWriteTextLayout* TextRun::Layout() const {
     FZ_TRACE();
+    IDWriteTextLayout* lay = nullptr;
+    IDWriteTextFormat* f = code ? CodeFormat(false) : TextFormat(size, bold, align, wrap);
+    if (!f || !g_dw) return nullptr;
+    g_dw->CreateTextLayout(text.c_str(), (UINT32)text.size(), f, (float)std::max(1.0, r.W()), (float)std::max(1.0, r.H()), &lay);
+    if (lay && !code) lay->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    return lay;
+}
+
+void Gfx::Keep(const std::wstring& s, const Rect& r, const Rect& ink, float size, Align a, bool bold, bool vcenter, bool wrap, bool code, bool goesOn, bool seen) {
+    FZ_TRACE();
+    D2D1_MATRIX_3X2_F m;
+    rt_->GetTransform(&m);
+    if (m._11 != 1 || m._12 != 0 || m._31 != 0 || m._32 != 0) return;   // turned or moved: a picture, not something to read
+    TextRun t;
+    t.text = s; t.r = r; t.ink = ink; t.clip = clips_.empty() ? Rect{ -1e9, -1e9, 1e9, 1e9 } : clips_.back();
+    t.size = size; t.align = a; t.bold = bold; t.vcenter = vcenter; t.wrap = wrap; t.code = code; t.goesOn = goesOn; t.seen = seen; t.pick = pick;
+    runs->push_back(std::move(t));
+}
+
+void Gfx::Unseen(const std::wstring& s, const Rect& r, bool goesOn) { FZ_TRACE(); if (runs) Keep(s, r, r, 12, Align::Left, false, false, false, true, goesOn, false); }
+
+void Gfx::Code(const std::wstring& s, const Rect& r, Color c, bool right, bool goesOn) {
+    FZ_TRACE();
+    if (runs && !right) Keep(s, r, r, 12, Align::Left, false, false, false, true, goesOn, true);
     if (IDWriteTextFormat* f = CodeFormat(right); f && !s.empty()) rt_->DrawText(s.c_str(), (UINT32)s.size(), f, gfx::R(r), Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
@@ -180,7 +205,7 @@ float Gfx::TextHeight(const std::wstring& s, float width, float size, bool bold)
 
 bool Gfx::Icon(const std::string& name, const Rect& r, float alpha) { return svg::Draw(rt_, name, r, alpha); }
 
-void Gfx::PushClip(const Rect& r) { rt_->PushAxisAlignedClip(gfx::R(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
-void Gfx::PopClip() { rt_->PopAxisAlignedClip(); }
+void Gfx::PushClip(const Rect& r) { clips_.push_back(r); rt_->PushAxisAlignedClip(gfx::R(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+void Gfx::PopClip() { if (!clips_.empty()) clips_.pop_back(); rt_->PopAxisAlignedClip(); }
 
 } // namespace fz

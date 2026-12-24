@@ -160,12 +160,14 @@ double Draw(Gfx* g, const std::vector<Block>& blocks, double x, double y, double
                 Rect r{ cx, cy, cx + ww, cy + lineH };
                 if (g) {
                     g->Text(word, r, size, col, Align::Left, bold);
+                    g->goesOn = true;   // (a line that ends at the edge isn't the paragraph's end)
                     if (!sp.link.empty()) g->Line({ r.l, r.b - 3 }, { r.r, r.b - 3 }, col);
                 }
                 if (hits && !sp.link.empty()) hits->push_back({ r, sp.link });
                 cx += ww;
             }
         }
+        if (g) g->goesOn = false;
         cy += lineH + (head ? size * 0.25 : 4);
     }
     return cy - y;

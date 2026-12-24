@@ -26,6 +26,7 @@ struct Request {
     long long maxBytes = 64ll * 1024 * 1024;            // a reply larger than this is refused
     std::atomic<bool>* cancel = nullptr;                // set true from anywhere to stop
     std::function<void(const Progress&)> onProgress;
+    std::function<void(const Progress&)> onSent;        // the same for `body` on its way up
 };
 
 struct Response {

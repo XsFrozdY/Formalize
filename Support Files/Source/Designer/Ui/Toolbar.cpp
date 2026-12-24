@@ -27,7 +27,7 @@ struct Btn { const char* icon; const wchar_t* name; const wchar_t* tip; };
 
 // ------------------------------------------------------------------ toolbar
 
-ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { showHeader_ = false; }
+ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { readable_ = false; showHeader_ = false; }
 
 double ToolbarPanel::NeededWidth() const { return 8 * (kBtn + kGap) + 10 * (kBtn + kGap) + 3 * (kBtn + kGap) + 2 * kDivider + 40; }
 

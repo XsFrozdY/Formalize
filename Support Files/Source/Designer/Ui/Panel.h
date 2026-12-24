@@ -4,6 +4,7 @@
 // a real OS window (any monitor, Windows snapping, resizable edges).
 #pragma once
 #include "Render/Gfx.h"
+#include "Ui/TextSelect.h"
 #include "Ui/UiCtx.h"
 #include <functional>
 #include <string>
@@ -58,6 +59,7 @@ public:
     bool Editing() const { return edit_ != nullptr; }
 
     UiCtx ui{ this };
+    TextSelect words;                         // the text marked with the mouse
 
 protected:
     virtual void Paint(Gfx& g, const Rect& content) = 0;
@@ -74,6 +76,8 @@ protected:
     virtual void Resized() {}
     virtual LRESULT Message(UINT, WPARAM, LPARAM, bool& handled) { handled = false; return 0; }
     bool showHeader_ = true;
+    bool readable_ = true;                    // its text can be selected (off where dragging means something else)
+    bool reading_ = false;                    // a window to read: Ctrl+A marks its text
     bool captureMouse_ = false;
 
 public:
@@ -84,6 +88,8 @@ private:
     void PaintHeader(Gfx& g);
     void UpdateTooltip(Vec2 p);
     bool EnsureTarget();
+    bool Words(UINT msg, WPARAM wp, Vec2 p);   // selecting text; true: the message was for that
+    void WordsMenu(Vec2 p);
 
     std::wstring title_;
     std::string section_;

@@ -288,16 +288,19 @@ double StorePanel::PaintCode(Gfx& g, const Rect& r) {
             ui.Button(g, { frame.r - 70, y + 3, frame.r - 6, y + 24 }, L"Close", [this, open] { OpenCodeFile(open); });
             double cy = y + 30;
             auto put = [&](const std::wstring& s, int number, double x, int chars, Color c) {
-                if (number) g.Code(std::to_wstring(number), { x, cy, x + numW - 8, cy + kLine }, Color::Rgb(0x5C6370), true);
+                if (number && cy + kLine >= body_.t && cy <= body_.b) g.Code(std::to_wstring(number), { x, cy, x + numW - 8, cy + kLine }, Color::Rgb(0x5C6370), true);
                 for (int l = 0; l < lines(s, chars); ++l) {
                     const double ly = cy + l * kLine;
-                    if (ly + kLine >= body_.t && ly <= body_.b) g.Code(s.substr(std::min(s.size(), (size_t)(l * chars)), (size_t)chars), { x + numW, ly, x + numW + chars * cw + 6, ly + kLine }, c, false);
+                    const std::wstring piece = s.substr(std::min(s.size(), (size_t)(l * chars)), (size_t)chars);
+                    const Rect at{ x + numW, ly, x + numW + chars * cw + 6, ly + kLine };
+                    if (ly + kLine >= body_.t && ly <= body_.b) g.Code(piece, at, c, false, l > 0);
+                    else g.Unseen(piece, at, l > 0);
                 }
             };
             for (auto& c : codeRows_) {
                 using R = store::codelog::Row;
                 const double h = kLine * (c.kind == R::Changed ? std::max(lines(c.text, halfChars), lines(c.old, halfChars)) : c.kind == R::Gone ? lines(c.old, halfChars) : lines(c.text, fullChars));
-                if (cy + h >= body_.t && cy <= body_.b) {
+                {
                     if (c.kind == R::Place) g.Line({ frame.l + 8, cy + kLine / 2 }, { frame.r - 8, cy + kLine / 2 }, Color::Rgb(0x2E333B));
                     else if (c.kind == R::Changed || c.kind == R::Gone) {
                         const double mid = frame.l + half;

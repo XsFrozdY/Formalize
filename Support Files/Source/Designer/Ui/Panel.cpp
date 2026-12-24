@@ -1,11 +1,14 @@
 #include "Ui/Panel.h"
 #include "Ui/Theme.h"
 #include "Ui/Cursors.h"
+#include "Ui/PopupMenu.h"
 #include "Core/Trace.h"
+#include <algorithm>
 #include <windowsx.h>
 
 namespace fz {
 
+static const UINT_PTR kWordsTimer = 0x5E1;   // marking text past the window's edge moves the page
 static const wchar_t* kPanelClass = L"FormalizePanel";
 
 static void RegisterPanelClass() {
@@ -144,6 +147,8 @@ void Panel::Render() {
     {
         Gfx g(rt_);
         ui.Begin();
+        words.runs.clear();
+        if (readable_ && !collapsed) g.runs = &words.runs;
         g.Clear(T().panel);
         if (!collapsed || !showHeader_) {
             Rect c = Content();
@@ -152,6 +157,8 @@ void Panel::Render() {
             g.PopClip();
         }
         PaintHeader(g);
+        g.runs = nullptr;
+        words.Paint(g);
     }
     if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) SafeRelease(rt_);
 }
@@ -168,6 +175,76 @@ void Panel::UpdateTooltip(Vec2 p) {
         tooltip::Leave(tipId_);
         tipId_.clear();
     }
+}
+
+bool Panel::Words(UINT msg, WPARAM wp, Vec2 p) {
+    FZ_TRACE();
+    if (!readable_ || collapsed) return false;
+    const Hit* h = ui.At(p);
+    switch (msg) {
+    case WM_LBUTTONDOWN:
+        // on something that is dragged (a slider, a number) the drag is its own; on something that is clicked,
+        // letting go without having moved is still the click
+        if (h && h->drag) words.Clear(); else words.Down(p, !h);
+        return false;
+    case WM_MOUSEMOVE:
+        if (!words.Move(p)) return false;
+        ui.Cancel();
+        ui.Move(p);
+        SetTimer(hwnd_, kWordsTimer, 30, nullptr);
+        Invalidate();
+        return true;
+    case WM_TIMER: {
+        if (!words.Marking()) { KillTimer(hwnd_, kWordsTimer); return true; }
+        const Rect c = Content();
+        const double out = p.y < c.t + 8 ? p.y - c.t - 8 : p.y > c.b - 8 ? p.y - c.b + 8 : 0;
+        if (out != 0) {
+            MouseWheel({ c.Center().x, c.Center().y }, (int)std::clamp(-out * 3, -120.0, 120.0), 0);
+            Invalidate();
+            UpdateWindow(hwnd_);
+            words.Move(p);
+        }
+        return true;
+    }
+    case WM_LBUTTONUP:
+        KillTimer(hwnd_, kWordsTimer);
+        if (!words.Up()) return false;
+        Invalidate();
+        return true;
+    case WM_LBUTTONDBLCLK:
+        if (h || !words.Word(p)) return false;
+        Invalidate();
+        return true;
+    case WM_RBUTTONDOWN:
+        if ((h && h->rclick) || (!words.Any() && !words.Over(p))) return false;
+        return true;
+    case WM_RBUTTONUP:
+        if ((h && h->rclick) || (!words.Any() && !words.Over(p))) return false;
+        WordsMenu(p);
+        return true;
+    case WM_KEYDOWN:
+        if (CurrentMods() != (int)Mods::Ctrl) return false;
+        if (wp == 'C' && words.Any()) { CopyText(hwnd_, words.Text()); return true; }
+        if (wp == 'A' && reading_) { words.All(); Invalidate(); return true; }
+        return false;
+    }
+    return false;
+}
+
+void Panel::WordsMenu(Vec2 p) {
+    FZ_TRACE();
+    std::vector<MenuItem> items;
+    auto add = [&](const wchar_t* label, const char* value, const wchar_t* hint, bool on) { MenuItem m; m.label = label; m.value = value; m.hint = hint; m.enabled = on; items.push_back(m); };
+    const std::wstring piece = words.Piece(p);
+    add(L"Copy", "copy", L"Ctrl+C", words.Any());
+    add(L"Copy this text", "piece", L"", !piece.empty());
+    add(L"Select everything here", "all", reading_ ? L"Ctrl+A" : L"", true);
+    std::string picked;
+    if (!ShowMenu(hwnd_, ToScreen({ p.x, p.y, p.x + 1, p.y + 1 }), items, picked)) return;
+    if (picked == "copy") CopyText(hwnd_, words.Text());
+    if (picked == "piece") CopyText(hwnd_, piece);
+    if (picked == "all") words.All();
+    Invalidate();
 }
 
 LRESULT CALLBACK Panel::Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -223,6 +300,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             const Hit* h = ui.At(d);
             if (h && h->cursor) c = h->cursor;
             if (!c && !h) c = Cursor(d);
+            if (!c && !h && readable_ && words.Over(d)) c = cursors::Get(CursorKind::Text);
             SetCursor(c ? c : cursors::Get(CursorKind::Arrow));
             return TRUE;
         }
@@ -234,6 +312,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             TrackMouseEvent(&tme);
             tracking_ = true;
         }
+        if (Words(msg, wp, p)) return 0;
         bool uiTook = ui.Move(p);
         UpdateTooltip(p);
         if (!uiTook) MouseMove(p, CurrentMods());
@@ -254,6 +333,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetCapture(hwnd_);
         tooltip::Hide();
         Vec2 p = dip();
+        if (Words(msg, wp, p)) return 0;
         if (!ui.Down(p, b)) MouseDown(p, b, CurrentMods());
         Invalidate();
         return 0;
@@ -262,12 +342,14 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         int b = msg == WM_LBUTTONUP ? 0 : msg == WM_RBUTTONUP ? 1 : 2;
         if (GetCapture() == hwnd_ && !(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) ReleaseCapture();
         Vec2 p = dip();
+        if (Words(msg, wp, p)) return 0;
         if (!ui.Up(p, b)) MouseUp(p, b, CurrentMods());
         Invalidate();
         return 0;
     }
     case WM_LBUTTONDBLCLK: {
         Vec2 p = dip();
+        if (Words(msg, wp, p)) return 0;
         if (!ui.Dbl(p)) DoubleClick(p, CurrentMods());
         Invalidate();
         return 0;
@@ -278,7 +360,11 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         Invalidate();
         return 0;
     }
+    case WM_TIMER:
+        if (wp == kWordsTimer) { Words(msg, wp, ui.Mouse()); return 0; }
+        break;
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        if (Words(msg, wp, {})) return 0;
         if (Key((UINT)wp, CurrentMods(), true)) { Invalidate(); return 0; }
         if (onUnhandledKey && onUnhandledKey((UINT)wp, CurrentMods())) return 0;
         break;

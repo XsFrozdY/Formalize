@@ -1,0 +1,1475 @@
+@file Designer/Doc/Document.cpp|changed|27|1
+@@ 175|175
+         auto owned = Detach(n);
+         Insert(std::move(owned), h, -1);
+     }
++    // Only Components (and Support Effects) hold a drawn shape, one each (checklist 0.8): a shape
++    // on a UI, Window or Widget moves into a new Visual Component inside it (in a new Widget when
++    // the place can't hold Components), one on a plain Effect into a Support Effect next to it.
++    std::vector<Node*> shaped;
+     Walk([&](Node* n) {
++        if (n->shape && n->level != Level::Component && !(n->level == Level::Effect && n->support)) shaped.push_back(n);
++    });
++    for (Node* n : shaped) {
++        Node* comp = nullptr;
++        if (n->level == Level::Effect) {
++            comp = Create(Level::Effect, n->parent, -1, UniqueName(n->parent, "Support Effect", nullptr));
++            comp->support = true;
++        } else {
++            Node* place = n;
++            if (!CanHold(n->level, Level::Component)) place = Create(Level::Widget, n, 0, UniqueName(n, n->name + " Shape", nullptr));
++            comp = Create(Level::Component, place, 0, UniqueName(place, "Visual Component", nullptr));
++        }
++        comp->shape = std::move(n->shape);
++    }
++    // IDs are permanent and one of a kind (0.7): a second item with an ID already used (a file
++    // edited by hand, or two merged) gets a new one; the first keeps it.
++    std::set<std::string> seenIds;
+     Walk([&](Node* n) {
++        if (!IsValidId(n->id) || seenIds.count(n->id)) {
++            do n->id = NewId(); while (seenIds.count(n->id));
++        }
++        seenIds.insert(n->id);
++    });
+     uint64_t maxUse = 0;
+>    Walk([&](Node* n) { maxUse = std::max(maxUse, n->lastUsed); });
+<    Walk([&](Node* n) { maxUse = std::max(maxUse, n->lastUsed); if (n->level == Level::Component && n->shape) {} });
+     useCounter = maxUse + 1;
+ }
+ 
+@file Designer/Export/Layout/Build.cpp|changed|8|4
+@@ 621|621
+ }
+ 
+ // control.* of a layer (any role). Warnings go to `warn`.
+>// (errors: a control that would do nothing in game is refused, checklist 4.1 "no decorative fakes")
+<ControlInfo ReadControl(const TreeItem& li, const std::wstring& label, std::vector<std::wstring>& warn) {
++ControlInfo ReadControl(const TreeItem& li, const std::wstring& label, std::vector<std::wstring>& warn, std::vector<std::wstring>& errors) {
++    FZ_TRACE();
+     static const std::set<std::wstring> kinds = {L"toggle", L"slider", L"dropdown", L"tab", L"page", L"scroll", L"list", L"value"};
+     static const std::set<std::wstring> parts = {L"box", L"on", L"off", L"track", L"fill", L"knob", L"text", L"selected", L"arrow", L"row"};
+     const Catalogue& cat = Sources();
+@@ 646|644
+     c.part = part;
+     if (kind == L"toggle" || kind == L"slider" || kind == L"dropdown" || kind == L"value") {
+         if (c.bind.empty()) {
+>            errors.push_back(label + L" is a " + kind + L" bound to no setting (control.bind): it would do nothing in game. Pick its setting.");
+<            warn.push_back(label + L" is a " + kind + L" bound to no setting (control.bind); it does nothing in game.");
+         } else if (cat.loaded && !cat.settingKeys.empty() && !cat.settingKeys.count(c.bind)) {
+             warn.push_back(label + L" binds to '" + c.bind + L"', which is not a Formalize setting (setting_keys.txt); it is kept as a plain value.");
+         }
+     } else if (kind == L"tab" || kind == L"page") {
+>        if (c.bind.empty()) errors.push_back(label + L" is a " + kind + L" without a page name (control.bind): it would do nothing in game. Name its page.");
+<        if (c.bind.empty()) warn.push_back(label + L" is a " + kind + L" without a page name (control.bind).");
+     } else if (kind == L"list") {
+         std::wstring b = Lower(c.bind);
+         if (b != L"frames" && b != L"profiles") {
+@@ 1044|1042
+     d.safe = SafeName(d.name);
+     d.pageW = doc.pageW;
+     d.pageH = doc.pageH;
++    for (const TreeItem& it : doc.tree)
++        if (d.author.empty() && !Trim(it.Prop(L"author")).empty()) d.author = Trim(it.Prop(L"author"));
+     const Catalogue& cat = Sources();
+ 
+     std::map<uint64_t, const TreeItem*> items;
+@@ 1280|1276
+ 
+             std::wstring line = L"  " + lname + L": " + RoleLabel(l.role);
+             // 2.3.0: designed controls and the style kit (any role)
+>            l.control = ReadControl(li, label, d.warnings, d.errors);
+<            l.control = ReadControl(li, label, d.warnings);
+             {
+                 std::wstring sp = Lower(Trim(li.Prop(L"style.part")));
+                 if (!sp.empty() && !StyleParts().count(sp)) {
+@file Designer/Export/Layout/Geometry.cpp|changed|46|1
+@@ 149|149
+     size_t segs = 0;
+     double length = 0, W = 0, regionArea = 0;
+     double lean0 = 0, lean1 = 0;   // radians, from straight across
++    double run0 = 0, run1 = 0;     // the straight runs at the start and the end (their lengths)
+     std::vector<Poly> polys;
+ 
+     bool Setup(const std::vector<const Shape*>& regions, const Shape& pathShape, std::wstring& note) {
+@@ 192|191
+         W = std::min(4000.0, width + 2.0);
+         lean0 = EdgeLean(path.front(), dir.front());
+         lean1 = EdgeLean(path.back(), dir.back());
++        // The straight runs at each end: as far as the line keeps the direction it starts (ends) in.
++        const double keep = std::cos(4.0 * 3.14159265358979323846 / 180.0);
++        size_t j0 = 0;
++        while (j0 + 1 < segs && dir[j0 + 1].x * dir[0].x + dir[j0 + 1].y * dir[0].y > keep) ++j0;
++        run0 = at[j0 + 1];
++        size_t j1 = segs - 1;
++        while (j1 > 0 && dir[j1 - 1].x * dir[segs - 1].x + dir[j1 - 1].y * dir[segs - 1].y > keep) --j1;
++        run1 = length - at[j1];
++        // (a run shorter than the bar is wide still turns the front over at least that far)
++        run0 = std::min(length, std::max(run0, std::min(W, length)));
++        run1 = std::min(length, std::max(run1, std::min(W, length)));
++        return true;
++    }
++
++    // The lean of the front at arc position s. The start edge's angle carries along the straight
++    // run it starts on and turns over to square-on by where the line begins to bend; the end edge's
++    // angle comes in the same way along the last straight run; through bends the front stands
++    // square to the direction of travel. A bar that is straight all the way blends evenly from the
++    // start edge's angle into the end's. (user's Path_example sequence, 2026-12-22)
++    double LeanAt(double s) const {
++        double w0 = run0 > 0 ? std::clamp(1.0 - s / run0, 0.0, 1.0) : 0.0;
++        double w1 = run1 > 0 ? std::clamp(1.0 - (length - s) / run1, 0.0, 1.0) : 0.0;
++        if (w0 + w1 > 1.0) { const double t = w0 + w1; w0 /= t; w1 /= t; }
++        return lean0 * w0 + lean1 * w1;
+     }
+ 
+     // The lean of the outline edge an end of the line sits on, from straight across the line
+@@ 223|198
+     double EdgeLean(const Pt& p, const Pt& d) const {
+         const Pt across{-d.y, d.x};
+         const double half = 3.14159265358979323846 / 2;
++        auto leanOf = [&](const Pt& edge) {
+             double a = AngleBetween(across, edge);
+             while (a > half) a -= 2 * half;
+             while (a < -half) a += 2 * half;
+             return a;
+         };
++        // The edge the end sits on; at a corner (two edges meet there) the one that runs more
++        // across the bar is its end edge, not the long side.
++        double best = 1e18, bestLean = 0;
+         for (const Poly& poly : polys)
+             for (size_t k = 0; k < poly.size(); ++k)
++                if (Dist(poly[k], poly[(k + 1) % poly.size()]) > 0.5) best = std::min(best, PointSegDist(p, poly[k], poly[(k + 1) % poly.size()]));
++        double pick = 1e18;
+         for (const Poly& poly : polys) {
+             for (size_t k = 0; k < poly.size(); ++k) {
+                 const Pt& a = poly[k];
+                 const Pt& b = poly[(k + 1) % poly.size()];
++                const double l = Dist(a, b);
++                if (l <= 0.5 || PointSegDist(p, a, b) > best + 0.25) continue;
++                const double ln = leanOf(Pt{(b.x - a.x) / l, (b.y - a.y) / l});
++                if (std::fabs(ln) < pick) { pick = std::fabs(ln); bestLean = ln; }
++            }
+         }
+         if (best > 3.0) return 0;
+         const double lim = 70.0 * 3.14159265358979323846 / 180.0;
++        return std::clamp(bestLean, -lim, lim);
+     }
+ 
+     // The cut's normal at arc position s on segment direction d: d turned by the lean there.
+     Pt CutNormal(const Pt& d, double s) const {
++        return Rotated(d, LeanAt(s));
+     }
+     Pt Bisector(size_t j) const {
+         Pt m{dir[j - 1].x + dir[j].x, dir[j - 1].y + dir[j].y};
+@@ 282|244
+                 if (j == 0) {
+                     hs.push_back({-d.x, -d.y, -(d.x * p.x + d.y * p.y) + W + 2});
+                 } else {
+>                    Pt m = Rotated(Bisector(j), LeanAt(at[j]));
+<                    Pt m = bisector(j);
+                     hs.push_back({-m.x, -m.y, -(m.x * p.x + m.y * p.y)});
+                 }
+             } else {
+@@ 296|258
+                 if (j + 1 == segs) {
+                     hs.push_back({d.x, d.y, d.x * e.x + d.y * e.y + W + 2});
+                 } else {
++                    Pt m = Rotated(Bisector(j + 1), LeanAt(at[j + 1]));
+                     hs.push_back({m.x, m.y, m.x * e.x + m.y * e.y + g});
+                 }
+             } else {
+@@ 393|354
+     return atEnd ? sl.lean1 : sl.lean0;
+ }
+ 
++double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& pathShape, double fraction) {
++    FZ_TRACE();
++    Slicer sl;
+     std::wstring note;
+     if (!sl.Setup(regions, pathShape, note)) return 0;
++    return sl.LeanAt(std::clamp(fraction, 0.0, 1.0) * sl.length);
++}
++
+ }  // namespace sx
+@file Designer/Export/Layout/Model.h|changed|3|0
+@@ 272|272
+ struct Design {
+     std::wstring name;        // as typed
+     std::wstring safe;        // folder / file name
++    std::wstring author;      // "Made by" of the first UI that has one (the addon's "Everything by ...")
+     int pageW = 1920, pageH = 1080;   // the page (format 7 screen bounds)
+     std::vector<OutParent> parents;
+     StyleKit style;                     // 2.3.0: written as style = { ... } when it has parts
+@@ 353|352
+ bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& path, double fraction, std::vector<Poly>& out);
+ // The fill front's lean (radians from straight across the line) at the start or the end.
+ double FillLean(const std::vector<const Shape*>& regions, const Shape& path, bool atEnd);
++// The front's lean (radians from square across the line) at that fraction of the fill.
++double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& path, double fraction);
+ 
+ // ---------------------------------------------------------------- Build.cpp
+ // disableHidden: parents and layers whose eye is closed get disabled = true; otherwise they are exported as normal.
+@file Designer/Export/Layout/Writer.cpp|changed|2|0
+@@ 210|210
+     } else if (it->Prop(L"anim.trigger") == L"command") {
+         // only letters, digits and - (lower case): what /flz play <name> can match
+         std::wstring name;
++        for (wchar_t wc : it->Prop(L"anim.command")) if (iswalnum(wc) || wc == L'-') name += (wchar_t)towlower(wc);
+         if (name.size() > 32) name.resize(32);
+         if (!name.empty()) trig = L"trigger = \"event\", event = \"command:" + name + L"\", ";
+     }
+@@ 624|623
+     s += L"Formalize.RegisterDesign(" + LuaString(d.safe) + L", {\n";
+     s += L"    format = 2,\n";
+     s += L"    name = " + LuaString(d.name) + L",\n";
++    if (!d.author.empty()) s += L"    author = " + LuaString(d.author) + L",\n";
+     s += L"    exported = " + LuaString(stamp) + L", exportedAt = " + std::to_wstring(unixTime) + L",\n";
+     s += L"    overview = " + LuaString(L"overview.svg") + L",\n";
+     s += L"    design = { width = " + I(d.pageW) + L", height = " + I(d.pageH) + L" },\n";
+@file Designer/Render/NanoSvgImpl.cpp|changed|15|0
+@@ 1|1
++// NanoSVG's implementation, in a file of its own (third-party code: its warnings are not ours).
++// Visual C++ reports code-generation warnings such as C4702 (unreachable code) by the warning
++// state at the end of the file, so a push/pop around the include can't silence them: here
++// they are off for this whole file, which holds nothing else.
++#if defined(__clang__)
++#pragma clang diagnostic ignored "-Weverything"
++#elif defined(_MSC_VER)
++#pragma warning(disable : 4702 4244 4456 4457 4100 4701 4703 4996)
++#pragma warning(push, 0)
++#endif
+ #include <cstdio>
+ #include <cstring>
+ #include <cstdlib>
+ #include <cmath>
++#define NANOSVG_IMPLEMENTATION
++#include <nanosvg.h>
++#if defined(_MSC_VER) && !defined(__clang__)
++#pragma warning(pop)
++#endif
+@file Designer/Render/SvgIcon.cpp|changed|1|1
+@@ 15|15
+ #elif defined(_MSC_VER)
+ #pragma warning(push, 0)
+ #endif
+>// (declarations only: the implementation is compiled in NanoSvgImpl.cpp)
+<#define NANOSVG_IMPLEMENTATION
+ #include <nanosvg.h>
+ #if defined(__clang__)
+ #pragma clang diagnostic pop
+@file Designer/SelfTest.cpp|changed|15|10
+@@ 174|174
+     });
+     // Select tool: click picks a shape
+     st.push_back([&] {
+>        Click(w.canvas, W(715, 594.6));   // on the Health Bar's long straight
+<        Click(w.canvas, W(812, 845));
+         Node* p = app().Primary();
+         Check(p && p->name == "Health Bar", "Select: click picks the Health Bar", p ? p->name : "nothing");
+         Shot("select_health_bar");
+@@ 183|183
+     st.push_back([&] {
+         Node* bar = ByName("Health Bar");
+         Rect before = Bounds(bar);
+>        Drag(w.canvas, W(715, 594.6), W(755, 594.6));
+<        Drag(w.canvas, W(812, 845), W(852, 845));
+         Rect after = Bounds(bar);
+         Check(std::fabs((after.l - before.l) - 40) < 4.5, "Select: drag moves the selection",
+               "dx=" + std::to_string(after.l - before.l));
+@@ 193|193
+     });
+     // Box selection over empty space
+     st.push_back([&] {
+>        Drag(w.canvas, W(1060, 505), W(1, 1079));   // round the whole Circle Straight frame
+<        Drag(w.canvas, W(560, 760), W(1080, 900));
+         Check(app().Selection().size() >= 3, "Select: box selection picks everything inside",
+               std::to_string(app().Selection().size()) + " selected");
+         Shot("box_selection");
+@@ 235|235
+     st.push_back([&] {
+         int before = CountNodes();
+         app().SetTool(ToolId::Text);
+>        Click(w.canvas, W(300, 450));
+<        Click(w.canvas, W(300, 650));
+         Node* p = app().Primary();
+         Check(CountNodes() > before && p && p->Prop("role") == "text", "Text: a click places a Text Component");
+         Shot("text_tool");
+@@ 281|281
+         app().Select(ByName("Back"));
+         app().Refresh();
+         Rect b = w.canvas.SelectionBounds();
+>        Vec2 tr = w.canvas.ToScreen({ b.r, b.t });   // its top right corner (the bottom is at the screen's edge)
+>        Drag(w.canvas, tr + Vec2{ 12, -12 }, tr + Vec2{ -60, 120 });
+<        Vec2 br = w.canvas.ToScreen({ b.r, b.b });
+<        Drag(w.canvas, br + Vec2{ 12, 12 }, br + Vec2{ -30, 60 });
+         Rect a = Bounds(ByName("Back"));
+>        Check(std::fabs(a.H() - b.H()) > 5 || std::fabs(a.W() - b.W()) > 5, "Select: dragging just outside a corner rotates",
+<        Check(std::fabs(a.H() - b.H()) > 5, "Select: dragging just outside a corner rotates",
+               std::to_string(b.H()) + " -> " + std::to_string(a.H()));
+         Shot("rotated");
+         app().Undo();
+@@ 296|296
+         int startBefore = bar && bar->shape ? bar->shape->pathStart.segment : -1;
+         app().Select(bar);
+         app().SetTool(ToolId::Pathing);
+>        // the tips of its two rounded ends (points of the shape)
+>        const Vec2 tipS = bar->shape->SegmentPoint(bar->shape->pathStart.segment, bar->shape->pathStart.t);
+<        Click(w.canvas, W(627.5, 845));
+<        Click(w.canvas, W(997.5, 845));
++        const Vec2 tipE = bar->shape->SegmentPoint(bar->shape->pathEnd.segment, bar->shape->pathEnd.t);
++        Click(w.canvas, W(tipS.x, tipS.y));
++        Click(w.canvas, W(tipE.x, tipE.y));
+         bar = ByName("Health Bar");
+         Check(bar && bar->shape->pathStart.Valid() && bar->shape->pathEnd.Valid() && bar->shape->barPath.size() >= 2,
+               "Pathing: two clicks on the outline make the bar path",
+@@ 316|313
+         app().SelectNone();
+         int before = CountNodes();
+         app().SetTool(ToolId::Draw);
+>        Click(w.canvas, W(1200, 1000));
+<        Click(w.canvas, W(300, 900));
+         Key(w.canvas, VK_ESCAPE);
+         Check(CountNodes() == before, "Draw: Esc with one point cancels", std::to_string(CountNodes() - before) + " left over");
+         app().SetTool(ToolId::Select);
+@@ 479|476
+     AddToolSteps();      // SelfTestTools.cpp
+     AddPathingSteps();   // SelfTestPathing.cpp
+     AddStretchSteps();   // SelfTestStretch.cpp
++    AddLevelSteps();     // SelfTestLevels.cpp
+     AddProjectSteps();   // SelfTestProject.cpp
+     AddOptionsSteps();   // SelfTestOptions.cpp
+     AddTreeSteps();      // SelfTestTree.cpp
+@@ 492|488
+     AddTimelineSteps();  // SelfTestTimeline.cpp
+     AddStoreSteps();     // SelfTestStore.cpp
+     AddAdditionSteps();  // SelfTestAddition.cpp
++    AddAddonCheckSteps(); // SelfTestLevels.cpp
+     // Save and load back
+     st.push_back([&] {
+         std::wstring out = paths::Join(S.folder, L"saved.fpf");
+@file Designer/SelfTestAddition.cpp|changed|55|2
+@@ 201|201
+             store::Sign(who, a, err);
+             store::Issue is;
+             is.number = ++number; is.login = login; is.body = store::IssueBody(a); is.gistOwner = login; is.packageBase64 = store::Base64(pkg);
+>            auto o = store::RunBatch({ is }, storeDir, adminDir, *pol, TestNow(number * 60)).outcomes;
+<            auto o = store::RunBatch({ is }, storeDir, adminDir, *pol, "2026-12-22T12:0" + std::to_string(number) + ":00Z").outcomes;
+             return o.empty() ? store::Outcome{} : o[0];
+         };
+         auto folder = [&](const wchar_t* n, const std::string& design) {
+@@ 355|355
+               " shown=" + std::to_string(shown) + " none=" + std::to_string(noElement));
+     });
+ 
++    // Import from game (Part 3): what the player changed in game (moved, resized, opacity, Stack
++    // level, shown when, settings) is read from the newest saved settings and applied by ID.
++    st.push_back([] {
++        namespace fsys = std::filesystem;
++        std::error_code ec;
++        const std::wstring wow = paths::Join(S.folder, L"FakeWow2");
++        fsys::remove_all(wow, ec);
++        App& a = app();
++        std::vector<std::pair<Node*, std::string>> otherStart;   // (the other UIs get the settings too: put back after)
++        for (auto& r : a.doc.roots) if (r->level == Level::UI) otherStart.push_back({ r.get(), r->props["settings.start"] });
++        Node* ui = a.doc.Create(Level::UI, nullptr, -1, "Import UI");
++        ui->props["settings.start"] = "names.class=1;chat.fade=true";
++        Node* w = a.doc.Create(Level::Widget, ui, -1, "Import Widget");
++        Node* c = a.doc.Create(Level::Component, w, -1, "Import Look");
++        Shape sh;
++        sh.closed = true;
++        for (Vec2 q : { Vec2{ 100, 100 }, Vec2{ 200, 100 }, Vec2{ 200, 150 }, Vec2{ 100, 150 } }) { PathPoint pp; pp.p = q; sh.points.push_back(pp); }
++        c->shape = std::make_unique<Shape>(sh);
++        const std::wstring old = paths::Join(wow, L"WTF\\Account\\OLD\\SavedVariables"), now = paths::Join(wow, L"WTF\\Account\\NOW\\SavedVariables");
++        paths::EnsureDir(old);
++        paths::EnsureDir(now);
++        paths::WriteFileAtomic(paths::Join(old, L"Formalize_Addon.lua"), "FormalizeDB = {\n[\"forDesigner\"] = {\n[\"" + w->id + "\"] = \"dx=999\",\n},\n}\n");
++        Sleep(30);
++        paths::WriteFileAtomic(paths::Join(now, L"Formalize_Addon.lua"),
++            "FormalizeDB = {\n[\"reports\"] = {\n},\n[\"forDesigner\"] = {\n[\"" + w->id + "\"] = \"dx=12;dy=-4;scale=2;alpha=0.5;stack=3;shown=combat\",\n[\"NotHere1\"] = \"dx=5\",\n},\n"
++            "[\"forDesignerSettings\"] = \"chat.fade=false;xp.segments=false\",\n}\n");
++        // the newest file wins (the older one says dx=999)
++        {
++            FILETIME ft; SYSTEMTIME stt; GetSystemTime(&stt); SystemTimeToFileTime(&stt, &ft);
++            ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime; u.QuadPart -= 36000000000ULL;   // an hour ago
++            ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
++            HANDLE h = CreateFileW(paths::Join(old, L"Formalize_Addon.lua").c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
++            if (h != INVALID_HANDLE_VALUE) { SetFileTime(h, nullptr, nullptr, &ft); CloseHandle(h); }
++        }
++        const gamereports::GameChanges ch = gamereports::ReadChanges(wow);
++        const bool read = ch.frames.size() == 2 && ch.frames.count(w->id) && ch.frames.at(w->id).find("dx=12") == 0 && ch.settings == "chat.fade=false;xp.segments=false";
++        const int here = gamereports::CountChanges(ch);
++        gamereports::ApplyChanges(ch);
++        const Rect b = c->shape->Bounds();
++        const bool moved = std::fabs(b.l - 112) < 1e-6 && std::fabs(b.t - 96) < 1e-6 && std::fabs(b.W() - 200) < 1e-6 && std::fabs(b.H() - 100) < 1e-6;
++        const bool frame = w->props["opacity"] == "50" && w->stack == 3 && w->props["show.when"] == "combat";
++        const bool settings = ui->props["settings.start"] == "names.class=1;chat.fade=false;xp.segments=false";
++        const std::string trail = "read=" + std::to_string(read) + " here=" + std::to_string(here) + " box " + std::to_string(b.l) + "," + std::to_string(b.t) + " " +
++                                  std::to_string(b.W()) + "x" + std::to_string(b.H()) + " opacity=" + w->props["opacity"] + " stack=" + std::to_string(w->stack) +
++                                  " shown=" + w->props["show.when"] + " start=" + ui->props["settings.start"];
++        for (auto& o : otherStart) { if (o.second.empty()) o.first->props.erase("settings.start"); else o.first->props["settings.start"] = o.second; }
++        a.selected.clear();
++        a.doc.Remove(ui);
++        fsys::remove_all(wow, ec);
++        Check(read && here == 1 && moved && frame && settings,
++              "Import from game: moves, sizes, opacity, Stack level, shown when and chosen settings from the game come back into the design by ID (newest saved settings)", trail);
++    });
++
+     // Starting values and locks (0.8): a Settings Window control's starting value and "Fixed in
+     // game", and a Widget's starting / fixed settings, are carried into the addon.
+     st.push_back([] {
+@@ 437|384
+                 sx::WriteDesign(des, addon, rep);
+             }
+             for (auto& e : fsys::recursive_directory_iterator(addon, ec))
+>                if (e.path().extension() == ".lua") { std::string text; paths::ReadFile(e.path().wstring(), text); lua += text; }
+<                if (e.path().extension() == ".lua") { std::string t; paths::ReadFile(e.path().wstring(), t); lua += t; }
+             if (lua.empty()) lua = "(nothing written: " + Narrow(err) + " / " + Narrow(rep).substr(0, 300) + ")";
+             fsys::remove_all(addon, ec);
+         }
+@file Designer/SelfTestCanvas.cpp|changed|13|3
+@@ 116|116
+         Node* hb = ByName("Health Bar");
+         if (!hb || hb->shape->barPath.size() < 2) { Check(false, "Path guides", "no bar path"); return; }
+         Vec2 a = hb->shape->barPath.front(), b = hb->shape->barPath.back();
+>        (void)a; (void)b;
+<        Vec2 mid{ (a.x + b.x) / 2, (a.y + b.y) / 2 };
++        Vec2 mid = hb->shape->barPath[hb->shape->barPath.size() * 3 / 4];   // on the line itself (a ring bar's box middle is the hole)
+         ToolId keep = app().tool;
+         app().tool = ToolId::Select;
+         app().SelectNone();
+>        auto yellowest = [&]() {   // the line is about a pixel wide: the most yellow pixel next to the point
+<        COLORREF faint = PixelAt(c, c.ToScreen(mid));
++            COLORREF best = PixelAt(c, c.ToScreen(mid));
++            auto yl = [](COLORREF k) { return (GetRValue(k) + GetGValue(k)) / 2 - GetBValue(k); };
++            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
++                COLORREF k = PixelAt(c, c.ToScreen(mid) + Vec2{ (double)dx, (double)dy });
++                if (yl(k) > yl(best)) best = k;
++            }
++            return best;
++        };
++        COLORREF faint = yellowest();
+         app().SetSelection({ ByName("Health Bar") });
+>        COLORREF bright = yellowest();
+<        COLORREF bright = PixelAt(c, c.ToScreen(mid));
+         app().SelectNone();
+         app().tool = keep;
+         auto yellow = [](COLORREF k) { return (GetRValue(k) + GetGValue(k)) / 2 - GetBValue(k); };
+@file Designer/SelfTestKit.h|changed|4|0
+@@ 91|91
+ void AddToolSteps();      // SelfTestTools.cpp
+ void AddPathingSteps();   // SelfTestPathing.cpp
+ void AddStretchSteps();   // SelfTestStretch.cpp
++void AddLevelSteps();     // SelfTestLevels.cpp
++void AddAddonCheckSteps(); // SelfTestLevels.cpp (the addon's Lua checks, after the export steps)
++// Runs a program hidden with its output in a file; returns the exit code (SelfTestUpload.cpp).
++int RunToFile(const std::wstring& exe, const std::wstring& args, const std::wstring& outFile);
+ void AddProjectSteps();   // SelfTestProject.cpp
+ void AddOptionsSteps();   // SelfTestOptions.cpp
+ void AddTreeSteps();      // SelfTestTree.cpp
+@file Designer/SelfTestLevels.cpp|new|243|0
+@@ 1|1
++// Self-test steps (--selftest) for the five levels (checklist 0.8): Components come in two kinds
++// (Visual / Action), Effects too (Effect / Support Effect); only Components (and Support Effects)
++// hold a drawn shape, one each, and a file that puts one elsewhere is mended on load; and a level
++// can be skipped (a Widget straight in a UI) through export into the addon.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Json.h"
++#include "Core/Paths.h"
++#include "Core/Text.h"
++#include "Export/Layout/Model.h"
++#include "Core/Ids.h"
++#include "Export/Export.h"
++#include <filesystem>
++#include <set>
++
++namespace fz::selftest::kit {
++
++void AddLevelSteps() {
++    FZ_TRACE();
++    auto& st = S.steps;
++    // The .fpf format (Part 2): versioned, unknown keys kept and saved again, a newer version still
++    // read, and everything new from the start (stack levels, anchors, per-line stretch, Effects and
++    // Support Effects, timelines and keyframes, triggers, pack info, author) comes back as it was.
++    st.push_back([] {
++        const char* file = R"({ "format": "Formalize Project File", "version": 7, "fromTheFuture": { "a": 1 },
++          "screen": { "res": 1440, "aspect": "21:9", "width": 3360, "height": 1440 },
++          "props": { "pack": "ui" },
++          "tree": [
++            { "id": "Ui0000F1", "level": "ui", "name": "Round Trip", "frameType": "UI", "nodeFuture": "kept", "stack": 3,
++              "props": { "author": "Ann Example", "pack": "ui", "anchor.point": "BOTTOMRIGHT", "anchor.x": "-12" },
++              "children": [
++                { "id": "Wd0000F1", "level": "widget", "name": "W", "frameType": "Player Unit Frame",
++                  "props": { "anim.mode": "loop", "anim.start": "0", "anim.stop": "1500", "anim.key.opacity": "0:100:ease;750:20:bezier;1500:100:hold",
++                             "trigger.kind": "event", "trigger.event": "casting", "logic.stack.1": "if|self|casting|run once" },
++                  "children": [
++                    { "id": "Cp0000F1", "level": "component", "name": "C", "frameType": "Health Bar",
++                      "props": { "stretch.line.0": "fit", "stretch.line.1": "fixed" },
++                      "shape": { "closed": true, "points": [ {"p":[0,0]}, {"p":[40,0]}, {"p":[40,10]} ] },
++                      "children": [
++                        { "id": "Fx0000F1", "level": "effect", "name": "Glow", "props": { "effect.kind": "glow", "effect.region": "bound", "glow.size": "6" } },
++                        { "id": "Fx0000F2", "level": "effect", "name": "Particles", "kind": "support", "props": { "effect.kind": "particles" },
++                          "shape": { "closed": true, "points": [ {"p":[0,0]}, {"p":[2,0]}, {"p":[2,2]} ] } }
++                      ] }
++                  ] }
++              ] }
++          ] })";
++        Json in;
++        std::string why;
++        const bool parsed = Json::Parse(file, in, &why);
++        Document d;
++        const bool loaded = parsed && d.FromJson(in, why);
++        Json out = d.ToJson();
++        Document d2;
++        std::string why2;
++        const bool again = d2.FromJson(out, why2);
++        const std::string text = d2.ToJson().Dump();
++        auto has = [&](const char* needle) { return text.find(needle) != std::string::npos; };
++        Check(loaded && again && out.Get("version").AsInt(0) >= 1, "File format: .fpf is versioned, and a newer version is still read", why + why2);
++        Check(has("\"fromTheFuture\"") && has("\"nodeFuture\""), "File format: unknown keys (file and element) are kept and saved again");
++        Check(has("\"stack\": 3") && has("\"anchor.point\": \"BOTTOMRIGHT\"") && has("\"stretch.line.1\": \"fixed\""),
++              "File format: stack levels, anchors and per-line stretch survive save and load");
++        Check(has("\"effect.kind\": \"glow\"") && has("\"kind\": \"support\"") && has("\"anim.key.opacity\"") && has("\"trigger.event\": \"casting\"") && has("\"logic.stack.1\""),
++              "File format: Effects, Support Effects, timelines, keyframes, triggers and logic stacks survive save and load");
++        Check(has("\"author\": \"Ann Example\"") && has("\"pack\": \"ui\"") && has("\"res\": 1440") && has("\"aspect\": \"21:9\""),
++              "File format: pack info, author and the document's resolution and aspect survive save and load");
++    });
++    st.push_back([] {
++        App& ap = app();
++        const Json keep = ap.doc.ToJson();
++        std::string trail;
++        // 1. The kinds, as the file keeps them.
++        const char* file = R"({ "format": "Formalize Project File", "version": 1,
++          "screen": { "res": 1080, "aspect": "16:9", "width": 1920, "height": 1080 },
++          "tree": [
++            { "id": "Ui00000A", "level": "ui", "name": "Levels", "frameType": "UI", "props": { "author": "Ann Example" },
++              "shape": { "closed": true, "points": [ {"p":[0,0]}, {"p":[10,0]}, {"p":[10,10]} ] },
++              "children": [
++              { "id": "Wd00000A", "level": "widget", "name": "Straight In The UI", "frameType": "Player Frame",
++                "shape": { "closed": true, "points": [ {"p":[20,20]}, {"p":[60,20]}, {"p":[60,40]}, {"p":[20,40]} ] },
++                "children": [
++                { "id": "Cp00000A", "level": "component", "kind": "visual", "name": "Look", "props": { "role": "picture" },
++                  "shape": { "closed": true, "points": [ {"p":[100,100]}, {"p":[200,100]}, {"p":[200,140]}, {"p":[100,140]} ] },
++                  "children": [
++                    { "id": "Fx00000A", "level": "effect", "kind": "effect", "name": "Glow",
++                      "shape": { "closed": true, "points": [ {"p":[0,0]}, {"p":[5,0]}, {"p":[5,5]} ] } },
++                    { "id": "Fx00000B", "level": "effect", "kind": "support", "name": "Spark",
++                      "shape": { "closed": true, "points": [ {"p":[0,0]}, {"p":[3,0]}, {"p":[3,3]} ] } } ] },
++                { "id": "Cp00000B", "level": "component", "kind": "action", "name": "Health", "props": { "role": "bar", "bar.source": "uf.player.health" },
++                  "shape": { "closed": true, "points": [ {"p":[100,150]}, {"p":[300,150]}, {"p":[300,170]}, {"p":[100,170]} ] } } ] },
++              { "id": "Wn00000A", "level": "window", "name": "A Window", "frameType": "Window", "children": [
++                { "id": "Wd00000B", "level": "widget", "name": "In The Window", "frameType": "Target Frame", "children": [
++                  { "id": "Cp00000C", "level": "component", "kind": "action", "name": "Target Health", "props": { "role": "bar", "bar.source": "uf.target.health" },
++                    "shape": { "closed": true, "points": [ {"p":[400,150]}, {"p":[600,150]}, {"p":[600,170]}, {"p":[400,170]} ] } } ] } ] } ] } ] })";
++        std::string why;
++        Json j;
++        const bool parsed = Json::Parse(file, j, &why);
++        const bool loaded = parsed && ap.doc.FromJson(j, why);
++        auto find = [&](const std::string& name) { Node* r = nullptr; ap.doc.Walk([&](Node* n) { if (!r && n->name == name) r = n; }); return r; };
++        Node* look = find("Look"); Node* health = find("Health"); Node* glow = find("Glow"); Node* spark = find("Spark");
++        const bool kinds = look && health && glow && spark && !look->action && health->action && !glow->support && spark->support &&
++                           look->KindLabel() == "Visual Component" && health->KindLabel() == "Action Component" &&
++                           glow->KindLabel() == "Effect" && spark->KindLabel() == "Support Effect";
++        // the kinds survive a save and load
++        Json again = ap.doc.ToJson();
++        const std::string text = again.Dump(true);
++        const bool kept = text.find("\"kind\": \"visual\"") != std::string::npos && text.find("\"kind\": \"action\"") != std::string::npos &&
++                          text.find("\"kind\": \"support\"") != std::string::npos && text.find("\"kind\": \"effect\"") != std::string::npos;
++        trail += std::string(loaded ? "" : "not loaded: " + why + " ") + (kinds ? "" : "kinds ") + (kept ? "" : "kinds not saved ");
++        Check(loaded && kinds && kept, "Levels: Components are Visual or Action, Effects are Effects or Support Effects, kept in the file", trail);
++
++        // 2. Only Components (and Support Effects) hold a shape: the shapes on the UI, the Widget
++        // and the plain Effect were moved into Components / a Support Effect, none was lost.
++        int onContainers = 0, comps = 0;
++        ap.doc.Walk([&](Node* n) {
++            if (n->shape && n->level != Level::Component && !(n->level == Level::Effect && n->support)) ++onContainers;
++            if (n->shape) ++comps;
++        });
++        Node* w = find("Straight In The UI");
++        bool widgetShapeIn = false;
++        if (w)
++            for (auto& c : w->children)
++                if (c->level == Level::Component && c->shape && !c->action && c->shape->points.size() == 4 && c->shape->points[0].p.x == 20) widgetShapeIn = true;
++        const bool glowMoved = glow && !glow->shape;
++        Check(onContainers == 0 && comps == 7 && widgetShapeIn && glowMoved,
++              "Levels: only Components hold a shape, one each; a file's shape on a UI, Widget or Effect moves into a new Visual Component / Support Effect, none lost",
++              "on containers " + std::to_string(onContainers) + ", shapes " + std::to_string(comps) + (widgetShapeIn ? "" : " widget shape not in a Visual Component") + (glowMoved ? "" : " glow kept its shape"));
++
++        // 3. A level can be skipped: the Widget straight in the UI and the one in a Window both reach the addon.
++        ap.doc.FromJson(j, why);
++        std::string lua;
++        {
++            namespace fsys = std::filesystem;
++            std::error_code ec;
++            const std::wstring addon = paths::Join(S.folder, L"LevelsAddon");
++            fsys::remove_all(addon, ec);
++            paths::EnsureDir(addon);
++            sx::Doc sd;
++            std::wstring err, rep;
++            if (sx::FromDocument(ap.doc, sd, err)) {
++                sx::Design des = sx::BuildDesign(sd, L"LevelsTest");
++                sx::WriteDesign(des, addon, rep);
++            }
++            for (auto& e : fsys::recursive_directory_iterator(addon, ec))
++                if (e.path().extension() == ".lua") { std::string t; paths::ReadFile(e.path().wstring(), t); lua += t; }
++            if (lua.empty()) lua = "(nothing written: " + Narrow(err) + " / " + Narrow(rep).substr(0, 300) + ")";
++            fsys::remove_all(addon, ec);
++        }
++        const bool skipped = lua.find("Straight In The UI") != std::string::npos && lua.find("In The Window") != std::string::npos;
++        // 4. IDs (0.7): kept through a rename, carried into the addon, one of a kind.
++        {
++            Node* h = find("Health");
++            const std::string before = h ? h->id : "";
++            if (h) h->name = "Renamed Health";   // (no undo step: the test project never enters the history)
++            Node* h2 = find("Renamed Health");
++            const bool renameKeeps = h2 && h2->id == before && before == "Cp00000B";
++            const bool exported = lua.find("fzid = \"Cp00000B\"") != std::string::npos && lua.find("fzid = \"Wd00000A\"") != std::string::npos;
++            int fresh = 0;
++            bool allValid = true;
++            std::set<std::string> ids;
++            ap.doc.Walk([&](Node* n) { if (!IsValidId(n->id)) allValid = false; ids.insert(n->id); ++fresh; });
++            const bool unique = (int)ids.size() == fresh;
++            // a file with the same ID twice: the second gets a new one
++            std::string dupFile = file;
++            const size_t at = dupFile.find("\"Cp00000C\"");
++            if (at != std::string::npos) dupFile.replace(at, 10, "\"Cp00000B\"");
++            Json dj;
++            Json::Parse(dupFile, dj);
++            ap.doc.FromJson(dj, why);
++            Node* first = find("Health"); Node* second = find("Target Health");
++            const bool dupFixed = first && second && first->id == "Cp00000B" && second->id != "Cp00000B" && IsValidId(second->id);
++            Check(renameKeeps && exported && allValid && unique && dupFixed,
++                  "IDs: 8 characters of 0-9 a-z A-Z, kept through a rename, carried into the addon (fzid), one of a kind (a repeated ID in a file is made new)",
++                  std::string(renameKeeps ? "" : "rename changed it ") + (exported ? "" : "not in the addon ") + (allValid ? "" : "invalid ") + (unique ? "" : "repeated ") + (dupFixed ? "" : "duplicate kept"));
++        }
++        Check(skipped, "Levels: a Widget can sit straight in a UI (no Window); it is exported like one in a Window",
++              skipped ? "" : lua.substr(0, 300));
++        const bool author = lua.find("author = \"Ann Example\"") != std::string::npos;
++        Check(author, "Export: a UI's \"Made by\" goes into the addon (author), for \"Everything by ...\"", author ? "" : lua.substr(0, 300));
++        ap.doc.FromJson(keep, why);
++        ap.Refresh();
++    });
++}
++
++void AddAddonCheckSteps() {
++    FZ_TRACE();
++    auto& st = S.steps;
++    // The addon's own offline checks (Build\Test\lua): starting values the player changes in game
++    // (Adjust), Formalize's own icons as vector, and choosing what's active.
++    st.push_back([] {
++        const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
++        const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
++        if (!paths::Exists(lua)) { Check(false, "Addon checks: Build\\Tools\\lua.exe is missing"); return; }
++        const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
++        // (check_load runs the stub game on the design this self-test exported)
++        const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
++        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status" }) {
++            const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
++            std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
++            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status") {
++                if (!paths::Exists(exported)) { Check(false, "Addon checks: " + Narrow(t) + ".lua has the self-test's export", Narrow(exported)); continue; }
++                args += L" \"" + exported + L"\"";
++            }
++            const int rc = RunToFile(lua, args, out);
++            std::string text, fails;
++            paths::ReadFile(out, text);
++            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
++            const size_t at = text.find(" passed, ");
++            std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
++            Check(rc == 0 && fails.empty() && at != std::string::npos, "Addon checks: " + Narrow(t) + ".lua passes", Trim(tally) + " " + fails);
++        }
++    });
++    // A whole shipped UI (Arc UI, from the store presets) exported to a fake WoW folder of its own:
++    // every button works, and starting a fight hides nothing (checklist 4.1).
++    st.push_back([] {
++        const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
++        const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
++        const std::wstring preset = paths::Support(L"Presets\\Store\\Arc UI\\design.fpf");
++        if (!paths::Exists(lua) || !paths::Exists(preset)) { Check(false, "Whole UI: Arc UI and lua.exe are there", Narrow(preset)); return; }
++        const std::wstring wow = paths::Join(S.folder, L"FakeWoW Arc");
++        std::error_code ec;
++        std::filesystem::create_directories(std::filesystem::path(paths::Join(wow, L"Game\\Interface\\AddOns")), ec);
++        const int erc = exporter::Silent(preset, wow, L"Arc UI");
++        const std::wstring exported = paths::Join(wow, L"Game\\Interface\\AddOns\\Formalize_Addon\\Export.lua");
++        Check(erc == 0 && paths::Exists(exported), "Whole UI: Arc UI exports with no reason it can't (no control that does nothing)");
++        if (!paths::Exists(exported)) return;
++        const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
++        const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp");
++        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret" }) {
++            const std::wstring out = paths::Join(S.folder, std::wstring(L"arc_") + t + L".txt");
++            std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
++            if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
++            const int rc = RunToFile(lua, args, out);
++            std::string text, fails;
++            paths::ReadFile(out, text);
++            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
++            const size_t at = text.find(" passed, ");
++            std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
++            Check(rc == 0 && fails.empty() && at != std::string::npos, "Whole UI: " + Narrow(t) + ".lua passes on Arc UI", Trim(tally) + " " + fails);
++        }
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestOptions.cpp|changed|5|4
+@@ 114|114
+         if (!bar || !back || bar->parent != back->parent) { Check(false, "Solo: Health Bar and Back in one Widget"); return; }
+         app().SetTool(ToolId::Select);
+         c.ResetView();
+>        Rect bb = Bounds(back);
+<        Rect bb = Bounds(back), hb = Bounds(bar);
+         // A point inside Back but away from the Health Bar.
+         Vec2 at{ bb.l + 4, bb.t + 4 };
+>        // a spot on Circle Straight's plate that nothing covers: below the name, left of where the plate curves down
+>        (void)bb;
+>        at = { 605, 758.5 };
+<        for (double y = bb.t + 3; y < bb.b - 3; y += 3)
+<            for (double x = bb.l + 3; x < bb.r - 3; x += 3)
+<                if (!(x >= hb.l - 4 && x <= hb.r + 4 && y >= hb.t - 4 && y <= hb.b + 4) && c.ComponentAt({ x, y }) == back) { at = { x, y }; y = bb.b; break; }
++        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+         app().SetSelection({ bar });
+         app().opt.solo = false;
+         COLORREF shown = PixelAt(c, W(at.x, at.y));
+@file Designer/SelfTestPathing.cpp|changed|155|8
+@@ 64|64
+     return s;
+ }
+ 
++// A bar along a centre line with rounded ends (Circle Straight's bars). The outline is the top
++// side, 7 points round the end, the bottom side back, 7 points round the start; the tip of each
++// rounded end is a point of the shape (EndTip / StartTip give its index).
++Shape RoundBand(const std::vector<Vec2>& centre, double width) {
++    Shape b = Band(centre, width);
++    const size_t n = centre.size();
+     std::vector<Vec2> top, bottom;
++    for (size_t i = 0; i < n; ++i) top.push_back(b.points[i].p);
++    for (size_t i = 0; i < n; ++i) bottom.push_back(b.points[2 * n - 1 - i].p);
++    auto cap = [&](Vec2 c, Vec2 from, Vec2 to, Vec2 out) {
++        std::vector<Vec2> r;
++        const double h = width / 2;
++        Vec2 a = (from - c) * (1 / std::max(1e-9, (from - c).Len()));
++        (void)to;
++        for (int k = 1; k <= 7; ++k) {
++            const double t = k * kPi / 8;
++            r.push_back(c + a * (h * std::cos(t)) + out * (h * std::sin(t)));
++        }
++        return r;
++    };
++    auto unit = [](Vec2 v) { return v * (1 / std::max(1e-9, v.Len())); };
++    Shape s;
+     s.closed = true;
++    auto put = [&](Vec2 v) { PathPoint q; q.p = v; s.points.push_back(q); };
++    for (auto& v : top) put(v);
++    for (auto& v : cap(centre[n - 1], top[n - 1], bottom[n - 1], unit(centre[n - 1] - centre[n - 2]))) put(v);
++    for (size_t i = n; i-- > 0;) put(bottom[i]);
++    for (auto& v : cap(centre[0], bottom[0], top[0], unit(centre[0] - centre[1]))) put(v);
++    return s;
++}
++int EndTip(size_t n) { return (int)n + 3; }
++int StartTip(size_t n) { return (int)(2 * n + 7 + 3); }
++
++// One of Circle Straight's bars: from its start below the portrait's right, round the portrait
++// (centre 515,540), an S-bend out of the top, then the long straight to the right.
++std::vector<Vec2> CircleStraightLine(double r, double startDeg, double straightY, double endX) {
+     std::vector<Vec2> c;
++    for (int k = 0; k <= 60; ++k) {
++        const double t = (startDeg + (-270.0 - startDeg) * k / 60.0) * kPi / 180;
++        c.push_back({ 515 + r * std::cos(t), 540 - r * std::sin(t) });
++    }
++    const Vec2 top = c.back();
++    for (int k = 1; k <= 14; ++k) {
++        const double u = k / 14.0;
++        c.push_back({ top.x + (860 - top.x) * u, top.y + (straightY - top.y) * (u * u * (3 - 2 * u)) });
++    }
++    const Vec2 e = c.back();
++    for (int k = 1; k <= 12; ++k) c.push_back({ e.x + (endX - e.x) * k / 12.0, e.y });
++    return c;
++}
++
+ struct PathScore { bool inside = true; double offCentre = 0, jump = 0; size_t n = 0; Vec2 worst{}; };
+ 
+ PathScore Score(const std::vector<Vec2>& centre, double width) {
+@@ 170|122
+         for (auto& k : cases) {
+             PathScore r = Score(k.centre, width);
+             char d[160];
+>            snprintf(d, sizeof d, "%zu samples, off centre %.2f at (%.1f,%.1f), jump %.2f%s", r.n, r.offCentre, r.worst.x, r.worst.y, r.jump, r.inside ? "" : ", LEFT THE REGION");
+<            snprintf(d, sizeof d, "%zu samples, off centre %.2f, jump %.2f%s", r.n, r.offCentre, r.jump, r.inside ? "" : ", LEFT THE REGION");
+             Check(r.n > 8 && r.inside && r.offCentre <= width * 0.2,
+                   std::string("Bar path, ") + k.name + ": made through the middle, inside the region", d);
+             Check(r.jump <= 2.0, std::string("Bar path, ") + k.name + ": steady when the shape changes a little", d);
+@@ 180|132
+     st.push_back([&] {
+         std::vector<Case> cases;
+         for (auto& k : cases) {
++            Shape sh; sh.closed = true;
++    // The Pathing tool through clicks: snaps to points or line middles, Esc keeps the old
+     // path, one undo step, and the path follows the bar when it's moved, stretched or turned.
+     st.push_back([&] {
+         Node* bar = nullptr;
+@@ 196|146
+         app().SetTool(ToolId::Pathing);
+         Rect r = Bounds(B());
+         double my = (r.t + r.b) / 2, px = 1 / c.zoom;
++        // Circle Straight's Health Bar: its ends are the tips of its rounded ends.
++        const Vec2 lm = B()->shape->SegmentPoint(B()->shape->pathStart.segment, B()->shape->pathStart.t);
++        const Vec2 rm = B()->shape->SegmentPoint(B()->shape->pathEnd.segment, B()->shape->pathEnd.t);
++        const std::vector<Vec2> fileLine = B()->shape->barPath;   // the true centre line (from the project)
++        const Shape original = *B()->shape;
+         std::vector<Vec2> old = B()->shape->barPath;
+>        Click(c, W(lm.x + 0.5 * px, lm.y + 0.5 * px));   // on the start tip
+<        Click(c, W(r.l + 4 * px, my + 3 * px));       // near the left side middle: snaps there
+         bool busy = app().ActiveTool()->Busy();
+>        Click(c, W(rm.x - 0.5 * px, rm.y - 0.5 * px));   // on the end tip
+<        Click(c, W(r.r - 4 * px, my - 3 * px));       // near the right side middle
+         auto& bp = B()->shape->barPath;
+>        bool snapped = !bp.empty() && Dist(bp.front(), lm) < 1.0 && Dist(bp.back(), rm) < 1.0;
+>        // round the ring, through the S-bend and along the straight: inside, on the centre line
+>        std::vector<Vec2> outl;
+>        for (auto& q : B()->shape->points) outl.push_back(q.p);
+<        bool snapped = !bp.empty() && Dist(bp.front(), { r.l, my }) < 1.0 && Dist(bp.back(), { r.r, my }) < 1.0;
+<        bool level = true;
+<        for (auto& p : B()->shape->barPath) if (std::fabs(p.y - my) > 1.0 || p.x < r.l - 0.5 || p.x > r.r + 0.5) level = false;
+<        Check(busy && snapped && level, "Pathing: click 1 = start, click 2 = end, snaps to side middles; straight bar = straight path");
++        bool level = bp.size() > 10;
++        double off = 0;
++        Vec2 offAt{};
++        for (size_t k = 1; k + 1 < bp.size(); ++k) {
++            if (!Inside(outl, bp[k])) level = false;
++            const double dk = DistToLine(fileLine, bp[k]);
++            if (dk > off) { off = dk; offAt = bp[k]; }
++        }
++        level = level && off < 2.5;
++        {
++            std::string dump;
++            for (auto& q : bp) dump += std::to_string(q.x) + " " + std::to_string(q.y) + "\n";
++            dump += "#\n";
++            for (auto& q : fileLine) dump += std::to_string(q.x) + " " + std::to_string(q.y) + "\n";
++            paths::WriteFileAtomic(paths::Join(S.folder, L"health_path.txt"), dump);
++        }
++        Check(busy && snapped && level, "Pathing: click 1 = start, click 2 = end on Circle Straight's Health Bar; the path runs round the ring, the S-bend and the straight on its centre line",
++              Fmt(r, bp, busy) + " off centre " + std::to_string(off) + " at " + std::to_string(offAt.x) + "," + std::to_string(offAt.y));
++        (void)my;
+ 
++        std::vector<Vec2> made;
++        // An end goes on a point of the shape, or else on the middle of the line between two
++        // points, never in between (user, 2026-12-22): a click a quarter along the longest line
++        // lands on its middle, a click near a corner lands on the corner.
++        {
++            const auto& P = B()->shape->points;
++            size_t k = 0;
++            for (size_t i = 0; i < P.size(); ++i) if (Dist(P[i].p, P[(i + 1) % P.size()].p) > Dist(P[k].p, P[(k + 1) % P.size()].p)) k = i;
++            Vec2 a0 = P[k].p, a1 = P[(k + 1) % P.size()].p;
++            // zoomed in on that line, so a quarter along it is well away from its two points
++            c.ZoomAt(c.ToScreen((a0 + a1) * 0.5), 4.0);
++            const double zpx = 1 / c.zoom;
+             Click(c, W(lm.x, lm.y));
++            Click(c, W(a0.x + (a1.x - a0.x) * 0.25, a0.y + (a1.y - a0.y) * 0.25));
++            const Vec2 mid = (a0 + a1) * 0.5;
++            const bool onMiddle = !B()->shape->barPath.empty() && Dist(B()->shape->barPath.back(), mid) < 1.0;
++            made = B()->shape->barPath;   // (the undo below goes back to this one)
+             Click(c, W(lm.x, lm.y));
++            Click(c, W(a1.x + 2 * zpx, a1.y + 2 * zpx));
++            const bool onPoint = !B()->shape->barPath.empty() && Dist(B()->shape->barPath.back(), a1) < 1.0;
++            Check(onMiddle && onPoint, "Pathing: an end goes on a point of the shape, or else exactly on the middle of the line between two points",
++                  std::string(onMiddle ? "" : "not on the line's middle ") + (onPoint ? "" : "not on the point ") + Fmt(r, B()->shape->barPath, false));
++        }
+         c.ResetView();
+ 
+         std::vector<Vec2> before = B()->shape->barPath;
+@@ 287|192
+         app().SetTool(ToolId::Select);
+         app().selected = { bid };
+         Vec2 f0 = B()->shape->barPath.front();
+>        const Vec2 on = B()->shape->barPath[B()->shape->barPath.size() * 9 / 10];   // on the bar's straight (its box middle is the hole)
+<        Drag(c, W((r.l + r.r) / 2, my), W((r.l + r.r) / 2 + 60, my + 30));
++        Drag(c, W(on.x, on.y), W(on.x + 60, on.y + 30));
+         Vec2 f1 = B()->shape->barPath.front();
+         bool dragged = Dist(f1 - f0, { 60, 30 }) < 2.5;
+         app().Undo();
+         Check(bad.empty() && dragged, "Pathing: the path follows the shape after move, scale, rotate and a drag",
+               bad + (dragged ? "" : "drag"));
++        *B()->shape = original;   // the project's own path back for the next steps
+         app().opt = keep;
+     });
+ 
+@@ 340|243
+         const double d1 = front(trap, tp, 0.1, 100, 130), d5 = front(trap, tp, 0.5, 100, 130), d9 = front(trap, tp, 0.9, 100, 130);
+         const bool blends = d1 > 3 && std::fabs(d5) < 2 && d9 < -3;
+         trail += "lean at 10/50/90%: " + std::to_string(d1) + " " + std::to_string(d5) + " " + std::to_string(d9) + "; ";
++        // 3. Circle Straight's pink XP bar: round the portrait, an S-bend, then straight, rounded ends;
++        // its ends sit on the tips of the rounded ends (points of the shape).
++        std::vector<Vec2> c = CircleStraightLine(295, -4, 370, 1745);
++        Shape xp = RoundBand(c, 30);
++        const size_t n = c.size();
++        auto xpPath = MakeBarPath(xp, { StartTip(n), 0 }, { EndTip(n), 0 });
+         std::vector<Vec2> outline;
+         for (auto& q : xp.points) outline.push_back(q.p);
+         bool inside = xpPath.size() > 10;
+@@ 364|261
+         const bool even = a25 < a50 && a50 < a75 && a75 < a100 && a50 / a100 > 0.4 && a50 / a100 < 0.6;
+         trail += "xp: inside=" + std::to_string(inside) + " off centre " + std::to_string(offC) + " fill 25/50/75 = " +
+                  std::to_string(a25 / a100) + " " + std::to_string(a50 / a100) + " " + std::to_string(a75 / a100);
++        // 4. The user's Path_example sequence: a "/" start, a straight run, an S-bend, a straight run, a
++        // "\" end. The front carries the start edge's angle along the first run, stands square to the
++        // line through the bend, and takes on the end edge's angle along the last run.
++        Shape ex;
++        ex.closed = true;
++        {
++            auto pt = [&](Vec2 v) { PathPoint q; q.p = v; ex.points.push_back(q); };
++            auto sstep = [](double u) { return u * u * (3 - 2 * u); };
++            pt({ 215, 210 });
++            for (int k = 0; k <= 24; ++k) { double u = k / 24.0; pt({ 615 + 650 * u, 210 + 300 * sstep(u) }); }
++            pt({ 1630, 510 });
++            pt({ 1825, 680 });
++            for (int k = 0; k <= 24; ++k) { double u = 1 - k / 24.0; pt({ 530 + 655 * u, 380 + 300 * sstep(u) }); }
++            pt({ 80, 380 });
++        }
++        const int exN = (int)ex.points.size();
++        const OutlinePos exL{ exN - 1, 0.5 }, exR{ 26, 0.5 };   // the "/" left end, the "\" right end
++        auto exPath = MakeBarPath(ex, exL, exR);
++        sx::Shape eR = sx::ShapeFromDesigner(ex), eP = sx::PathFromDesigner(exPath);
++        const double e0 = sx::FrontLeanAt({ &eR }, eP, 0.0), eMid = sx::FrontLeanAt({ &eR }, eP, 0.5), e1 = sx::FrontLeanAt({ &eR }, eP, 1.0);
++        const double eRun = sx::FrontLeanAt({ &eR }, eP, 0.08), eRunEnd = sx::FrontLeanAt({ &eR }, eP, 0.92);
++        const bool exOk = std::fabs(e0) > 0.3 && std::fabs(e1) > 0.3 && (e0 > 0) != (e1 > 0) && std::fabs(eMid) < 0.02 &&
++                          std::fabs(eRun) > 0.05 && std::fabs(eRun) < std::fabs(e0) && (eRun > 0) == (e0 > 0) &&
++                          std::fabs(eRunEnd) > 0.05 && std::fabs(eRunEnd) < std::fabs(e1) && (eRunEnd > 0) == (e1 > 0);
++        trail += "; example leans start/run/bend/run/end = " + std::to_string(e0) + " " + std::to_string(eRun) + " " + std::to_string(eMid) + " " +
++                 std::to_string(eRunEnd) + " " + std::to_string(e1);
++        // the same six frames as Path_example_00000..5 (the bar empties from the left: it fills from the right end)
++        {
+             App& ap = app();
+             const Json keep = ap.doc.ToJson();
++            const int fr[6] = { 95, 72, 45, 28, 18, 8 };
++            for (int k = 0; k < 6; ++k) {
+                 ap.doc = Document();
++                Node* w = ap.doc.Create(Level::Widget, nullptr, -1, "Example");
++                Node* bar = ap.doc.Create(Level::Component, w, -1, "Bar");
+                 bar->action = true;
+                 Shape sh = ex;
++                sh.fill = Color::Rgb(0x8A8A8A);
+                 sh.strokeOn = false;
++                sh.pathStart = exR; sh.pathEnd = exL;
++                sh.barPath = MakeBarPath(sh, exR, exL);
+                 bar->shape = std::make_unique<Shape>(sh);
++                bar->PutProp("bar.preview", std::to_string(fr[k]));
++                presets::WriteThumbnail(paths::Join(S.folder, L"path_example_" + std::to_wstring(k) + L".png"), 1920, 1080);
++            }
+             std::string why;
+             ap.doc.FromJson(keep, why);
+         }
+@@ 429|288
+                     bar->shape = std::make_unique<Shape>(sh);
+                     bar->PutProp("bar.preview", std::to_string(pct));
+                 };
++                // Circle Straight's pink, blue and green bars
++                const std::vector<Vec2> cb = CircleStraightLine(340, -8, 285, 1825), cg = CircleStraightLine(415, -14, 172, 1805);
++                add("XP", xp, { StartTip(n), 0 }, { EndTip(n), 0 }, 0xE04CFF);
++                add("Power", RoundBand(cb, 46), { StartTip(cb.size()), 0 }, { EndTip(cb.size()), 0 }, 0x4CBCFF);
++                add("Health", RoundBand(cg, 84), { StartTip(cg.size()), 0 }, { EndTip(cg.size()), 0 }, 0x4CFF84);
+                 presets::WriteThumbnail(paths::Join(S.folder, L"bar_fill_" + std::to_wstring(pct) + L".png"), 1920, 1080);
+             }
+             std::string why;
+             ap.doc.FromJson(keep, why);
+         }
++        Check(straightEnds && sameWay && blends && inside && offC < 4 && even && exOk,
+               "Bar fill: a straight centre line (no curl at a stepped, slanted bar's ends), a front that turns with it and leans from the start edge's angle into the end's, and an XP bar round a circle and an S-bend that fills evenly", trail);
+     });
+ }
+@file Designer/SelfTestRoles.cpp|changed|7|7
+@@ 160|160
+             // the four buttons are shown for an empty Widget
+             {
+                 const auto before = CountNodes();
+>                const bool keepOpt2 = w.props.showOptions;
+<                const bool keepOpt = w.props.showOptions;
+                 w.props.showOptions = false;
+                 Node* holder = app().doc.Create(Level::Widget, TheUi(), -1, "Quick Test");
+                 std::string hid = holder->id;
+@@ 168|168
+                 app().SetSelection({ app().doc.Find(hid) });
+                 SelfTestAccess::PropsScroll(w.props) = 0;
+                 RedrawWindow(w.props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+>                for (const char* btn : { "btn:Player frame", "btn:Settings window", "btn:Chat widget", "btn:Custom" }) {
+<                for (const char* b : { "btn:Player frame", "btn:Settings window", "btn:Chat widget", "btn:Custom" }) {
+                     bool seen = false;
+>                    for (auto& h : w.props.ui.Hits()) if (h.id.rfind(btn, 0) == 0) seen = true;
+>                    if (!seen) bad += std::string("(no ") + btn + ") ";
+<                    for (auto& h : w.props.ui.Hits()) if (h.id.rfind(b, 0) == 0) seen = true;
+<                    if (!seen) bad += std::string("(no ") + b + ") ";
+                 }
+>                w.props.showOptions = keepOpt2;
+<                w.props.showOptions = keepOpt;
+                 app().SelectNone();
+                 while (CountNodes() > before && app().hist.CanUndo()) app().Undo();
+             }
+@@ 196|196
+             }
+             Node* hb = ByName("Health Bar");
+             if (!hb || hb->id != "Cp000002") bad += "(Health Bar is now " + (hb ? hb->id : std::string("gone")) + ") ";
+>            Check(bad.empty(), "Quick type buttons (Player frame, Settings window, Chat widget, Mini map with addon box and mail, Custom) fill an empty Widget or Window", bad);
+<            Check(bad.empty(), "Quick type buttons (Player frame, Settings window, Chat widget, Custom) fill an empty Widget or Window", bad);
+         }
+ 
+         // The Update 1 roles as ready-made Widgets in the Element menu: each inserts a Widget whose
+@@ 218|218
+                 Node* wd = app().Primary();
+                 bool roled = false;
+                 if (ok && wd && wd->level == Level::Widget)
+>                    for (auto& ch : wd->children) if (ch->level == Level::Component && !ch->Prop("role").empty() && ch->Prop("role") != "picture") roled = true;
+<                    for (auto& c : wd->children) if (c->level == Level::Component && !c->Prop("role").empty() && c->Prop("role") != "picture") roled = true;
+                 if (roled) ++ready; else broken += Narrow(fd.cFileName) + " ";
+                 while (CountNodes() > before && app().hist.CanUndo()) app().Undo();
+             } while (FindNextFileW(h, &fd));
+@file Designer/SelfTestStretch.cpp|changed|1|0
+@@ 162|162
+         app().SelectNone();
+         app().SetTool(ToolId::Select);
+         if (!is({ (b.l + b.r) / 2, (b.t + b.b) / 2 }, CursorKind::Move)) bad += "select-over-bar ";
++        if (!is({ 1400, 1040 }, CursorKind::Select)) bad += "select-empty ";
+         app().selected = { bar->id };
+         if (!is({ b.r, (b.t + b.b) / 2 }, CursorKind::ResizeEW)) bad += "resize-handle ";
+         app().SetTool(ToolId::Navigate);
+@file Designer/SelfTestTree.cpp|changed|5|4
+@@ 176|176
+ 
+         // Hiding and opacity cover everything inside: read the Back pixel.
+         Node* back = ByName("Back");
+>        Rect bb = Bounds(back);
+<        Rect bb = Bounds(back), hb = Bounds(ByName("Health Bar"));
+         Vec2 at{ bb.l + 4, bb.t + 4 };
+>        // a spot on Circle Straight's plate that nothing covers: below the name, left of where the plate curves down
+>        (void)bb;
+>        at = { 605, 758.5 };
+<        for (double y = bb.t + 3; y < bb.b - 3; y += 3)
+<            for (double x = bb.l + 3; x < bb.r - 3; x += 3)
+<                if (!(x >= hb.l - 4 && x <= hb.r + 4 && y >= hb.t - 4 && y <= hb.b + 4) && c.ComponentAt({ x, y }) == back) { at = { x, y }; y = bb.b; break; }
++        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+         app().SelectNone();
+         COLORREF full = Pixel(c, W(at.x, at.y));
+         frame->PutProp("opacity", "40");
+@file Designer/Tools/BarPath.cpp|changed|32|0
+@@ 162|162
+     auto ra = Resample(A, fine), rb = Resample(B, fine);
+     std::vector<Vec2> poly;
+     for (auto& o : outline) poly.push_back(o.p);
++    // Each point of one side is paired with the nearest point of the other, in order along both
++    // (the cheapest monotone matching, a time warp): on a ring the outer side is longer than the
++    // inner, so pairing by equal fractions of length would drift the line inwards; the nearest
++    // pairs keep its middle on the centre wherever the sides differ in length.
++    const size_t na = ra.size(), nb = rb.size();
++    std::vector<double> cost(na * nb, 1e300);
++    std::vector<unsigned char> from(na * nb, 0);   // 0 diagonal, 1 from (i-1, j), 2 from (i, j-1)
++    for (size_t i = 0; i < na; ++i)
++        for (size_t j = 0; j < nb; ++j) {
+             const double d = Dist(ra[i], rb[j]);
++            if (i == 0 && j == 0) { cost[0] = d; continue; }
+             double best = 1e300; unsigned char how = 0;
++            if (i > 0 && j > 0 && cost[(i - 1) * nb + j - 1] < best) { best = cost[(i - 1) * nb + j - 1]; how = 0; }
++            if (i > 0 && cost[(i - 1) * nb + j] < best) { best = cost[(i - 1) * nb + j]; how = 1; }
++            if (j > 0 && cost[i * nb + j - 1] < best) { best = cost[i * nb + j - 1]; how = 2; }
++            cost[i * nb + j] = best + d;
++            from[i * nb + j] = how;
++        }
+     std::vector<Vec2> mids;
++    for (size_t i = na - 1, j = nb - 1;;) {
++        mids.push_back((ra[i] + rb[j]) * 0.5);
++        if (i == 0 && j == 0) break;
++        const unsigned char how = from[i * nb + j];
++        if (how == 0) { --i; --j; } else if (how == 1) --i; else --j;
++    }
+     std::reverse(mids.begin(), mids.end());
++    std::vector<Vec2> uniq;
++    for (auto& m : mids) if (uniq.empty() || Dist(uniq.back(), m) > 1e-6) uniq.push_back(m);
++    auto even = uniq.size() >= 2 ? Resample(uniq, fine) : uniq;
++    for (int i = 0; i < (int)even.size(); ++i) {
++        Vec2 m = even[(size_t)i];
++        // Locked inside the region: a point that falls outside is pulled in towards the sides' middle.
++        if (i > 0 && i + 1 < (int)even.size() && !InsideOrOn(poly, m, 0.01)) {
++            const size_t k = std::min(ra.size() - 1, (size_t)i), q = std::min(rb.size() - 1, (size_t)i);
++            Vec2 alt = Lerp(ra[k], rb[q], 0.25);
++            m = InsidePoly(poly, alt) ? alt : Lerp(ra[k], rb[q], 0.75);
+         }
+         path.push_back(m);
+     }
+@file Designer/Tools/PathingTool.cpp|changed|39|15
+@@ 1|1
+ // Pathing (Action Components only, checklist 1.3): click 1 on the outline = start
+>// (green, 0 %), click 2 = end (red, 100 %). Each end goes on a point of the shape (a click
+>// near one) or else exactly in the middle of the line between two points (user, 2026-12-22):
+<// (green, 0 %), click 2 = end (red, 100 %). Snaps to corners and side middles
+<// within 8 px (Shift = free); a ring previews where the click lands.
++// never anywhere in between. A ring previews where the click lands.
+ #include "Tools/Tool.h"
+ #include "Core/Trace.h"
+ #include "Tools/BarPath.h"
+@@ 23|22
+         return n;
+     }
+ 
++    // Where along a segment its middle is (by length, so a curved line's middle too).
++    static double MiddleT(const Shape& s, int seg) {
++        const int N = 64;
++        std::vector<double> len(N + 1, 0.0);
++        Vec2 prev = s.SegmentPoint(seg, 0);
++        for (int k = 1; k <= N; ++k) {
++            Vec2 q = s.SegmentPoint(seg, (double)k / N);
++            len[(size_t)k] = len[(size_t)k - 1] + Dist(prev, q);
++            prev = q;
++        }
++        const double half = len[N] / 2;
++        for (int k = 1; k <= N; ++k)
++            if (len[(size_t)k] >= half) {
++                const double span = len[(size_t)k] - len[(size_t)k - 1];
++                const double f = span > 1e-9 ? (half - len[(size_t)k - 1]) / span : 0;
++                return ((k - 1) + f) / N;
++            }
++        return 0.5;
++    }
++
+     bool Locate(CanvasPanel& c, const Shape& s, const ToolInput& in, OutlinePos& pos, Vec2& at) {
+>        OutlinePos hit;
+<        double d = NearestOnOutline(s, in.raw, pos);
++        double d = NearestOnOutline(s, in.raw, hit);
+         if (d > c.PxToWorld(14)) return false;
++        const int segs = s.SegmentCount();
++        // A point of the shape when the click is near one (within 10 px, the nearer of the line's two)...
++        const int ends[2] = { hit.segment, (hit.segment + 1) % segs };
++        double best = 10.0001;
++        for (int e : ends) {
++            Vec2 v = s.SegmentPoint(e, 0);
++            double dv = Dist(c.ToScreen(v), in.screen);
++            if (dv < best) { best = dv; pos = OutlinePos{ e, 0.0 }; at = v; }
++        }
++        if (best <= 10.0) return true;
++        // ...otherwise the middle of the line between the two points.
++        pos = OutlinePos{ hit.segment, MiddleT(s, hit.segment) };
+         at = s.SegmentPoint(pos.segment, pos.t);
+-        if (!HasMod(in.mods, Mods::Shift)) {
+-            // The nearest corner or side middle within 8 px wins (not just the first one found).
+-            double best = 8.0001;
+-            OutlinePos bestPos; Vec2 bestAt = at;
+-            for (auto& sp : OutlineSnapPoints(s)) {
+-                double d2 = Dist(c.ToScreen(sp.second), in.screen);
+-                if (d2 < best) { best = d2; bestPos = sp.first; bestAt = sp.second; }
+-            }
+-            if (bestPos.Valid()) { pos = bestPos; at = bestAt; }
+-        }
+         return true;
+     }
+ 
+@@ 73|49
+         Node* b = Bar();
+         if (!b) return L"Pathing: select an Action Component (a bar) with a closed shape first.";
+         if (!b->action) return L"Pathing works on Action Components. Set \"This Component is\" to a bar in the right panel.";
+>        return haveStart_ ? L"Click the line or point where the bar ends (red, 100 %): it goes on the point, or the middle of the line. Esc keeps the old path."
+>                          : L"Click the line or point where the bar starts (green, 0 %): it goes on the point, or the middle of the line.";
+<        return haveStart_ ? L"Click the outline where the bar ends (red, 100 %). Esc keeps the old path."
+<                          : L"Click the outline where the bar starts (green, 0 %). Shift places it freely.";
+     }
+ 
+     void Down(CanvasPanel& c, const ToolInput& in) override {
+@file Designer/Ui/Dialogs.cpp|changed|1|0
+@@ 2|2
+ #include "Core/Trace.h"
+ #include "Core/Paths.h"
+ #include <algorithm>
++#include <cmath>
+ #include <commctrl.h>
+ #include <shobjidl.h>
+ #include <vector>
+@file Designer/Ui/GameReports.cpp|changed|164|1
+@@ 8|8
+ #include "Doc/Document.h"
+ #include "Ui/CanvasPanel.h"
+ #include "Ui/Dialogs.h"
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
+ #include <functional>
+ #include <set>
+ 
+@@ 136|132
+     return n;
+ }
+ 
++GameChanges ParseChanges(const std::string& sv) {
++    FZ_TRACE();
++    GameChanges c;
++    size_t at = sv.find("[\"forDesigner\"]");
++    size_t i = at == std::string::npos ? std::string::npos : sv.find_first_of("{\n", at);
++    if (i != std::string::npos && sv[i] == '{') {
++        ++i;
++        int level = 1;
++        std::string key, s;
++        bool haveKey = false;
+         while (i < sv.size() && level > 0) {
++            char ch = sv[i];
++            if (ch == '"' || ch == '\'') {
+                 if (!LuaString(sv, i, s)) break;
++                if (level != 1) continue;
++                // ["ID"] = "line": the first string (in brackets) is the key, the second its value
++                if (!haveKey) { key = s; haveKey = true; }
++                else { c.frames[key] = s; haveKey = false; }
++                continue;
++            }
++            if (ch == '-' && i + 1 < sv.size() && sv[i + 1] == '-') { i = sv.find('\n', i); if (i == std::string::npos) break; continue; }
++            if (ch == '{') ++level;
++            else if (ch == '}') --level;
++            else if (ch == ',') haveKey = false;
++            ++i;
++        }
++    }
++    at = sv.find("[\"forDesignerSettings\"]");
++    if (at != std::string::npos) {
++        size_t q = sv.find_first_of("\"'\n", at + 23);
++        if (q != std::string::npos && sv[q] != '\n') LuaString(sv, q, c.settings);
++    }
++    return c;
++}
++
++GameChanges ReadChanges(const std::wstring& wowRoot) {
++    FZ_TRACE();
++    GameChanges best;
++    ULONGLONG newest = 0;
+     std::function<void(const std::wstring&, int)> walk = [&](const std::wstring& dir, int depth) {
+         if (depth > 6) return;
+         WIN32_FIND_DATAW fd;
+@@ 187|146
+             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                 if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) walk(p, depth + 1);
+             } else if (_wcsicmp(n.c_str(), L"Formalize_Addon.lua") == 0) {
++                const ULONGLONG t = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+                 std::string text;
++                if (t < newest || !paths::ReadFile(p, text)) continue;
++                GameChanges c = ParseChanges(text);
++                if (c.frames.empty() && c.settings.empty()) continue;
++                newest = t;
++                best = std::move(c);
++            }
+         } while (FindNextFileW(h, &fd));
+         FindClose(h);
+     };
+@@ 203|155
+     return best;
+ }
+ 
++int CountChanges(const GameChanges& c) {
++    FZ_TRACE();
++    int n = 0;
++    for (auto& kv : c.frames) if (app().doc.Find(kv.first)) ++n;
++    return n;
++}
++
++namespace {
++std::map<std::string, std::string> Fields(const std::string& line) {
++    std::map<std::string, std::string> f;
++    for (const std::string& part : Split(line, ';')) {
+         size_t eq = part.find('=');
++        if (eq != std::string::npos) f[Trim(part.substr(0, eq))] = Trim(part.substr(eq + 1));
++    }
++    return f;
++}
++double Number(const std::map<std::string, std::string>& f, const char* k, double def) {
++    auto it = f.find(k);
++    if (it == f.end() || it->second.empty()) return def;
++    char* end = nullptr;
++    const double v = strtod(it->second.c_str(), &end);
++    return end && *end == 0 ? v : def;
++}
++void Shapes(Node* n, std::vector<Shape*>& out) {
++    if (n->shape) out.push_back(n->shape.get());
++    for (auto& c : n->children) Shapes(c.get(), out);
++}
++std::string FormatNumber(double v) {
++    char b[32];
++    snprintf(b, sizeof b, "%.10g", v);
++    return b;
++}
+ } // namespace
++
++int ApplyChanges(const GameChanges& c) {
++    FZ_TRACE();
++    Document& doc = app().doc;
++    int changed = 0;
++    for (auto& kv : c.frames) {
++        Node* n = doc.Find(kv.first);
++        if (!n) continue;
++        const auto f = Fields(kv.second);
++        std::vector<Shape*> shapes;
++        Shapes(n, shapes);
++        // size, grown from the same point the game grows it from (its anchor point, or the third of
++        // the page it's in: Render.lua R.HomeXY / R.AutoPoint), then position
++        const double scale = Number(f, "scale", 1), dx = Number(f, "dx", 0), dy = Number(f, "dy", 0);
++        if (!shapes.empty() && (std::fabs(scale - 1) > 1e-9 || dx != 0 || dy != 0)) {
++            Rect box = shapes[0]->Bounds();
++            for (Shape* s : shapes) { Rect b = s->Bounds(); box.Add({ b.l, b.t }); box.Add({ b.r, b.b }); }
++            if (std::fabs(scale - 1) > 1e-9) {
++                const double pw = doc.screen.width, ph = doc.screen.height;
++                double ox = 0, oy = 0;
++                const std::string ap = n->Prop("anchor.point"), to = n->Prop("anchor.to");
++                if (!ap.empty() && to.empty()) {
++                    ox = ap.find("LEFT") != std::string::npos ? 0 : ap.find("RIGHT") != std::string::npos ? 1 : 0.5;
++                    oy = ap.find("TOP") != std::string::npos ? 0 : ap.find("BOTTOM") != std::string::npos ? 1 : 0.5;
++                } else if (to.empty() && pw > 0 && ph > 0) {
++                    const double cx = (box.l + box.W() / 2) / pw, cy = (box.t + box.H() / 2) / ph;
++                    ox = cx < 1.0 / 3 ? 0 : cx > 2.0 / 3 ? 1 : 0.5;
++                    oy = cy < 1.0 / 3 ? 0 : cy > 2.0 / 3 ? 1 : 0.5;
++                }
++                // (a frame's own size grows it in place: the gap to its anchor stays)
++                const double l = box.l + ox * box.W() * (1 - scale);
++                const double t = box.t + oy * box.H() * (1 - scale);
++                const Rect to2{ l, t, l + box.W() * scale, t + box.H() * scale };
++                for (Shape* s : shapes) s->Transform(box, to2);
++            }
++            for (Shape* s : shapes) s->Translate({ dx, dy });
++        }
++        if (f.count("alpha")) n->props["opacity"] = FormatNumber(std::round(Number(f, "alpha", 1) * 1000) / 10);
++        if (f.count("stack")) n->stack = std::max(0, (int)std::lround(Number(f, "stack", n->stack)));
++        if (f.count("shown")) n->props["show.when"] = f.at("shown");
++        ++changed;
++    }
++    if (!c.settings.empty()) {
++        const auto chosen = Fields(c.settings);
++        for (auto& top : doc.roots) {
++            if (top->level != Level::UI) continue;
++            std::map<std::string, std::string> start;
++            std::vector<std::string> order;
++            for (const std::string& kv : Split(top->props["settings.start"], ';')) {
++                size_t eq = kv.find('=');
++                if (eq == std::string::npos) continue;
++                const std::string k = Trim(kv.substr(0, eq));
++                if (!start.count(k)) order.push_back(k);
++                start[k] = Trim(kv.substr(eq + 1));
++            }
++            for (auto& kv : chosen) { if (!start.count(kv.first)) order.push_back(kv.first); start[kv.first] = kv.second; }
++            std::string out;
++            for (auto& k : order) out += (out.empty() ? "" : ";") + k + "=" + start[k];
++            top->props["settings.start"] = out;
++            ++changed;
++        }
++    }
++    return changed;
++}
+ 
+ bool Show(const GameReport& r) {
+     FZ_TRACE();
+@@ 322|179
+         dialogs::Info(owner, L"Import from game", L"Export once first, so the Designer knows where WoW Forever is.");
+         return;
+     }
++    // 1. What the player changed in game (positions, sizes, opacity, Stack level, shown when, settings)
++    bool applied = false;
++    {
++        const GameChanges ch = ReadChanges(wow);
++        const int here = CountChanges(ch);
++        if (here > 0 || !ch.settings.empty()) {
++            std::wstring text = L"The game has changes the player made in game";
++            text += here ? L" to " + std::to_wstring(here) + (here == 1 ? L" item" : L" items") + L" of this design (moved, resized, opacity, Stack level, shown when)" : L"";
++            text += !ch.settings.empty() ? std::wstring(here ? L" and" : L"") + L" to the settings" : L"";
++            text += L".\n\nBring them into the design? (One undo step.)";
++            if (dialogs::Choose(owner, L"Import from game", text, { L"Bring them in", L"Skip" }) == 0) {
++                ApplyChanges(ch);
++                app().Changed("Import from game");
++                app().Refresh();
++                applied = true;
++            }
++        }
++    }
++    // 2. The addon's error reports
+     std::vector<GameReport> all = Read(wow);
+     const int fresh = Log(all);
+     if (all.empty()) {
+>        if (!applied)
+<        dialogs::Info(owner, L"Import from game", L"The game has no reports from Formalize. (They are saved when you log out or /reload.)");
++            dialogs::Info(owner, L"Import from game", L"The game has no changes or reports from Formalize. (They are saved when you log out or /reload.)");
+         return;
+     }
+     // newest first; the ones about this project first of all
+@file Designer/Ui/GameReports.h|changed|20|0
+@@ 2|2
+ // saved settings, WTF\Account\...\SavedVariables\Formalize_Addon.lua) into the Designer, adds new
+ // ones to Support Files\Logs\game_reports.log, and shows each one: the element it names is
+ // selected, centred and outlined in red on the canvas.
++//
++// It also brings back what the player changed in game (Part 3): FormalizeDB.forDesigner holds one
++// line per moved / resized / adjusted frame under its permanent ID, FormalizeDB.forDesignerSettings
++// the settings they chose; applied to the open design as one undo step.
+ #pragma once
++#include <map>
+ #include <string>
+ #include <vector>
+ #include <windows.h>
+@@ 30|25
+ int Log(const std::vector<GameReport>& reports);
+ // Marks the element of a report on the canvas (true when the open project has it).
+ bool Show(const GameReport& r);
++// What the player changed in game: { ID -> "dx=..;dy=..;scale=..;alpha=..;stack=..;shown=.." },
++// and the chosen settings "key=value;key=value".
++struct GameChanges {
++    std::map<std::string, std::string> frames;
++    std::string settings;
++};
++GameChanges ParseChanges(const std::string& savedVariables);
++// From the newest saved-settings file under the WoW folder (FormalizeDB is account-wide).
++GameChanges ReadChanges(const std::wstring& wowRoot);
++// How many of the changed frames are in the open project.
++int CountChanges(const GameChanges& c);
++// Moves / scales each frame's shapes, sets its opacity, Stack level and "shown when", and merges
++// the chosen settings into every UI's starting settings. Returns how many items changed (no undo
++// step: the caller makes it).
++int ApplyChanges(const GameChanges& c);
+ // The toolbar button / menu entry.
+ void Run(HWND owner);
+ 
+@file Designer/Ui/PropRows.cpp|changed|2|0
+@@ 45|45
+         { RowKind::Special, "quicktype", L"Quick type", "quicktype", "level=widget|level=window", L"Fills an empty Widget or Window from a template." },
+         { RowKind::Choice, "unit", L"Unit", "player=Player,target=Target,targettarget=Target of Target,focus=Focus,focustarget=Focus Target,pet=Pet,party=Party,raid=Raid,boss=Boss,arena=Arena", "level=widget", L"The unit this Widget follows." },
+         { RowKind::Choice, "pack", L"Pack", "none=None,ui=UI,uf=UF Pack,ab=Action Bar Pack,widget=Widget Pack,window=Window Pack,map=Map Pack,chat=Chat Pack,bag=Bag Pack,other=Other", "container", L"Shared containers are grouped into packs." },
++        { RowKind::Text, "author", L"Made by", "", "level=ui", L"Your name as players see it in game: \"Everything by ...\" picks every design of yours in one click." },
+         { RowKind::Heading, "", L"In game", "", "container", L"" },
+         { RowKind::Check, "blizzard.inactivate", L"Inactivate Blizzard's frame of this type", "1", "container;!level=ui", L"Blizzard's own frame is inactivated (never removed) while this one is used." },
+         { RowKind::Choice, "shown", L"Shown", "always=Always,target=With a target,combat=In combat,group=In a group", "container", L"" },
+         { RowKind::Text, "settings.start", L"Starting settings", "", "container",
+           L"Setting keys and their starting values, as key=value; key=value (for example names.class=1; xp.segments=0). Players can change them in game." },
+         { RowKind::Text, "settings.fixed", L"Fixed settings", "", "container",
++          L"Setting keys players can't change in game (key; key). They keep the starting value and show \"Locked by the designer\". For this frame's own look in game: frame.size, frame.alpha, frame.stack, frame.showWhen, frame.font, frame.textSize, frame.textColor, frame.color, frame.text." },
+         { RowKind::Check, "movable", L"Movable in game", "1", "level=window|level=widget", L"Every Window and Widget can be moved in game; never locked to another." },
+         { RowKind::Choice, "anchor.point", L"Anchor point", "CENTER=Centre,TOPLEFT=Top left,TOP=Top,TOPRIGHT=Top right,RIGHT=Right,BOTTOMRIGHT=Bottom right,BOTTOM=Bottom,BOTTOMLEFT=Bottom left,LEFT=Left", "level=window|level=widget", L"So UI scale grows and shrinks things from the right place." },
+         { RowKind::Special, "anchor.to", L"Anchor to", "anchorto", "level=window|level=widget", L"Another Window or Widget, or the screen." },
+@file Designer/Ui/TimelinePanel.cpp|changed|1|1
+@@ 28|28
+ void TimelinePanel::Tick() {
+     FZ_TRACE();
+     if (!playing) return;
+>    double now = (double)GetTickCount64();
+<    double now = GetTickCount64();
+     if (lastTick_ > 0) playhead += now - lastTick_;
+     lastTick_ = now;
+     Node* n = app().Primary();
+@file Designer/Ui/Toolbar.cpp|changed|11|0
+@@ 1|1
++// The toolbar (one file: checklist 0.12). Split out of Bars.cpp, which keeps the top and status bars.
+ #include "Ui/GameReports.h"
+ #include "Ui/Bars.h"
+ #include "Core/Trace.h"
+@@ 20|19
+ namespace fz {
+ 
+ namespace {
++const double kBtn = 34, kGap = 4, kDivider = 14;
++struct Btn { const char* icon; const wchar_t* name; const wchar_t* tip; };
+ } // namespace
+ 
++// ------------------------------------------------------------------ toolbar
++
++ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { showHeader_ = false; }
++
++double ToolbarPanel::NeededWidth() const { return 8 * (kBtn + kGap) + 10 * (kBtn + kGap) + 3 * (kBtn + kGap) + 2 * kDivider + 40; }
++
++void ToolbarPanel::ShowLoadMenu(const Rect& anchor) {
++    FZ_TRACE();
+     std::vector<MenuItem> items;
+     MenuItem latest; latest.label = L"Load Latest"; latest.value = "#latest"; latest.hint = L""; items.push_back(latest);
+     MenuItem disk; disk.label = L"Load From Disk..."; disk.value = "#disk"; disk.hint = L"Ctrl+O"; items.push_back(disk);

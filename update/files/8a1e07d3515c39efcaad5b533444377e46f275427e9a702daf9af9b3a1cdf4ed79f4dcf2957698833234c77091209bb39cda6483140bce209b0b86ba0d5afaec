@@ -1,0 +1,1159 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd004200",
+      "level": "widget",
+      "name": "Party Frames",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Party Frames",
+      "props": {
+        "group.count": "4"
+      },
+      "children": [
+        {
+          "id": "Cp004178",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [12.56, 2]
+              },
+              {
+                "p": [170, 2]
+              },
+              {
+                "p": [159.44, 46]
+              },
+              {
+                "p": [2, 46]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#20212D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#2E303F",
+                  "opacity": 0.95
+                },
+                {
+                  "offset": 1,
+                  "color": "#11121A",
+                  "opacity": 0.95
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#565578",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004179",
+          "level": "component",
+          "kind": "visual",
+          "name": "Accent Edge",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [12.56, 2]
+              },
+              {
+                "p": [16.56, 2]
+              },
+              {
+                "p": [6, 46]
+              },
+              {
+                "p": [2, 46]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#8A6BFF",
+            "strokeOn": false,
+            "stroke": "#8A6BFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx004180",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp004181",
+          "level": "component",
+          "kind": "visual",
+          "name": "Name Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "LEFT",
+            "text.color": "#FFFFFF",
+            "text.name": "setting",
+            "text.size": "11",
+            "text.source": "uf.party1.name",
+            "text.value": "{uf.party1.name}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [20.56, 4]
+              },
+              {
+                "p": [114, 4]
+              },
+              {
+                "p": [114, 18]
+              },
+              {
+                "p": [20.56, 18]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004182",
+          "level": "component",
+          "kind": "visual",
+          "name": "Level Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#FFD24A",
+            "text.size": "11",
+            "text.source": "uf.party1.level",
+            "text.value": "{uf.party1.level}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [114, 4]
+              },
+              {
+                "p": [162, 4]
+              },
+              {
+                "p": [162, 18]
+              },
+              {
+                "p": [114, 18]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004183",
+          "level": "component",
+          "kind": "action",
+          "name": "Health Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "bar.bg": "1",
+            "bar.color": "auto",
+            "bar.heal": "1",
+            "bar.preview": "90",
+            "bar.shield": "1",
+            "bar.source": "uf.party1.health"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [15.24, 20]
+              },
+              {
+                "p": [127.68, 20]
+              },
+              {
+                "p": [124.32, 34]
+              },
+              {
+                "p": [11.88, 34]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#4F9638",
+            "strokeOn": false,
+            "stroke": "#0C0C0C",
+            "strokeWidth": 0,
+            "cap": "rounded",
+            "barPath": {
+              "start": [3, 0.5],
+              "end": [1, 0.5],
+              "line": [
+                [13.56, 27],
+                [15.344762, 27],
+                [17.129524, 27],
+                [18.914286, 27],
+                [20.699048, 27],
+                [22.48381, 27],
+                [24.268571, 27],
+                [26.053333, 27],
+                [27.838095, 27],
+                [29.622857, 27],
+                [31.407619, 27],
+                [33.192381, 27],
+                [34.977143, 27],
+                [36.761905, 27],
+                [38.546667, 27],
+                [40.331429, 27],
+                [42.11619, 27],
+                [43.900952, 27],
+                [45.685714, 27],
+                [47.470476, 27],
+                [49.255238, 27],
+                [51.04, 27],
+                [52.824762, 27],
+                [54.609524, 27],
+                [56.394286, 27],
+                [58.179048, 27],
+                [59.96381, 27],
+                [61.748571, 27],
+                [63.533333, 27],
+                [65.318095, 27],
+                [67.102857, 27],
+                [68.887619, 27],
+                [70.672381, 27],
+                [72.457143, 27],
+                [74.241905, 27],
+                [76.026667, 27],
+                [77.811429, 27],
+                [79.59619, 27],
+                [81.380952, 27],
+                [83.165714, 27],
+                [84.950476, 27],
+                [86.735238, 27],
+                [88.52, 27],
+                [90.304762, 27],
+                [92.089524, 27],
+                [93.874286, 27],
+                [95.659048, 27],
+                [97.44381, 27],
+                [99.228571, 27],
+                [101.013333, 27],
+                [102.798095, 27],
+                [104.582857, 27],
+                [106.367619, 27],
+                [108.152381, 27],
+                [109.937143, 27],
+                [111.721905, 27],
+                [113.506667, 27],
+                [115.291429, 27],
+                [117.07619, 27],
+                [118.860952, 27],
+                [120.645714, 27],
+                [122.430476, 27],
+                [124.215238, 27],
+                [126, 27]
+              ]
+            }
+          },
+          "children": [
+            {
+              "id": "Fx004184",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "88"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004185",
+              "level": "effect",
+              "kind": "support",
+              "name": "Skull",
+              "visible": true,
+              "stack": 0,
+              "props": {},
+              "shape": {
+                "points": [
+                  {
+                    "p": [16.52, 35.36]
+                  },
+                  {
+                    "p": [16.52, 32.48],
+                    "out": [-2.72, -0.32],
+                    "type": 2
+                  },
+                  {
+                    "p": [12.52, 27.04],
+                    "in": [0, 2.88],
+                    "out": [0, -4.48],
+                    "type": 3
+                  },
+                  {
+                    "p": [19.88, 20.48],
+                    "in": [-4.16, 0],
+                    "out": [4.16, 0],
+                    "type": 3
+                  },
+                  {
+                    "p": [27.24, 27.04],
+                    "in": [0, -4.48],
+                    "out": [0, 2.88],
+                    "type": 3
+                  },
+                  {
+                    "p": [23.24, 32.48],
+                    "in": [2.72, -0.32],
+                    "type": 2
+                  },
+                  {
+                    "p": [23.24, 35.36]
+                  },
+                  {
+                    "p": [21.64, 35.36]
+                  },
+                  {
+                    "p": [21.64, 33.76]
+                  },
+                  {
+                    "p": [20.84, 33.76]
+                  },
+                  {
+                    "p": [20.84, 35.36]
+                  },
+                  {
+                    "p": [19.88, 35.36]
+                  },
+                  {
+                    "p": [19.88, 31.68]
+                  },
+                  {
+                    "p": [21, 31.68]
+                  },
+                  {
+                    "p": [19.88, 29.12]
+                  },
+                  {
+                    "p": [21.279, 28.64],
+                    "out": [0.574, 1.071],
+                    "type": 2
+                  },
+                  {
+                    "p": [24.12, 29.46],
+                    "in": [-0.995, 0.619],
+                    "out": [0.995, -0.619],
+                    "type": 3
+                  },
+                  {
+                    "p": [24.881, 26.4],
+                    "in": [0.574, 1.071],
+                    "out": [-0.574, -1.071],
+                    "type": 3
+                  },
+                  {
+                    "p": [22.04, 25.58],
+                    "in": [0.995, -0.619],
+                    "out": [-0.995, 0.619],
+                    "type": 3
+                  },
+                  {
+                    "p": [21.279, 28.64],
+                    "in": [-0.574, -1.071],
+                    "type": 2
+                  },
+                  {
+                    "p": [19.88, 29.12]
+                  },
+                  {
+                    "p": [18.481, 28.64],
+                    "out": [0.574, -1.071],
+                    "type": 2
+                  },
+                  {
+                    "p": [17.72, 25.58],
+                    "in": [0.995, 0.619],
+                    "out": [-0.995, -0.619],
+                    "type": 3
+                  },
+                  {
+                    "p": [14.879, 26.4],
+                    "in": [0.574, -1.071],
+                    "out": [-0.574, 1.071],
+                    "type": 3
+                  },
+                  {
+                    "p": [15.64, 29.46],
+                    "in": [-0.995, -0.619],
+                    "out": [0.995, 0.619],
+                    "type": 3
+                  },
+                  {
+                    "p": [18.481, 28.64],
+                    "in": [-0.574, 1.071],
+                    "type": 2
+                  },
+                  {
+                    "p": [19.88, 29.12]
+                  },
+                  {
+                    "p": [18.76, 31.68]
+                  },
+                  {
+                    "p": [19.88, 31.68]
+                  },
+                  {
+                    "p": [19.88, 35.36]
+                  },
+                  {
+                    "p": [18.92, 35.36]
+                  },
+                  {
+                    "p": [18.92, 33.76]
+                  },
+                  {
+                    "p": [18.12, 33.76]
+                  },
+                  {
+                    "p": [18.12, 35.36]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFFFFF",
+                "strokeOn": true,
+                "stroke": "#0A0F08",
+                "strokeWidth": 1.7,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004186",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Disease",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotdisease~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FFC24A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#F09A1E",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "27",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004187",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Bane and Curse",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotcurse~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#D38BFF",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#B04CFF",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "34",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004188",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Poison",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotpoison~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#B4FF3C",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#7DFF1A",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "41",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004189",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Bleed",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotbleed~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#E0203A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#B00A22",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "48",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004190",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Spell",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotspell~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#9BF6FF",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#4FD8F0",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "55",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004191",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Undispellable",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~dotother~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FF5A3C",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#FF3030",
+                "fx.drag": "0",
+                "fx.fadein": "12",
+                "fx.fadeout": "25",
+                "fx.graphic": "Fx004185",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.9",
+                "fx.rate": "1.5",
+                "fx.seed": "62",
+                "fx.size0": "8.6",
+                "fx.size1": "10.6",
+                "fx.spread": "360",
+                "fx.tilt": "34",
+                "fx.turnspeed": "0",
+                "fx.vary": "22",
+                "fx.velocity": "2.8"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004192",
+              "level": "effect",
+              "kind": "support",
+              "name": "Plus",
+              "visible": true,
+              "stack": 0,
+              "props": {},
+              "shape": {
+                "points": [
+                  {
+                    "p": [17.32, 20.64]
+                  },
+                  {
+                    "p": [22.44, 20.64]
+                  },
+                  {
+                    "p": [22.44, 25.44]
+                  },
+                  {
+                    "p": [27.24, 25.44]
+                  },
+                  {
+                    "p": [27.24, 30.56]
+                  },
+                  {
+                    "p": [22.44, 30.56]
+                  },
+                  {
+                    "p": [22.44, 35.36]
+                  },
+                  {
+                    "p": [17.32, 35.36]
+                  },
+                  {
+                    "p": [17.32, 30.56]
+                  },
+                  {
+                    "p": [12.52, 30.56]
+                  },
+                  {
+                    "p": [12.52, 25.44]
+                  },
+                  {
+                    "p": [17.32, 25.44]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFFFFF",
+                "strokeOn": true,
+                "stroke": "#0A0F08",
+                "strokeWidth": 1.7,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004193",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Healing over time",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~hot~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FFFF6A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#D2FF2A",
+                "fx.drag": "0",
+                "fx.fadein": "25",
+                "fx.fadeout": "30",
+                "fx.graphic": "Fx004192",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1.6",
+                "fx.rate": "4.5",
+                "fx.seed": "11",
+                "fx.size0": "11.2",
+                "fx.size1": "7.7",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "0",
+                "fx.vary": "40",
+                "fx.velocity": "8.4"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004194",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Incoming heal",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~healing~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FFFFFF",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#D2FFC2",
+                "fx.drag": "0",
+                "fx.fadein": "25",
+                "fx.fadeout": "30",
+                "fx.graphic": "Fx004192",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "1",
+                "fx.rate": "3.8",
+                "fx.seed": "12",
+                "fx.size0": "7",
+                "fx.size1": "11.9",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "0",
+                "fx.vary": "35",
+                "fx.velocity": "12.5"
+              },
+              "children": []
+            },
+            {
+              "id": "Fx004195",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Heal interrupted",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.logic": "if~this~healbroken~~loop~1000~combat",
+                "anim.trigger": "logic",
+                "effect.clip": "1",
+                "effect.color": "#FF8A5A",
+                "effect.kind": "particles",
+                "effect.on": "bar",
+                "fx.area": "shape",
+                "fx.blend": "opaque",
+                "fx.colorb": "#FF1E1E",
+                "fx.drag": "0",
+                "fx.fadein": "5",
+                "fx.fadeout": "40",
+                "fx.graphic": "Fx004192",
+                "fx.graphictint": "tint",
+                "fx.gravity": "0",
+                "fx.halo": "0",
+                "fx.life": "0.9",
+                "fx.rate": "10.2",
+                "fx.seed": "13",
+                "fx.size0": "11.2",
+                "fx.size1": "11.2",
+                "fx.spread": "30",
+                "fx.tilt": "0",
+                "fx.turnspeed": "100",
+                "fx.vary": "35",
+                "fx.velocity": "0"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp004196",
+          "level": "component",
+          "kind": "visual",
+          "name": "Health Bar Gloss",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [15.24, 20]
+              },
+              {
+                "p": [127.68, 20]
+              },
+              {
+                "p": [124.32, 34]
+              },
+              {
+                "p": [11.88, 34]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FFFFFF",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#FFFFFF",
+                  "opacity": 0.34
+                },
+                {
+                  "offset": 0.48,
+                  "color": "#FFFFFF",
+                  "opacity": 0.08
+                },
+                {
+                  "offset": 0.52,
+                  "color": "#FFFFFF",
+                  "opacity": 0
+                },
+                {
+                  "offset": 1,
+                  "color": "#000000",
+                  "opacity": 0.16
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#FFFFFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004197",
+          "level": "component",
+          "kind": "action",
+          "name": "Resource Bar",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "bar.bg": "1",
+            "bar.color": "auto",
+            "bar.preview": "70",
+            "bar.source": "uf.party1.power"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [11.16, 37]
+              },
+              {
+                "p": [156.6, 37]
+              },
+              {
+                "p": [155.4, 42]
+              },
+              {
+                "p": [9.96, 42]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2F64B4",
+            "strokeOn": false,
+            "stroke": "#0C0C0C",
+            "strokeWidth": 0,
+            "cap": "rounded",
+            "barPath": {
+              "start": [3, 0.5],
+              "end": [1, 0.5],
+              "line": [
+                [10.56, 39.5],
+                [12.868571, 39.5],
+                [15.177143, 39.5],
+                [17.485714, 39.5],
+                [19.794286, 39.5],
+                [22.102857, 39.5],
+                [24.411429, 39.5],
+                [26.72, 39.5],
+                [29.028571, 39.5],
+                [31.337143, 39.5],
+                [33.645714, 39.5],
+                [35.954286, 39.5],
+                [38.262857, 39.5],
+                [40.571429, 39.5],
+                [42.88, 39.5],
+                [45.188571, 39.5],
+                [47.497143, 39.5],
+                [49.805714, 39.5],
+                [52.114286, 39.5],
+                [54.422857, 39.5],
+                [56.731429, 39.5],
+                [59.04, 39.5],
+                [61.348571, 39.5],
+                [63.657143, 39.5],
+                [65.965714, 39.5],
+                [68.274286, 39.5],
+                [70.582857, 39.5],
+                [72.891429, 39.5],
+                [75.2, 39.5],
+                [77.508571, 39.5],
+                [79.817143, 39.5],
+                [82.125714, 39.5],
+                [84.434286, 39.5],
+                [86.742857, 39.5],
+                [89.051429, 39.5],
+                [91.36, 39.5],
+                [93.668571, 39.5],
+                [95.977143, 39.5],
+                [98.285714, 39.5],
+                [100.594286, 39.5],
+                [102.902857, 39.5],
+                [105.211429, 39.5],
+                [107.52, 39.5],
+                [109.828571, 39.5],
+                [112.137143, 39.5],
+                [114.445714, 39.5],
+                [116.754286, 39.5],
+                [119.062857, 39.5],
+                [121.371429, 39.5],
+                [123.68, 39.5],
+                [125.988571, 39.5],
+                [128.297143, 39.5],
+                [130.605714, 39.5],
+                [132.914286, 39.5],
+                [135.222857, 39.5],
+                [137.531429, 39.5],
+                [139.84, 39.5],
+                [142.148571, 39.5],
+                [144.457143, 39.5],
+                [146.765714, 39.5],
+                [149.074286, 39.5],
+                [151.382857, 39.5],
+                [153.691429, 39.5],
+                [156, 39.5]
+              ]
+            }
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004198",
+          "level": "component",
+          "kind": "visual",
+          "name": "Resource Bar Gloss",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [11.16, 37]
+              },
+              {
+                "p": [156.6, 37]
+              },
+              {
+                "p": [155.4, 42]
+              },
+              {
+                "p": [9.96, 42]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FFFFFF",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#FFFFFF",
+                  "opacity": 0.34
+                },
+                {
+                  "offset": 0.48,
+                  "color": "#FFFFFF",
+                  "opacity": 0.08
+                },
+                {
+                  "offset": 0.52,
+                  "color": "#FFFFFF",
+                  "opacity": 0
+                },
+                {
+                  "offset": 1,
+                  "color": "#000000",
+                  "opacity": 0.16
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#FFFFFF",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp004199",
+          "level": "component",
+          "kind": "visual",
+          "name": "Health Percent",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#FFFFFF",
+            "text.size": "10",
+            "text.source": "uf.party1.health.percent",
+            "text.value": "{uf.party1.health.percent}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [129.68, 20]
+              },
+              {
+                "p": [157.32, 20]
+              },
+              {
+                "p": [157.32, 34]
+              },
+              {
+                "p": [129.68, 34]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

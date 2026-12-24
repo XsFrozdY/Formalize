@@ -1,0 +1,3138 @@
+@file Designer/Anim/Happening.cpp|changed|3|3
+@@ 16|16
+ struct When { const char* what; double from, to; };   // seconds of a round
+ constexpr When kPlayer[] = {
+     { "combat", 2, 34 }, { "target", 2, 36 }, { "exists", 0, 40 }, { "casting", 4, 6.5 }, { "casting", 12, 14.5 }, { "casting", 20, 22 }, { "channeling", 28, 31 },
+>    { "hot", 8, 20 }, { "hot", 26, 34 }, { "healing", 7, 9.5 }, { "healing", 18, 20.5 }, { "healing", 26, 28.5 }, { "healing", 30, 31.5 }, { "healbroken", 31.5, 32 },
+<    { "hot", 8, 20 }, { "hot", 26, 34 }, { "healing", 7, 9.5 }, { "healing", 18, 20.5 }, { "healing", 26, 28.5 },
+     { "dotpoison", 4, 13 }, { "dotdisease", 9, 18 }, { "dotbleed", 6, 16 }, { "dotcurse", 14, 23 }, { "dotspell", 19, 27 }, { "dotother", 23, 30 },
+     { "debuff", 4, 30 }, { "buff", 0, 40 }, { "powergain", 3, 4.2 }, { "powergain", 11, 12.2 }, { "powergain", 19, 20.2 }, { "powergain", 27, 28.2 }, { "powergain", 33, 34.2 },
+     { "xpgain", 35.5, 36.7 }, { "levelup", 37, 38.5 }, { "proc", 15, 20 }, { "resting", 36, 40 }, { "running", 0, 3 }, { "running", 35, 40 },
+@@ 71|71
+ 
+ bool Is(const std::string& trigger, const std::string& whom, double ms) {
+     FZ_TRACE();
+>    if (g_mode == Mode::Everything) return trigger != "healbroken";   // (a heal is on its way or interrupted, never both)
+<    if (g_mode == Mode::Everything) return true;
+     if (g_mode == Mode::Quiet) return false;
+     const bool me = whom == "player" || whom.empty();
+     if (trigger == "lowhealth") return Share("health", whom, ms) < 0.35;
+@@ 87|87
+ bool Plays(const Node* fx, double ms) {
+     FZ_TRACE();
+     const anim::Trigger t = anim::TriggerOf(fx);
+>    if (t.mode == "always" || (g_mode == Mode::Everything && t.mode != "logic")) return true;
+<    if (t.mode == "always" || g_mode == Mode::Everything) return true;
+     if (g_mode == Mode::Quiet) return t.mode == "stopon" || t.mode == "stopduring";
+     const std::string unit = UnitOf(fx);
+     if (t.mode == "logic") {
+@file Designer/Anim/Logic.cpp|changed|1|1
+@@ 17|17
+     return "combat=In combat,casting=Casting,channeling=Channeling,running=Running,exists=There is one,dead=Dead,lowhealth=Low health,fullhealth=Full health,"
+            "lowpower=Low resource,fullpower=Full resource,buff=Has buff,debuff=Has debuff,friendly=Friendly,hostile=Hostile,isplayer=Is a player,"
+            "resting=Resting,mounted=Mounted,flying=Flying,swimming=Swimming,stealthed=Stealthed,grouped=In a group,pvp=Flagged for PvP,proc=A proc is lit up,command=Command is on,"
+>           "hot=Healing over time,healing=Incoming heal,healbroken=Incoming heal interrupted,dotdisease=Damaging Disease,dotcurse=Damaging Bane / Curse,dotpoison=Damaging Poison,dotbleed=Damaging Bleed,"
+<           "hot=Healing over time,healing=Incoming heal,dotdisease=Damaging Disease,dotcurse=Damaging Bane / Curse,dotpoison=Damaging Poison,dotbleed=Damaging Bleed,"
+            "dotspell=Damaging Spell,dotother=Damage that can't be dispelled,powergain=Gains resource,xpgain=Gains experience";
+ }
+ const char* Durations() {
+@file Designer/Export/Layout/FromDocument.cpp|changed|2|5
+@@ 7|7
+ #include "Export/Layout/Model.h"
+ #include "Core/Trace.h"
+ #include "Doc/LookFx.h"
++#include "Render/FxRender.h"
+ #include "Data/EffectParams.h"
+ #include "Anim/Trigger.h"
+ #include "Core/Text.h"
+@@ 306|305
+                 for (const auto& s : it.fx.steps) baked += s.svg.size();
+                 for (auto& p : it.fx.particles) {
+                     if (p.graphic && p.tint) {   // white, so the game can colour it
+>                        it.fxGraphics.push_back(FromShape(fz::fxr::Tintable(*p.graphic->shape)));
+<                        fz::Shape white = *p.graphic->shape;
+-                        white.gradient.type = fz::GradientType::None;
+-                        white.fill = fz::Color::Rgb(0xFFFFFF, white.fill.a);
+-                        white.stroke = fz::Color::Rgb(0xFFFFFF, white.stroke.a);
+-                        it.fxGraphics.push_back(FromShape(white));
+                     } else it.fxGraphics.push_back(p.graphic ? FromShape(*p.graphic->shape) : Shape{});
+                     p.graphic = nullptr;
+                 }
+@file Designer/Export/Layout/Parts/Skins.cpp|changed|1|0
+@@ 82|82
+     {L"Friend Request", L"AddFriendFrame"},
+     {L"Group Invite", L"LFGListInviteDialog;LFGInvitePopup"},
+     {L"Recipes and Materials", L"FormalizeRecipes"},
++    {L"Formalize Group Finder", L"FormalizeGroupFinder"},
+     {L"Action Bar Setup", L"FormalizeBarLayout"},
+ };
+ 
+@file Designer/Main.cpp|changed|1|1
+@@ 108|108
+     // (for checking: FZ_ACT = fight / everything / quiet, FZ_AT = ms, what Preview shows at that moment)
+     wchar_t v[32];
+     if (GetEnvironmentVariableW(L"FZ_ACT", v, 32)) happening::Set(happening::Of(Narrow(v)));
+>    if (GetEnvironmentVariableW(L"FZ_AT", v, 32)) { const double at = _wtof(v); win.canvas.previewTime = [at](double& ms) { ms = at; return true; }; }
+<    if (GetEnvironmentVariableW(L"FZ_AT", v, 32)) { const double at = _wtof(v); app().playMs = [at] { return at; }; }
+     return presets::WriteThumbnail(png, w, h) ? 0 : 1;
+ }
+ 
+@file Designer/Render/Fx/Emitter.cpp|changed|1|1
+@@ 15|15
+     const double op = sparks ? 1 : N("fx.opacity") / 100;
+     const std::string pk = sparks ? "" : T("fx.kind"), mode = T("fx.blend");
+     const int seed = (int)N("fx.seed");
+-    const Img own = Graphic(fx);
+     const Moved to = Where();
+     const anim::Making make = anim::MakingOf(fx);   // only between its start and end
+     const double at = make.loop && ms > make.from ? make.from + std::fmod(ms - make.from, make.to - make.from) : ms;
+@@ 23|24
+     const double in = sparks ? 0 : N("fx.fadein") / 100, out = sparks ? 0.4 : std::max(0.001, N("fx.fadeout") / 100);
+     const double twinkle = sparks ? 0 : N("fx.twinkle") / 100, halo = sparks ? 0 : N("fx.halo") / 100;
+     const bool tinted = !sparks && T("fx.graphictint") == "tint";
++    const Img own = Graphic(fx, tinted);
+     const std::vector<Vec2> inside = !sparks && T("fx.area") == "shape" ? InsidePoints(outline, box) : std::vector<Vec2>{};
+     // in Preview only what is born while its trigger is true; what lives then lives on
+     std::map<int64_t, bool> plays;
+@file Designer/Render/Fx/Fx.h|changed|2|1
+@@ 103|103
+ void Capsule(Img& i, Vec2 a, Vec2 b, double r0, double r1, double soft, Color c0, Color c1, double alpha, const std::string& mode);
+ bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw);
+ // A Support Effect's own shape as a picture, for the Effects that can use it (fx.graphic).
+>// tinted: white, ready to take a colour; a dark outline stays dark (as in the game: colour times picture)
+<Img Graphic(const Node* fx);
++Img Graphic(const Node* fx, bool tinted = false);
+ // It keeps its own colours, or takes `tint`. r = half its width.
+ void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint = nullptr);
+ void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode);
+@file Designer/Render/Fx/Helpers.cpp|changed|14|4
+@@ 106|106
+     m.on = std::fabs(m.by.x) + std::fabs(m.by.y) > 1e-6 || std::fabs(m.z - 1) > 1e-6 || std::fabs(m.turn) > 1e-6;
+     return m;
+ }
+>Shape Tintable(const Shape& s) {
+<Img Graphic(const Node* fx) {
++    Shape w = s;
++    w.gradient.type = GradientType::None;
++    w.fill = Color::Rgb(0xFFFFFF, s.fill.a);
++    if (0.3f * s.stroke.r + 0.59f * s.stroke.g + 0.11f * s.stroke.b > 0.25f) w.stroke = Color::Rgb(0xFFFFFF, s.stroke.a);
++    return w;
++}
++Img Graphic(const Node* fx, bool tinted) {
+     const std::string id = fxp::Str(fx, "fx.graphic");
+     if (id.empty() || !fx->parent) return {};
+     for (auto& c : fx->parent->children) {
+         if (c->id != id || !c->support || !c->shape || c->shape->points.size() < 2) continue;
+>        Rect b = c->shape->Bounds();
+<        const Rect b = c->shape->Bounds();
++        const double line = c->shape->strokeOn ? c->shape->strokeWidth / 2 : 0;   // (its outline belongs to it)
++        b = { b.l - line, b.t - line, b.r + line, b.b + line };
++        const Shape drawn = tinted ? Tintable(*c->shape) : *c->shape;
+         const double z = 64 / std::max({ 1.0, b.W(), b.H() });
+         Img g(std::max(2, (int)std::ceil(b.W() * z) + 2), std::max(2, (int)std::ceil(b.H() * z) + 2));
+>        const Shape* s = &drawn;
+<        const Shape* s = c->shape.get();
+         if (Paint(g, z, { b.l - 1 / z, b.t - 1 / z }, [s](Gfx& pg) { DrawShape(pg, *s, 1.f); })) return g;
+     }
+     return {};
+@@ 136|126
+             const Vec2 q = Rotate({ (double)x, (double)y }, p, -turn) - p;
+             const P4 v = Sample(g, q.x * z + g.w / 2.0, q.y * z + g.h / 2.0);
+             const float a = Sat(alpha);
+>            if (v.a > 0) Blend(i.At(x, y), tint ? P4{ tint->r * v.r * a, tint->g * v.g * a, tint->b * v.b * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a }, mode);
+<            if (v.a > 0) Blend(i.At(x, y), tint ? P4{ tint->r * v.a * a, tint->g * v.a * a, tint->b * v.a * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a }, mode);
+         }
+ }
+ void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode) {
+@file Designer/Render/FxRender.h|changed|4|0
+@@ 50|50
+ Color ScreenTint(const Node* fx, double ms);
+ 
+ // Places spread evenly inside a shape, as shares of `box` (particles are born there; the export sends the same ones).
++// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
++Shape Tintable(const Shape& s);
++// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
++Shape Tintable(const Shape& s);
+ std::vector<Vec2> InsidePoints(const Shape* s, const Rect& box);
+ 
+ // One Effect on a picture (the self-test runs every kind through this). `pad` = design px of empty
+@file Designer/Render/WindowPreview.cpp|changed|1|0
+@@ 71|71
+         { "In-game Tests", { K::List, { L"Passed  \u2022  Player Frame shows your health", L"Passed  \u2022  Action bars fire in combat", L"Passed  \u2022  Mini map turns", L"Waiting  \u2022  Join a group for the party test" }, { L"Run all", L"Copy the report" } } },
+         { "Forever Bugs", { K::List, { L"No errors in this session", L"Earlier  \u2022  2 warnings" }, { L"Copy", L"Clear" } } },
+         { "Design Chooser", { K::List, { L"Halo Animated", L"Plume Static", L"Healer Animated", L"Minimal Static" }, { L"Use this design" } } },
++        { "Formalize Group Finder", { K::Split, { L"Everywhere  12", L"The Deadmines  4", L"Wailing Caverns  3", L"Scarlet Monastery  3", L"Uldaman  2" }, { L"The Deadmines  -  needs Healer", L"Wailing Caverns  -  needs Tank, Damage", L"Uldaman  -  Healer", L"", L"LF1M The Deadmines, need healer" } } },
+         { "Alt Overview", { K::List, { L"Aileena Falanaar  \u2022  60 Druid  \u2022  1 284g", L"Nightpaw  \u2022  42 Hunter  \u2022  96g", L"Mirelle Ashford  \u2022  18 Mage  \u2022  4g" }, {} } },
+         { "AddOn List", { K::Options, {}, { L"Formalize Addon", L"All characters", L"Load out of date AddOns" } } },
+         { "Key Bindings", { K::List, { L"Move forward  \u2022  W", L"Jump  \u2022  Space", L"Action Button 1  \u2022  1", L"Action Button 2  \u2022  2", L"Open all bags  \u2022  B", L"World map  \u2022  M" }, { L"Unbind", L"Default", L"Okay" } } },
+@file Designer/SelfTest.cpp|changed|3|0
+@@ 533|533
+         if (which.find("live") != std::string::npos) AddLiveSteps();
+         if (which.find("canvas") != std::string::npos) AddCanvasSteps();
+         if (which.find("timeline") != std::string::npos) AddTimelineSteps();
++        if (which.find("tools") != std::string::npos) AddToolSteps();
+         if (which.find("home") != std::string::npos) AddHomeSteps();
+         if (which.find("store") != std::string::npos) AddStoreSteps();
++        if (which.find("talk") != std::string::npos) AddTalkSteps();
+         if (which.find("effects") != std::string::npos) AddFxGameSteps();
+         st.push_back([&] { Finish(); });
+         return;
+@@ 559|557
+     AddHomeSteps();      // SelfTestHome.cpp
+     AddTimelineSteps();  // SelfTestTimeline.cpp
+     AddStoreSteps();     // SelfTestStore.cpp
++    AddTalkSteps();      // SelfTestTalk.cpp
+     AddAdditionSteps();  // SelfTestAddition.cpp
+     AddProofSteps();     // SelfTestProof.cpp
+     AddLogicSteps();     // SelfTestLogic.cpp
+@file Designer/SelfTestHome.cpp|changed|33|1
+@@ 127|127
+             Draw(w.canvas); Draw(w.props); Draw(w.props); Draw(w.toolbar); Draw(w.top);
+             tutorial::Tick();
+             auto same = [&] { const auto n = tutorial::Now(); return tutorial::Running() && n.step == now.step && n.card == now.card; };
++            if (title == "Structure" || title == "Presets and Store") {   // a canvas that isn't asked for takes no clicks
++                const auto count = [] { int k = 0; app().doc.Walk([&](Node*) { ++k; }); return k; };
++                const int had = count();
++                app().SetTool(ToolId::Draw);
++                const Rect a = tutorial::Area();
++                Click(w.canvas, W(a.l + 40, a.t + 40)); Click(w.canvas, W(a.l + 140, a.t + 90));
++                if (!tutorial::Locked() || count() != had || app().ActiveTool()->Busy()) wrong += title + " (the canvas isn't locked); ";
++            }
+             if (tutorial::IsTask()) {
+                 ++tasks;
+                 const bool did = Do(title, now.card);
+@@ 153|145
+         app().hist.MarkSaved(); app().New();
+         tutorial::Start();
+         int skips = 0;
+>        std::string left;   // what Skip leaves undone
+<        while (tutorial::Running() && ++skips < 200) { tutorial::Tick(); tutorial::Skip(); }
++        while (tutorial::Running() && ++skips < 200) {
++            tutorial::Tick();
++            const auto now = tutorial::Now();
++            if (now.step == 2 && now.card == 0) { const Rect a = tutorial::Area(); Click(w.canvas, W(a.l + 60, a.t + 60)); }   // one point, then Skip
++            tutorial::Skip();
++            Node* n = Last(Level::Component);
++            const Shape* sh = n ? n->shape.get() : nullptr;
++            if (now.step == 2 && now.card == 0 && !(sh && !sh->closed && sh->points.size() == 2)) left += "the Stroke, ";
++            if (now.step == 2 && now.card == 4 && !(sh && sh->closed && sh->points.size() >= 3)) left += "the Region, ";
++            if (now.step == 3 && now.card == 0 && !(sh && n->action && !sh->barPath.empty())) left += "the path, ";
++            if (now.step == 6 && now.card == 0 && !Last(Level::Component, "text")) left += "the text, ";
++        }
++        Check(left.empty(), "Tutorial: Skip draws the Stroke, closes the Region, sets the path and writes the text itself", "left out: " + left);
+         app().hist.MarkSaved(); app().New();
+         tutorial::Start();
+         int jumps = 0;
+@@ 176|155
+         while (tutorial::Running() && ++jumps < 50) tutorial::SkipStep();
+         app().hist.MarkSaved(); app().New();
+         tutorial::Start();
++        tutorial::SkipStep(); tutorial::SkipStep();   // Draw: the marked area
++        const auto size = [] { RECT r{}; GetWindowRect(tutorial::CircleWindow(), &r); return r; };
++        const RECT far_ = size();
++        const bool began = IsWindowVisible(tutorial::CircleWindow());
++        for (const ULONGLONG until = GetTickCount64() + 800; GetTickCount64() < until;) { Sleep(20); tutorial::Tick(); }
++        const RECT near_ = size();
++        const Rect area = tutorial::Area();
++        const double wide = std::hypot(area.W(), area.H()) * w.canvas.zoom;
++        Check(began && far_.right - far_.left > near_.right - near_.left + 300 && near_.right - near_.left >= wide, "Tutorial: a big circle closes in round what a card is about",
++              std::to_string(far_.right - far_.left) + " -> " + std::to_string(near_.right - near_.left) + " px, " + std::to_string((int)wide) + " needed");
+         tutorial::End();
+         Check(skips == cards && jumps == (int)titles.size() - 1 && waits && !tutorial::Running(), "Tutorial: Skip, Skip Step, Wait and End Tutorial",
+               std::to_string(skips) + " skips, " + std::to_string(jumps) + " steps" + (waits ? "" : ", no wait"));
+@@ 329|298
+         std::string text, log, err;
+         paths::ReadFile(one, text);
+         paths::WriteFileAtomic(one, text + "-- new\n");
++        const TestKey key;   // (the store signs its updates)
+         const bool made = update::Make(next, repo, log);
+         bool broken = true;
+         net::TestServer srv([&](const std::string&, const std::string& path, const std::string&, int& status, std::string& reply, std::vector<std::pair<std::string, std::string>>&) {
+@file Designer/SelfTestKit.h|changed|9|0
+@@ 105|105
+ // each exit code in order (-1 could not start, -2 timed out). The title shows "label n of m".
+ struct RunJob { std::wstring args, outFile; };
+ std::vector<int> RunManyToFiles(const std::wstring& exe, const std::vector<RunJob>& jobs, const std::wstring& label);
++// A store with a key of its own while it lives (the real store's public key comes back afterwards).
++struct TestKey {
++    TestKey();
++    ~TestKey();
++    std::string Signature(const std::string& entry, const std::string& packageSha) const;   // an entry's signature.json
++    std::string secret, publicHex, before;
++    bool had = false;
++};
+ void AddProjectSteps();   // SelfTestProject.cpp
+ void AddOptionsSteps();   // SelfTestOptions.cpp
+ void AddTreeSteps();      // SelfTestTree.cpp
+@@ 125|117
+ void AddTimelineSteps();  // SelfTestTimeline.cpp
+ void AddLiveSteps();      // SelfTestLive.cpp
+ void AddStoreSteps();     // SelfTestStore.cpp
++void AddTalkSteps();      // SelfTestTalk.cpp
+ void AddAdditionSteps();  // SelfTestAddition.cpp
+ void AddProofSteps();     // SelfTestProof.cpp
+ void AddFxGameSteps();    // SelfTestFxGame.cpp
+@file Designer/SelfTestLevels.cpp|changed|1|1
+@@ 205|205
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_controls", L"check_sources", L"check_fxplay", L"check_damage", L"check_logic", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_groupfinder", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_gearscore", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_cover", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup", L"check_idle", L"check_raidcd", L"check_minimapload" }) {
+<        for (const wchar_t* t : { L"check_controls", L"check_sources", L"check_fxplay", L"check_damage", L"check_logic", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_gearscore", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_cover", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup", L"check_idle", L"check_raidcd", L"check_minimapload" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
+             if (std::wstring(t) == L"check_settingkeys") args += L" \"" + paths::Support(L"Data\\setting_keys.txt") + L"\"";
+@file Designer/SelfTestStore.cpp|changed|34|0
+@@ 8|8
+ #include "Store/Meta.h"
+ #include "Store/Package.h"
+ #include "Store/Client.h"
++#include "Store/Signing.h"
++#include "Upload/manifest.h"
+ #include "Store/Pages.h"
+ #include "Ui/StorePanel.h"
+ #include "Ui/MainWindow.h"
+@@ 35|33
+ 
+ namespace fz::selftest::kit {
+ 
++TestKey::TestKey() {
++    FZ_TRACE();
++    upload::SigningKey k;
++    std::string err;
++    upload::GenerateSigningKey(k, err);
++    secret = upload::SigningKeyJson(k);
++    publicHex = upload::Hex(k.publicKey);
++    const std::wstring file = paths::Support(L"Data\\store_sign.pub");
++    had = paths::ReadFile(file, before);
++    paths::WriteFileAtomic(file, publicHex + "\n");
++    SetEnvironmentVariableW(L"FZ_STORE_SIGN_KEY", Widen(secret).c_str());
++}
++
++TestKey::~TestKey() {
++    FZ_TRACE();
++    const std::wstring file = paths::Support(L"Data\\store_sign.pub");
++    if (had) paths::WriteFileAtomic(file, before); else DeleteFileW(file.c_str());
++    SetEnvironmentVariableW(L"FZ_STORE_SIGN_KEY", nullptr);
++}
++
++std::string TestKey::Signature(const std::string& entry, const std::string& sha) const {
++    FZ_TRACE();
++    upload::SigningKey k;
++    std::string err;
++    upload::ParseSigningKey(secret, k, err);
++    return "{\"format\":\"formalize-store-signature-1\",\"key\":\"" + publicHex + "\",\"package\":\"" + store::sign::SignHex(k.seed, k.publicKey, store::sign::EntryMessage(entry, sha)) + "\"}";
++}
++
+ void AddStoreSteps() {
+     FZ_TRACE();
+     auto& st = S.steps;
+@@ 523|493
+         DeleteFileW(paths::Support(L"Outbox\\outbox.json").c_str());
+         int polls = 0, gistCalls = 0;
+         std::string pkgSha = upload::Sha512Hex(pkg);
++        const TestKey key;
+         net::TestServer gh([&](const std::string& method, const std::string& path, const std::string& body, int& status, std::string& reply,
+                                std::vector<std::pair<std::string, std::string>>& headers) {
+             status = 200;
+@@ 547|516
+                         "{\"id\":\"e42\",\"name\":\"Swapped\",\"sha512\":\"" + pkgSha + "\",\"package\":\"store/entries/e42/package.zip\"},"
+                         "{\"id\":\"e43\",\"name\":\"Escape\",\"sha512\":\"x\",\"package\":\"../../secrets\"}]}";
+             else if (path == "/T/store/main/store/entries/e41/package.zip") reply.assign(pkg.begin(), pkg.end());
++            else if (path == "/T/store/main/store/entries/e41/signature.json") reply = key.Signature("e41", pkgSha);
+             else if (path == "/T/store/main/store/entries/e42/package.zip") { reply.assign(pkg.begin(), pkg.end()); reply[reply.size() / 2] ^= 1; }
+             else { status = 404; reply = "{}"; }
+         });
+@@ 647|615
+         std::string readBefore;
+         paths::ReadFile(paths::Support(L"Settings\\store_read.json"), readBefore);
+         DeleteFileW(paths::Support(L"Settings\\store_read.json").c_str());
++        const TestKey key;
+         net::TestServer srv([&](const std::string&, const std::string& path, const std::string&, int& status, std::string& reply,
+                                 std::vector<std::pair<std::string, std::string>>&) {
+             status = 200;
+@@ 660|627
+                         std::to_string(pkg.size()) + ",\"package\":\"store/entries/e3/package.zip\",\"preview\":\"store/entries/e3/thumbnail.png\",\"sha512\":\"" + pkgSha + "\"}]}";
+             else if (path.size() > 14 && path.compare(path.size() - 14, 14, "/thumbnail.png") == 0) reply = thumb;
+             else if (path == b + "store/entries/e3/meta.json") reply = R"({"id":"e3","likes":["bob"],"comments":[{"login":"bob","time":"2026-12-22T09:00:00Z","text":"Great **work**! <script>x</script>"}]})";
++            else if (path == b + "store/entries/e3/signature.json") reply = key.Signature("e3", upload::Sha512Hex(pkg));
+             else if (path == b + "store/entries/e3/package.zip") reply.assign(pkg.begin(), pkg.end());
+             else if (path == b + "posts/index.json")
+                 reply = R"({"posts":[{"id":"n1","tree":"News","part":"Designer","title":"The store is open","time":"2026-12-20T12:00:00Z","file":"posts/n1.md","hash":"h1"},
+@file Designer/SelfTestTalk.cpp|new|321|0
+@@ 1|0
++// Self-test steps for the store's people side: messages, feature requests (and "the Designer can't do this
++// yet"), reports of a comment, a message and a user, the Verified badge, trusted Designers; and in the
++// store window: back and forward, the wheel button, Clear all stars, the badge's page and the Inbox's buttons.
++#include "SelfTestKit.h"
++#include "Core/Net.h"
++#include "Core/Paths.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include "Data/UploadRules.h"
++#include "Store/Badge.h"
++#include "Store/Batch.h"
++#include "Store/Fetch.h"
++#include "Store/Package.h"
++#include "Store/Pages.h"
++#include "Store/Protocol.h"
++#include "Ui/Dialogs.h"
++#include "Ui/StorePanel.h"
++#include "Upload/LocalScan.h"
++#include "Upload/identity.h"
++#include "Upload/sha512.h"
++#include "Upload/zip.h"
++#include <algorithm>
++#include <filesystem>
++
++namespace fz::selftest::kit {
++
++namespace {
++void Draw(Panel& p) { FZ_TRACE(); RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW); }
++const Hit* Find(Panel& p, const std::string& id) { FZ_TRACE(); for (auto& h : p.ui.Hits()) if (h.id.rfind(id, 0) == 0) return &h; return nullptr; }
++bool Press(Panel& p, const std::string& id) {
++    FZ_TRACE();
++    Draw(p);
++    for (auto& h : p.ui.Hits()) if (h.id.rfind(id, 0) == 0 && h.enabled) { Click(p, { (h.r.l + h.r.r) / 2, (h.r.t + h.r.b) / 2 }); return true; }
++    return false;
++}
++Json Read(const std::wstring& file) { FZ_TRACE(); std::string t; Json j; paths::ReadFile(file, t); return Json::Parse(t, j) ? j : Json::Object(); }
++std::string Entry(const std::string& id, const std::string& login, int issue, const std::string& likes) {
++    FZ_TRACE();
++    return R"({"id":")" + id + R"(","login":")" + login + R"(","name":"Entry )" + id + R"(","section":"UI","created":"2026-01-01T00:00:00Z","issue":)" + std::to_string(issue) +
++           R"(,"likes":[)" + likes + R"(],"comments":[{"login":"carl","time":"2026-12-01T00:00:00Z","text":"buy gold at my page","issue":77}]})";
++}
++} // namespace
++
++void AddTalkSteps() {
++    FZ_TRACE();
++    auto& st = S.steps;
++
++    st.push_back([] {
++        const upload::Policy* pol = upload::LocalPolicy();
++        const std::wstring root = paths::Join(S.folder, L"Talk"), sd = paths::Join(root, L"store"), ad = paths::Join(root, L"admin");
++        std::error_code ec;
++        std::filesystem::remove_all(root, ec);
++        std::string likes;
++        for (int i = 0; i < 9; ++i) likes += (i ? ",\"fan" : "\"fan") + std::to_string(i) + "\"";
++        for (int i = 1; i <= 3; ++i) paths::WriteFileAtomic((paths::EnsureDir(paths::Join(sd, L"entries\\e" + std::to_wstring(i))), paths::Join(sd, L"entries\\e" + std::to_wstring(i) + L"\\meta.json")), Entry("e" + std::to_string(i), "alice", i, likes));
++        upload::InstallIdentity A, B;
++        std::string err;
++        const bool ids = upload::LoadOrCreateIdentity(Narrow(paths::Join(root, L"idA")), A, err) && upload::LoadOrCreateIdentity(Narrow(paths::Join(root, L"idB")), B, err);
++        int n = 100;
++        auto issue = [&](const upload::InstallIdentity& who, const std::string& login, const std::string& kind, std::map<std::string, std::string> f, const upload::Bytes* zip = nullptr) {
++            store::Action a;
++            a.kind = kind; a.fields = f;
++            if (zip) { a.fields["sha512"] = upload::Sha512Hex(*zip); a.fields["bytes"] = std::to_string(zip->size()); a.fields["gist"] = "g"; }
++            std::string e;
++            store::Sign(who, a, e);
++            store::Issue is;
++            is.number = ++n; is.login = is.gistOwner = login; is.body = store::IssueBody(a);
++            if (zip) is.packageBase64 = store::Base64(*zip);
++            return is;
++        };
++        std::string wrong;
++        auto run = [&](const store::Issue& is, const char* label, const char* says, const char* what) {
++            const auto o = store::RunBatch({ is }, Narrow(sd), Narrow(ad), *pol, TestNow()).outcomes;
++            if (o.size() != 1 || o[0].label != label || o[0].comment.find(says) == std::string::npos) wrong += std::string(what) + " -> " + (o.empty() ? "nothing" : o[0].label + ": " + o[0].comment) + "; ";
++        };
++        // a request to an entry's uploader, one the Designer can't do yet, an answer
++        run(issue(B, "bob", "report", { { "entry", "e1" }, { "type", "request" }, { "reason", "Please add a stance bar" } }), "accepted", "Sent to the uploader", "request");
++        run(issue(A, "alice", "report", { { "message", "101" }, { "type", "cant" }, { "reason", "There is no stance bar widget" } }), "accepted", "once the Designer can", "can't");
++        run(issue(A, "alice", "report", { { "message", "101" }, { "type", "cant" }, { "reason", "again" } }), "rejected", "already waiting", "can't twice");
++        run(issue(B, "bob", "report", { { "message", "999" }, { "reason", "not mine" } }), "rejected", "isn't one of yours", "someone else's message");
++        run(issue(A, "alice", "report", { { "user", "bob" }, { "type", "message" }, { "answers", "101" }, { "reason", "I asked for it" } }), "accepted", "Sent.", "answer");
++        run(issue(A, "alice", "report", { { "user", "nobody" }, { "type", "message" }, { "reason", "hello" } }), "rejected", "no such user", "message to nobody");
++        run(issue(B, "bob", "report", { { "message", "105" }, { "reason", "rude words" } }), "accepted", "Reported", "message report");
++        run(issue(B, "bob", "report", { { "entry", "e1" }, { "comment", "77" }, { "reason", "spam" } }), "accepted", "Reported", "comment report");
++        run(issue(B, "bob", "report", { { "entry", "e1" }, { "comment", "78" }, { "reason", "spam" } }), "rejected", "isn't there", "report of no comment");
++        run(issue(B, "bob", "report", { { "user", "alice" }, { "reason", "copies others" } }), "accepted", "Reported", "user report");
++        const Json a = Read(paths::Join(sd, L"users\\alice.json")), b = Read(paths::Join(sd, L"users\\bob.json"));
++        const bool box = a.Get("inbox").size() == 1 && a.Get("inbox")[0].Get("kind").Str() == "feature request" && a.Get("inbox")[0].Get("state").Str() == "waits for the Designer" &&
++                         b.Get("sent")[0].Get("state").Str() == "waits for the Designer" && b.Get("inbox").size() == 1 && b.Get("inbox")[0].Get("answers").AsInt() == 101;
++        std::string review;
++        paths::ReadFile(paths::Join(ad, L"review.jsonl"), review);
++        const bool seen = review.find("feature request entry e1") != std::string::npos && review.find("designer request 101 of bob entry e1") != std::string::npos &&
++                          review.find("report message 105 of alice") != std::string::npos && review.find("report comment 77 of carl on entry e1") != std::string::npos &&
++                          review.find("buy gold") != std::string::npos && review.find("report user alice") != std::string::npos && review.find("\"message ") == std::string::npos;
++        Check(ids && wrong.empty() && box && seen, "Store: feature requests, answers, \"the Designer can't do this yet\" and reports of a comment, message and user reach who they should; plain messages don't reach the review list",
++              wrong + (box ? "" : "boxes; ") + (seen ? "" : "review: " + review.substr(0, 500)));
++
++        // the badge: refused until the whole list is there; asking gives nothing by itself; given in verified.json
++        wrong.clear();
++        run(issue(B, "bob", "verify", { { "text", "me" } }), "rejected", "[ ] At least 3 entries", "badge without entries");
++        run(issue(A, "alice", "verify", { { "text", "me" } }), "rejected", "[ ] Your About page", "badge without an About page");
++        run(issue(A, "alice", "profile", { { "name", "Alice" }, { "note", "Frames" } }), "accepted", "", "profile");
++        run(issue(A, "alice", "verify", { { "text", "I make frames" } }), "review", "was sent", "badge");
++        run(issue(A, "alice", "verify", { { "text", "I make frames" } }), "rejected", "still waiting", "badge twice");
++        bool none = Read(paths::Join(sd, L"index.json")).Get("verified").size() == 0;
++        for (auto& e : Read(paths::Join(sd, L"index.json")).Get("entries").Items()) none &= !e.Get("verified").AsBool(true);
++        paths::WriteFileAtomic(paths::Join(sd, L"verified.json"), R"({"logins":{"alice":{"since":"2026-12-22T00:00:00Z"}}})");
++        run(issue(A, "alice", "verify", { { "text", "more" } }), "rejected", "already have", "badge when verified");
++        const Json idx = Read(paths::Join(sd, L"index.json"));
++        bool all = idx.Get("verified").size() == 1 && idx.Get("entries").size() == 3;
++        for (auto& e : idx.Get("entries").Items()) all &= e.Get("verified").AsBool(false);
++        Check(wrong.empty() && none && all, "Store: the Verified badge is asked for only with the whole list met, given only through the store's own list, and then stands on every entry",
++              wrong + (none ? "" : "a badge before it was given; ") + (all ? "" : "not on every entry"));
++
++        // a trusted Designer: its uploads carry the badge and its native plugins don't wait; the signature decides, not the name
++        wrong.clear();
++        Json relaxed = rules::Rules();
++        relaxed.Set("ui", Json::Object());
++        relaxed.Set("widgets", Json::Array());
++        rules::SetRulesForTest(&relaxed);
++        const std::wstring pack = paths::Join(root, L"pack");
++        paths::EnsureDir(pack);
++        for (const wchar_t* f : { L"design.fpf", L"thumbnail.png", L"info.txt" }) {
++            std::string x;
++            paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store\\Slant Static"), f), x);
++            paths::WriteFileAtomic(paths::Join(pack, f), x);
++        }
++        paths::WriteFileAtomic(paths::Join(pack, L"Fast.fdpi"), std::string("MZ\x90\0\3\0\0\0", 8) + "a native plugin");
++        const upload::Bytes native = store::ZipPackage(pack);
++        run(issue(B, "bob", "upload", { { "name", "N" } }, &native), "review", "sent for review", "native plugin from anyone");
++        paths::WriteFileAtomic(paths::Join(ad, L"trusted.json"), "{\"ids\":[\"" + B.installId + "\"]}");
++        run(issue(B, "bob", "upload", { { "name", "N" } }, &native), "accepted", "Accepted as entry", "native plugin from a trusted Designer");
++        const std::string mine = "e" + std::to_string(n);
++        bool marked = false;
++        const Json idx2 = Read(paths::Join(sd, L"index.json"));
++        for (auto& e : idx2.Get("entries").Items()) if (e.Get("id").Str() == mine) marked = e.Get("verified").AsBool(false);
++        rules::SetRulesForTest(nullptr);
++        Check(wrong.empty() && marked, "Store: a trusted Designer's upload carries the badge and its plugin doesn't wait; anyone else's still does", wrong + (marked ? "" : "no badge on " + mine));
++    });
++
++    // The window
++    st.push_back([] {
++        const std::wstring readFile = paths::Support(L"Settings\\store_read.json"), seenFile = paths::Support(L"Settings\\store_seen.json"), tokenFile = paths::Support(L"Settings\\github.bin"),
++                           boxFile = paths::Support(L"Outbox\\outbox.json");
++        std::map<std::wstring, std::string> was;
++        for (auto& f : { readFile, seenFile, tokenFile, boxFile }) { std::string t; if (paths::ReadFile(f, t)) was[f] = t; DeleteFileW(f.c_str()); }
++        std::string sent;
++        const std::string pic(2000, 'x');
++        net::TestServer srv([&](const std::string& method, const std::string& path, const std::string& body, int& status, std::string& reply, std::vector<std::pair<std::string, std::string>>&) {
++            status = 200;
++            const std::string b = "/S/store/main/";
++            if (path == b + "store/index.json") {
++                reply = "{\"format\":\"formalize-store-index-1\",\"verified\":[\"alice\"],\"entries\":[";
++                for (int i = 1; i <= 40; ++i) reply += (i > 1 ? "," : "") + std::string("{\"id\":\"e") + std::to_string(i) + "\",\"name\":\"Pack " + std::to_string(i) + "\",\"section\":\"UI\",\"login\":\"" + (i % 2 ? "alice" : "bob") +
++                    "\",\"verified\":" + (i % 2 ? "true" : "false") + ",\"likes\":3,\"updated\":\"2026-12-21T10:00:00Z\",\"created\":\"2026-11-01T10:00:00Z\",\"package\":\"store/entries/e" + std::to_string(i) + "/package.zip\",\"sha512\":\"x\"}";
++                reply += "]}";
++            }
++            else if (path == b + "store/entries/e1/meta.json") reply = R"({"id":"e1","likes":[],"comments":[{"login":"carl","time":"2026-12-22T09:00:00Z","text":"buy gold","issue":77}]})";
++            else if (path == b + "posts/index.json") reply = R"({"posts":[{"id":"zz1","tree":"News","part":"Author Projects","title":"One","time":"2026-12-20T12:00:00Z","file":"posts/zz1.md","hash":"h"}]})";
++            else if (path == b + "posts/zz1.md") reply = "# One\nWords.\n";
++            else if (path == b + "store/files/one.bin") reply = pic;
++            else if (path == "/login/device/code") reply = R"({"device_code":"d","user_code":"X","verification_uri":"https://github.com/login/device","interval":1})";
++            else if (path == "/login/oauth/access_token") reply = R"({"access_token":"t"})";
++            else if (path == "/user") reply = R"({"login":"bob"})";
++            else if (path == "/repos/S/store/issues" && method == "POST") { Json j; Json::Parse(body, j); sent += j.Get("body").Str(); status = 201; reply = R"({"number":9})"; }
++            else if (path == b + "store/users/bob.json")
++                reply = R"({"login":"bob","profile":{"name":"Bob","note":"Bars"},"inbox":[{"id":5,"kind":"feature request","from":"dora","to":"bob","entry":"e2","name":"Pack 2","text":"Add a stance bar","time":"2026-12-22T10:00:00Z"}],"sent":[],"mentions":[]})";
++            else { status = 404; reply = "{}"; }
++        });
++        store::Config cfg;
++        cfg.repo = "S/store"; cfg.branch = "main"; cfg.clientId = "c";
++        const std::string base = cfg.rawBase = cfg.apiBase = cfg.webBase = "http://127.0.0.1:" + std::to_string(srv.Port());
++        store::SetConfigForTest(&cfg);
++        StorePanel& sp = Store();
++        auto wait = [&] {
++            const ULONGLONG until = GetTickCount64() + 8000;
++            Draw(sp);
++            while (store::pages::Busy() && GetTickCount64() < until) { Sleep(5); store::pages::Pump(); }
++            Draw(sp);
++        };
++        // one file through the background script, and nothing that isn't a plain address
++        std::string data, err;
++        int calls = 0;
++        const bool got = store::GetFile(base + "/S/store/main/store/files/one.bin", 2000, 1 << 20, data, err, [&](const net::Progress&) { ++calls; }) && data == pic && calls > 0 && store::LastWay() == "script";
++        std::string e2, e3, e4;
++        const bool gone = !store::GetFile(base + "/S/store/main/store/files/none.bin", 0, 1 << 20, data, e2) && e2.find("doesn't have") != std::string::npos;
++        const bool big = !store::GetFile(base + "/S/store/main/store/files/one.bin", 0, 100, data, e3) && e3.find("larger") != std::string::npos;
++        const bool plain = !store::GetFile("https://example.com/a&calc.exe", 0, 100, data, e4) && !store::PlainUrl("https://x.y/%25PATH%25") && !store::PlainUrl("file:///c:/x") && !store::PlainUrl("https://x.y/a\"b");
++        int left = 0;
++        std::error_code ec;
++        for (auto& f : std::filesystem::directory_iterator(paths::Support(L"Downloads"), ec)) left += f.path().extension() == L".part";
++        Check(got && gone && big && plain && left == 0, "Store: a download is a background script that fetches one file; a missing, too large or odd address is refused and nothing is left behind",
++              "way=" + store::LastWay() + " " + err + "; " + e2 + "; " + e3 + "; left " + std::to_string(left));
++
++        sp.index_.clear();
++        sp.trail_.clear(); sp.at_ = -1;
++        ShowWindow(sp.hwnd(), SW_SHOW);
++        sp.Open(S.win->hwnd());
++        wait(); wait();
++        store::DeviceCode dc;
++        std::string who;
++        store::StartLogin(dc, err);
++        store::PollLogin(dc, who, err);
++        sp.LoadAccount();
++        sp.section_ = "All"; sp.sort_ = "A-Z"; sp.search_.clear();
++        sp.Go(StorePanel::Page::Generated);
++        wait();
++
++        // back and forward with the mouse's side buttons, to the same place on the page
++        const Vec2 mid{ sp.Client().W() / 2, sp.Client().H() / 2 };
++        auto side = [&](int button) { Mouse(sp, WM_XBUTTONDOWN, mid, MAKEWPARAM(0, button)); Mouse(sp, WM_XBUTTONUP, mid, MAKEWPARAM(0, button)); wait(); Draw(sp); };
++        sp.Scroll(500);
++        Draw(sp);
++        const double down = sp.Here().scroll;
++        sp.OpenEntry("e1"); wait();
++        sp.OpenUser("alice"); wait();
++        sp.Go(StorePanel::Page::Home); sp.tree_ = "News"; sp.part_ = "Author Projects"; sp.ClosePost(); wait();
++        sp.OpenPost("zz1"); wait();
++        std::string walk;
++        auto at = [&](bool ok, const char* what) { if (!ok) walk += std::string(what) + "; "; };
++        side(XBUTTON1); at(sp.Current() == StorePanel::Page::Home && sp.postId_.empty(), "post list");
++        while (sp.Current() == StorePanel::Page::Home && sp.at_ > 0) side(XBUTTON1);
++        at(sp.Current() == StorePanel::Page::User && sp.user_ == "alice", "user");
++        side(XBUTTON1); at(sp.Current() == StorePanel::Page::Entry && sp.entryId_ == "e1" && sp.comments_.size() == 1, "entry");
++        side(XBUTTON1); at(sp.Current() == StorePanel::Page::Generated && down > 400 && std::fabs(sp.Here().scroll - down) < 1, "list where it was left");
++        side(XBUTTON2); at(sp.Current() == StorePanel::Page::Entry, "forward");
++        side(XBUTTON2); at(sp.Current() == StorePanel::Page::User, "forward again");
++        side(XBUTTON1); sp.Go(StorePanel::Page::MyStuff); Draw(sp);
++        at(!sp.Step(1), "somewhere new ends the way ahead");
++        Check(walk.empty(), "Store: Mouse Button 4 and 5 go back and forward through pages, entries, users and posts, to where each was left", walk + "scroll " + std::to_string(down) + " / " + std::to_string(sp.Here().scroll));
++
++        // the wheel button on a long page: click, move, it runs; a click ends it; held and dragged, letting go ends it
++        sp.Go(StorePanel::Page::Generated); Draw(sp);
++        Mouse(sp, WM_MBUTTONDOWN, mid, MK_MBUTTON);
++        Mouse(sp, WM_MBUTTONUP, mid);
++        const bool on = sp.wheel_.On();
++        Mouse(sp, WM_MOUSEMOVE, { mid.x, mid.y + 120 });
++        for (int i = 0; i < 6; ++i) { Sleep(20); SendMessageW(sp.hwnd(), WM_TIMER, 0xA5C, 0); }
++        const double ran = sp.Here().scroll;
++        Draw(sp);
++        Shot("store_wheel_button", sp.hwnd());
++        Mouse(sp, WM_MOUSEMOVE, { mid.x, mid.y - 200 });
++        for (int i = 0; i < 6; ++i) { Sleep(20); SendMessageW(sp.hwnd(), WM_TIMER, 0xA5C, 0); }
++        const double back = sp.Here().scroll;
++        const auto page = sp.Current();
++        Mouse(sp, WM_LBUTTONDOWN, mid, MK_LBUTTON);
++        Mouse(sp, WM_LBUTTONUP, mid);
++        const bool off = !sp.wheel_.On() && sp.Current() == page;   // the click only ends it
++        Mouse(sp, WM_MBUTTONDOWN, mid, MK_MBUTTON);
++        Mouse(sp, WM_MOUSEMOVE, { mid.x, mid.y + 60 }, MK_MBUTTON);
++        Mouse(sp, WM_MBUTTONUP, { mid.x, mid.y + 60 });
++        const bool held = !sp.wheel_.On();
++        Check(on && ran > 30 && back < ran && off && held, "Store: the wheel button scrolls every page: faster the further the mouse is from the ring, ended by a click or by letting go",
++              "on " + std::to_string(on) + " ran " + std::to_string(ran) + " back " + std::to_string(back) + " off " + std::to_string(off) + " held " + std::to_string(held));
++
++        // every star off with one button
++        sp.Go(StorePanel::Page::Home); sp.tree_ = "News"; sp.part_ = "Designer"; sp.ClosePost();
++        wait();
++        const int before = sp.Stars();
++        Shot("store_stars_before", sp.hwnd());
++        const bool pressed = Press(sp, "btn:Clear all stars");
++        Draw(sp);
++        const Hit* again = Find(sp, "btn:Clear all stars");
++        Shot("store_stars_after", sp.hwnd());
++        Check(before >= (int)sp.posts_.size() && pressed && sp.Stars() == 0 && again && !again->enabled && !store::pages::AnyNew(sp.posts_, "Change Log") && StorePanel::Seen("inbox") == 1,
++              "Store: Clear all stars on Home takes every red star off, the account's too", std::to_string(before) + " before, " + std::to_string(sp.Stars()) + " after");
++
++        // the badge beside names, its page, the Inbox's buttons and what they send
++        sp.Go(StorePanel::Page::Account); sp.accountTab_ = "Verified Badge";
++        wait();
++        const Hit* ask = Find(sp, "btn:Ask for the Verified badge");
++        const bool locked = ask && !ask->enabled;   // (bob has the whole list)
++        Shot("store_badge", sp.hwnd());
++        dialogs::g_testTexts = { L"I make bars" };
++        const bool asked = Press(sp, "btn:Ask for the Verified badge");
++        wait();
++        const bool warned = dialogs::g_testLastPrompt.find(L"anyone can fetch it and read it") != std::wstring::npos;
++        sp.accountTab_ = "Inbox";
++        wait();
++        Shot("store_inbox_buttons", sp.hwnd());
++        dialogs::g_testTexts = { L"There is no stance bar" };
++        const bool cant = Press(sp, "btn:The Designer can't do this yet");
++        wait();
++        dialogs::g_testTexts = { L"On its way" };
++        const bool answer = Press(sp, "btn:Answer");
++        wait();
++        sp.OpenEntry("e1"); wait();
++        Shot("store_entry_people", sp.hwnd());
++        dialogs::g_testTexts = { L"spam" };
++        const bool flag = Press(sp, "flag:77");
++        wait();
++        dialogs::g_testTexts = { L"A stance bar please" };
++        const bool request = Press(sp, "btn:Ask for a feature");
++        wait();
++        sp.OpenUser("alice"); wait();
++        Shot("store_user_people", sp.hwnd());
++        dialogs::g_testTexts = { L"copies" };
++        const bool report = Press(sp, "btn:Report this user");
++        wait();
++        dialogs::g_testTexts.clear();
++        std::string lacks;
++        for (const char* k : { "\"verify\"", "\"cant\"", "\"answers\": \"5\"", "\"comment\": \"77\"", "\"request\"", "\"user\": \"alice\"" }) if (sent.find(k) == std::string::npos) lacks += std::string(k) + " ";
++        Check(!locked && asked && warned && cant && answer && flag && request && report && lacks.empty() && sp.Verified("alice") && !sp.Verified("bob"),
++              "Store: the badge's page, the Inbox's Answer and \"The Designer can't do this yet\", and every report and request button send what they say; each says first that it is public",
++              std::string(locked ? "badge locked; " : "") + (asked ? "" : "ask; ") + (warned ? "" : "no warning; ") + (cant ? "" : "can't; ") + (answer ? "" : "answer; ") + (flag ? "" : "flag; ") + (request ? "" : "request; ") +
++              (report ? "" : "report; ") + "not sent: " + lacks);
++
++        store::SignOut();
++        for (auto& f : { readFile, seenFile, tokenFile, boxFile }) { DeleteFileW(f.c_str()); if (was.count(f)) paths::WriteFileAtomic(f, was[f]); }
++        sp.index_.clear(); sp.verified_.clear(); sp.me_ = Json::Object(); sp.badges_ = Json::Object();
++        sp.posts_ = store::pages::ShippedPosts();
++        sp.trail_.clear(); sp.at_ = -1;
++        sp.accountTab_ = "About"; sp.sort_ = "Recent";
++        sp.Go(StorePanel::Page::Generated);
++        ShowWindow(sp.hwnd(), SW_HIDE);
++        store::SetConfigForTest(nullptr);
++        srv.Stop();
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestTools.cpp|changed|25|5
+@@ 62|62
+               std::string(zoomed ? "" : "no zoom ") + (middle ? "" : "no middle pan ") + (nav ? "" : "no Navigate pan ") + (reset ? "" : "no reset"));
+     });
+ 
+>    // 1.2 Snapping: always onto the nearest step, each direction on its own; visible marks pull within the tolerance;
+<    // 1.2 Snapping: "+" marks within 3 screen px, Shift = free, separate width/height with link, 0 = off, on/off.
++    // Shift = free, separate width/height with link, 0 = off, on/off. Then with a real drag.
+     st.push_back([&] {
+         Options& o = app().opt;
+         Options keep = o;
+         o.snapOn = true; o.snapW = 100; o.snapH = 100; o.snapLink = true; o.snapTolerance = 3;   // marks far apart at any zoom
+         double px = 1.0 / c.zoom;                       // one screen pixel in world units
+         bool closeBy = Near(c.Snap({ 100 + 2 * px, 200 - 2 * px }, 0), { 100, 200 }, 1e-6);
+>        bool farAway = Near(c.Snap({ 140, 260 }, 0), { 100, 300 }, 1e-6) && Near(c.Snap({ 100 + 20 * px, 249 }, 0), { 100, 200 }, 1e-6);
+<        Vec2 far0{ 100 + 4.5 * px, 200 };
+-        bool farAway = Near(c.Snap(far0, 0), far0, 1e-6);
+         bool shift = Near(c.Snap({ 100 + 2 * px, 200 }, (int)Mods::Shift), { 100 + 2 * px, 200 }, 1e-6);
+         o.snapLink = false; o.snapH = 250;
+         bool sepY = Near(c.Snap({ 100, 250 + 2 * px }, 0), { 100, 250 }, 1e-6);
+>        bool notOnY = std::fabs(c.Snap({ 100, 200 }, 0).y - 250) < 1e-6;   // (the height's own steps)
+<        bool notOnY = std::fabs(c.Snap({ 100, 125 + 2 * px }, 0).y - (125 + 2 * px)) < 1e-6;
+         o.snapW = 0;
+         bool zeroOff = std::fabs(c.Snap({ 100 + 2 * px, 250 }, 0).x - (100 + 2 * px)) < 1e-6;
+         o.snapW = 100; o.snapOn = false;
+         bool off = Near(c.Snap({ 100 + 2 * px, 200 }, 0), { 100 + 2 * px, 200 }, 1e-6);
+         o = keep;
+>        // with the real mouse: what is drawn and what is dragged lands on the grid, wherever the pointer was
+<        Check(closeBy && farAway && shift, "Snap: to a \"+\" within 3 px, not further, Shift turns it off",
++        o.snapOn = true; o.snapW = 30; o.snapLink = true;
++        app().SelectNone();
++        app().SetTool(ToolId::Draw);
++        Click(c, W(1507, 893)); Click(c, W(1571, 931));
++        app().ActiveTool()->Key(c, VK_RETURN, 0, true);
++        Node* line = app().Primary();
++        const auto on = [&](Vec2 p) { return Near({ std::round(p.x / 30) * 30, std::round(p.y / 30) * 30 }, p, 1e-6); };
++        const bool drawn = line && line->shape && line->shape->points.size() == 2 && on(line->shape->points[0].p) && on(line->shape->points[1].p);
++        bool dragged = false;
++        if (drawn) {
++            app().SetTool(ToolId::Select);
++            const Vec2 m = (line->shape->points[0].p + line->shape->points[1].p) * 0.5, was = line->shape->points[0].p;
++            Drag(c, W(m.x, m.y), W(m.x + 47, m.y - 38));
++            line = app().Primary();
++            dragged = line && line->shape && on(line->shape->points[0].p) && Dist(line->shape->points[0].p, was) > 20;
++        }
++        if (line) app().DeleteSelection();
++        o = keep;
++        Check(drawn && dragged, "Snap: what is drawn or dragged with the mouse lands on the grid", std::string(drawn ? "" : "drawn ") + (dragged ? "" : "dragged"));
++        Check(closeBy && farAway && shift, "Snap: from anywhere to the nearest step, Shift turns it off",
+               std::string(closeBy ? "" : "near ") + (farAway ? "" : "far ") + (shift ? "" : "shift"));
+         Check(sepY && notOnY && zeroOff && off, "Snap: separate width and height, 0 = off, Grid Snap off",
+               std::string(sepY ? "" : "sepY ") + (notOnY ? "" : "notOnY ") + (zeroOff ? "" : "zeroOff ") + (off ? "" : "off"));
+@file Designer/Store/Badge.cpp|new|41|0
+@@ 1|0
++// The Verified badge's list (see Badge.h).
++#include "Store/Badge.h"
++#include "Core/Trace.h"
++
++namespace fz::store::badge {
++
++std::vector<Criterion> Check(const Facts& f, const Json& v) {
++    FZ_TRACE();
++    std::vector<Criterion> out;
++    const Json& c = v.Get("criteria");
++    auto number = [&](const char* id, int usual, int have, const std::string& before, const std::string& after) {
++        Criterion x;
++        x.id = id;
++        x.need = c.Get(id).AsInt(usual);
++        x.have = have;
++        x.met = have >= x.need;
++        x.text = before + std::to_string(x.need) + after;
++        if (x.need > 0) out.push_back(x);
++    };
++    auto rule = [&](const char* id, const char* text, bool met) { out.push_back({ id, text, 1, met ? 1 : 0, met }); };
++    number("uploads", 3, f.uploads, "At least ", " entries of your own in the store");
++    number("likes", 25, f.likes, "At least ", " likes from others on them");
++    number("days", 30, f.days, "Your first entry has been in the store for ", " days");
++    rule("about", "Your About page has a name and a note, so people know who made it", f.about);
++    rule("banned", "No ban on you or on one of your entries", !f.banned);
++    rule("names", "No name change is waiting for you", !f.renaming);
++    return out;
++}
++
++bool AllMet(const std::vector<Criterion>& c) { FZ_TRACE(); for (auto& x : c) if (!x.met) return false; return true; }
++
++std::string InWords(const std::vector<Criterion>& c) {
++    FZ_TRACE();
++    std::string s;
++    for (auto& x : c) s += std::string(s.empty() ? "" : "\n") + (x.met ? "[x] " : "[ ] ") + x.text + (x.need > 1 ? " (" + std::to_string(x.have) + ")" : "");
++    return s;
++}
++
++bool Has(const Json& v, const std::string& login) { FZ_TRACE(); return !login.empty() && v.Get("logins").Get(login).IsObject(); }
++
++} // namespace fz::store::badge
+@file Designer/Store/Badge.h|new|26|0
+@@ 1|0
++// The Verified badge: what it takes to ask for one. Asking is all this does; the store's author decides,
++// and a badge never lets anything into the store unchecked. The store can change the numbers
++// (store/verified.json: "criteria"), and lists who has the badge ("logins").
++#pragma once
++#include "Core/Json.h"
++#include <string>
++#include <vector>
++
++namespace fz::store::badge {
++
++struct Facts {
++    int uploads = 0, likes = 0, days = 0;   // entries in the store, likes others gave them, days since the first one
++    bool banned = false, renaming = false, about = false;   // about: a name and a note on the About page
++};
++struct Criterion {
++    std::string id, text;   // "Three uploads in the store"
++    int need = 0, have = 0;
++    bool met = false;
++};
++// verified: store/verified.json (an empty object: the usual numbers).
++std::vector<Criterion> Check(const Facts& f, const Json& verified);
++bool AllMet(const std::vector<Criterion>& c);
++std::string InWords(const std::vector<Criterion>& c);   // one line each, for the store's author
++bool Has(const Json& verified, const std::string& login);
++
++} // namespace fz::store::badge
+@file Designer/Store/Batch.cpp|changed|149|31
+@@ 5|5
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Doc/Document.h"
++#include "Store/Badge.h"
+ #include "Store/Meta.h"
+ #include "Store/Protocol.h"
+ #include "Store/Signing.h"
+@@ 70|69
+ 
+ struct State {
+     fs::path store, admin;
+>    Json parts, keys, bans, index, renames, verified;   // renames: the Formalize Manager's forced name changes
+<    Json parts, keys, bans, index, renames;   // renames: the Formalize Manager's forced name changes
++    std::set<std::string> trusted;                      // Designer IDs whose uploads carry the badge
+     std::set<std::string> nonces, malicious, removed;   // removed: content the Formalize Manager took out
+     std::string now;
+     long long nowS = 0;
+     bool storeChanged = false, adminChanged = false;
+     std::string newNonces, review, log;
++    bool trusting = false;   // this upload comes from a trusted Designer
+     int approving = 0;   // the Formalize Manager approves this quarantined issue: its native plugins may go in
+     upload::Bytes signSeed, signPub;   // the store's signing key (FZ_STORE_SIGN_KEY), when set up
+     bool canSign = false;
+@@ 201|198
+             upload::Bytes b;
+             upload::ExtractZipEntry(raw, e, b, nr);
+             if (ends(".fdpi") || ends(".fbpi") || ends(".dll")) {
+>                if (!s.approving && !s.trusting) {
+<                if (!s.approving) {
+                     review = true;
+                     why = "\n- NATIVE_PLUGIN: " + e.name + " (native plugins wait in quarantine for review)";
+                     return "native plugins are never approved automatically; it was sent for review";
+@@ 397|394
+     s.adminChanged = true;
+ }
+ 
++// What the badge's list is checked against.
++badge::Facts FactsOf(const State& s, const Json& user) {
++    FZ_TRACE();
++    const std::string login = user.Get("login").Str();
++    badge::Facts f;
++    f.banned = Banned(s, "logins", login) != nullptr;
++    f.renaming = s.renames.Get("logins").Get(login).IsObject();
++    f.about = !user.Get("profile").Get("name").Str().empty() && !user.Get("profile").Get("note").Str().empty();
++    std::error_code ec;
++    for (auto& d : fs::directory_iterator(s.store / "entries", ec)) {
++        const Json m = ReadJson(d.path() / "meta.json", Json::Object());
++        if (m.Get("login").Str() != login) continue;
++        const std::string id = m.Get("id").Str();
++        if (Banned(s, "entries", id)) { f.banned = true; continue; }
++        if (s.renames.Get("entries").Get(id).IsObject()) f.renaming = true;
++        if (m.Get("store_made").AsBool(false)) continue;   // (put together from others' parts)
++        ++f.uploads;
++        for (auto& l : m.Get("likes").Items()) if (l.Str() != login) ++f.likes;
++        const long long at = Seconds(m.Get("created").Str());
++        if (at > 0) f.days = std::max(f.days, (int)((s.nowS - at) / 86400));
++    }
++    return f;
++}
++
++// Bug reports, feature requests and plain messages: into the receiver's Inbox and the sender's Sent. These
++// files are public (the Designer says so wherever something is written).
++Outcome SendMessage(State& s, const Issue& is, const Action& a, const Json& m) {
++    FZ_TRACE();
++    Outcome o;
++    o.number = is.number;
++    auto F = [&](const char* k) { auto it = a.fields.find(k); return it == a.fields.end() ? std::string() : it->second; };
++    auto reject = [&](const std::string& why) { o.comment = "Not accepted: " + why; o.label = "rejected"; return o; };
++    const std::string type = F("type"), id = F("entry"), text = OneLine(F("reason"), 1000);
++    const std::string kind = type == "bug" ? "bug report" : type == "request" ? "feature request" : "message";
++    const std::string to = m.IsObject() ? m.Get("login").Str() : F("user");
++    if (!id.empty() && !m.IsObject()) return reject("there is no entry " + upload::Quote(id));
++    std::error_code ec;
++    if (!SafeLogin(to) || (!m.IsObject() && !fs::exists(s.store / "users" / fs::u8path(to + ".json"), ec))) return reject("there is no such user in the store");
++    if (text.size() < 3) return reject("there is nothing in it");
++    Json msg = Json::Object();
++    msg.Set("id", is.number);
++    msg.Set("kind", kind);
++    msg.Set("from", is.login);
++    msg.Set("to", to);
++    msg.Set("entry", id);
++    msg.Set("text", text);
++    msg.Set("element", OneLine(F("element"), 200));
++    msg.Set("element_id", OneLine(F("element_id"), 8));
++    std::string att = F("attached");   // an attached Formalize report keeps its lines (plain text, at most 4000 characters)
++    for (char& c : att) if ((unsigned char)c < 32 && c != '\n') c = ' ';
++    if (att.size() > 4000 || !upload::ValidUtf8(att)) att.clear();
++    msg.Set("attached", att);
++    msg.Set("name", m.IsObject() ? m.Get("name").Str() : "");
++    msg.Set("time", s.now);
++    if (!F("answers").empty() && F("answers").size() < 12) msg.Set("answers", std::atoi(F("answers").c_str()));
++    Json owner = User(s, to);
++    Append(owner, "inbox", msg);
++    SaveUser(s, owner);
++    Json me = User(s, is.login);
++    Append(me, "sent", msg);
++    SaveUser(s, me);
++    // the Formalize Manager gets reports and requests, not what people write each other
++    if (type != "message") Review(s, is.number, is.login, kind + (id.empty() ? " user " + to : " entry " + id), text);
++    o.accepted = true; o.label = "accepted"; o.comment = m.IsObject() ? "Sent to the uploader." : "Sent.";
++    return o;
++}
++
++// About one message of your own Inbox or Sent: a report, or "the Designer can't do this yet" on a request.
++Outcome AboutMessage(State& s, const Issue& is, const Action& a) {
++    FZ_TRACE();
++    Outcome o;
++    o.number = is.number;
++    auto F = [&](const char* k) { auto it = a.fields.find(k); return it == a.fields.end() ? std::string() : it->second; };
++    auto reject = [&](const std::string& why) { o.comment = "Not accepted: " + why; o.label = "rejected"; return o; };
++    Json me = User(s, is.login);
++    const std::string number = F("message"), why = OneLine(F("reason"), 1000);
++    const bool cant = F("type") == "cant";
++    Json msg;
++    for (const char* list : { "inbox", "sent" })
++        for (auto& x : me.Get(list).Items()) if (std::to_string(x.Get("id").AsInt()) == number && (!cant || std::string(list) == "inbox")) msg = x;
++    if (!msg.IsObject()) return reject("that message isn't one of yours");
++    const std::string from = msg.Get("from").Str(), entry = msg.Get("entry").Str(), quote = "\"" + msg.Get("text").Str() + "\"";
++    const std::string at = entry.empty() ? " user " + from : " entry " + entry;
++    if (!cant) {
++        if (why.size() < 3) return reject("a report needs a reason");
++        Review(s, is.number, is.login, "report message " + number + " of " + from + at, quote + "\n" + why);
++        o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
++        return o;
++    }
++    if (msg.Get("kind").Str() != "feature request") return reject("only a feature request can wait for the Designer");
++    if (!msg.Get("state").Str().empty()) return reject("this request is already waiting for the Designer");
++    // both sides see that it waits for the Designer
++    auto mark = [&](Json u, const char* list) {
++        for (auto& kv : u.Members())
++            if (kv.first == list) for (auto& x : kv.second.Items()) if (std::to_string(x.Get("id").AsInt()) == number) x.Set("state", "waits for the Designer");
++        SaveUser(s, u);
++    };
++    mark(me, "inbox");
++    mark(User(s, from), "sent");
++    Review(s, is.number, is.login, "designer request " + number + " of " + from + at, quote + "\n" + why);
++    o.accepted = true; o.label = "accepted"; o.comment = "Sent to Formalize's author. You get a message once the Designer can do it.";
++    return o;
++}
++
+ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
+     FZ_TRACE();
+     Outcome o;
+@@ 585|478
+         o.accepted = true; o.label = "accepted"; o.comment = "Your About page was updated.";
+         return o;
+     }
++    if (a.kind == "verify") {
++        if (badge::Has(s.verified, is.login)) return reject("you already have the Verified badge");
++        const Json u = User(s, is.login);
++        if (u.Get("badge").Get("state").Str() == "asked") return reject("your request for the badge is still waiting");
++        const auto list = badge::Check(FactsOf(s, u), s.verified);
++        if (!badge::AllMet(list)) return reject("not everything on the badge's list is there yet:\n" + badge::InWords(list));
++        Review(s, is.number, is.login, "verified badge user " + is.login, badge::InWords(list) + "\n" + OneLine(F("text"), 1000));
++        Json n = u, b = Json::Object();
++        b.Set("state", "asked");
++        b.Set("time", s.now);
++        n.Set("badge", b);
++        SaveUser(s, n);
++        o.accepted = true; o.label = "review"; o.comment = "Your request for the Verified badge was sent to the store's author.";
++        return o;
++    }
+     if (a.kind == "appeal") {
+         const Json* b = !F("entry").empty() ? Banned(s, "entries", F("entry")) : bl ? bl : bi;
+         if (!b) return reject("there is no ban to appeal");
+@@ 621|499
+         }
+         if (Banned(s, "entries", id)) return reject("this entry is banned", "banned");
+         Checked c;
++        s.trusting = s.trusted.count(a.designerId) > 0;   // (the request is signed by it: nobody else can say so)
+         bool malicious = false, review = false;
+         std::string why;
+         std::string bad = CheckPackage(s, policy, is.packageBase64, F("sha512"), c, malicious, review, why);
+@@ 706|583
+         for (auto& e : madeFrom) from.Push(e);
+         m.Set("made_from", from);
+         m.Set("issue", is.number);
++        m.Set("verified", s.trusting);
+         if (a.kind == "update") FreeParts(s, id);
+         ClaimParts(s, is.login, id, c);
+         WritePackage(s, id, c);
+@@ 766|642
+     }
+     std::string id = F("entry");
+     Json m = id.empty() ? Json() : Meta(s, id);
++    if (a.kind == "report" && (F("type") == "bug" || F("type") == "request" || F("type") == "message")) return SendMessage(s, is, a, m);
++    if (a.kind == "report" && !F("message").empty()) return AboutMessage(s, is, a);
++    if (a.kind == "report" && !F("comment").empty()) {
++        if (!m.IsObject()) return reject("there is no entry " + upload::Quote(id));
++        if (OneLine(F("reason"), 1000).size() < 3) return reject("a report needs a reason");
++        for (auto& c : m.Get("comments").Items()) {
++            if (std::to_string(c.Get("issue").AsInt()) != F("comment")) continue;
++            Review(s, is.number, is.login, "report comment " + F("comment") + " of " + c.Get("login").Str() + " on entry " + id,
++                   "\"" + OneLine(c.Get("text").Str(), 600) + "\"\n" + OneLine(F("reason"), 1000));
++            o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
++            return o;
++        }
++        return reject("that comment isn't there (any more)");
++    }
+     if (a.kind == "report") {
+         if (!m.IsObject() && F("user").empty()) return reject("nothing to report");
+         if (OneLine(F("reason"), 1000).size() < 3) return reject("a report needs a reason");
+>        Review(s, is.number, is.login, "report " + (id.empty() ? "user " + OneLine(F("user"), 40) : "entry " + id), OneLine(F("reason"), 1000));
+<        Review(s, is.number, is.login, (F("type") == "bug" ? "bug report " : "report ") + (id.empty() ? "user " + OneLine(F("user"), 40) : "entry " + id),
+>        o.accepted = true; o.label = "accepted"; o.comment = "Reported. Thank you.";
+<               OneLine(F("reason"), 1000));
+-        if (F("type") == "bug" && m.IsObject()) {
+-            // a bug report or missing feature goes to the uploader's Inbox (not a private chat)
+-            Json msg = Json::Object();
+-            msg.Set("kind", "bug report");
+-            msg.Set("from", is.login);
+-            msg.Set("to", m.Get("login").Str());
+-            msg.Set("entry", id);
+-            msg.Set("text", OneLine(F("reason"), 1000));
+-            msg.Set("element", OneLine(F("element"), 200));
+-            msg.Set("element_id", OneLine(F("element_id"), 8));
+-            {
+-                // an attached Formalize report keeps its lines (plain text, at most 4000 characters)
+-                std::string att = F("attached");
+-                for (char& c : att) if ((unsigned char)c < 32 && c != '\n') c = ' ';
+-                if (att.size() > 4000 || !upload::ValidUtf8(att)) att.clear();
+-                msg.Set("attached", att);
+-            }
+-            msg.Set("name", m.Get("name").Str());
+-            msg.Set("time", s.now);
+-            Json owner = User(s, m.Get("login").Str());
+-            Append(owner, "inbox", msg);
+-            SaveUser(s, owner);
+-            Json me = User(s, is.login);
+-            Append(me, "sent", msg);
+-            SaveUser(s, me);
+-        }
+-        o.accepted = true; o.label = "accepted"; o.comment = F("type") == "bug" ? "Sent to the uploader." : "Reported. Thank you.";
+         return o;
+     }
+     if (!m.IsObject()) return reject("there is no entry " + upload::Quote(id));
+@@ 876|765
+                                "components", "frames", "store_made", "made_from" })
+             e.Set(k, m.Get(k));
+         e.Set("views", (int)m.Get("viewers").size());
++        e.Set("verified", m.Get("verified").AsBool(false) || badge::Has(s.verified, m.Get("login").Str()));
+         std::string display = User(s, m.Get("login").Str()).Get("display").Str();
+         e.Set("author", display.empty() ? m.Get("login").Str() : display);
+         e.Set("downloads", (int)m.Get("downloaders").size());
+@@ 892|780
+     idx.Set("updated", s.now);
+     // the live scan policy's version: a Designer that has another fetches store/policy.json
+     idx.Set("policy_version", ReadJson(s.store / "policy.json", Json::Object()).Get("policy_version").Str());
++    Json have = Json::Array();
++    for (auto& kv : s.verified.Get("logins").Members()) have.Push(kv.first);
++    idx.Set("verified", have);
+     idx.Set("entries", list);
+     WriteText(s.store / "index.json", idx.Dump(true) + "\n");
+ }
+@@ 973|858
+     s.keys = ReadJson(s.store / "keys.json", Json::Object());
+     s.bans = ReadJson(s.admin / "bans.json", Json::Object());
+     s.renames = ReadJson(s.store / "renames.json", Json::Object());
++    s.verified = ReadJson(s.store / "verified.json", Json::Object());
++    const Json trusted = ReadJson(s.admin / "trusted.json", Json::Object());
++    for (auto& id : trusted.Get("ids").Items()) s.trusted.insert(id.Str());
+     for (const std::string& l : Split(ReadText(s.admin / "nonces.txt"), '\n')) if (!l.empty()) s.nonces.insert(l);
+     for (std::string l : Split(ReadText(s.admin / "malicious.txt"), '\n')) {
+         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+@file Designer/Store/Batch.h|changed|3|0
+@@ 10|10
+ //   keys.json                      Designer ID -> public key and GitHub login (linked)
+ //   users/<login>.json             About page: profile, likes and comments given, mentions, inbox, sent
+ //   bans.json                      which logins / entries are banned and whether that can be appealed
++//   verified.json                  who has the Verified badge, and what it takes to ask for one (Store/Badge.h)
+ //   renames.json                   name changes the Formalize Manager asked for: { logins: {}, entries: {} }
+ // Private admin folder (Admin\ in the private Formalize_Store_Host repository):
+ //   bans.json                      logins / ids / entries: { reason, until ("" = for good), appeal }
++//   trusted.json                   { ids: [ Designer IDs ] }: their uploads carry the badge, and native plugins
++//                                  don't wait for a review (every other check still runs)
+ //   malicious.txt                  known-malicious SHA-512s: an exact match is a perma-ban
+ //   nonces.txt                     used nonces (no replays)
+ //   review.jsonl                   pulled entries and reports for the Formalize Manager
+@file Designer/Store/Client.cpp|changed|75|32
+@@ 2|2
+ #include <windows.h>
+ #include <wincrypt.h>
+ #include "Store/Client.h"
++#include "Store/Fetch.h"
+ #include "Data/UploadRules.h"
+ #include "Store/Signing.h"
+ #include <cstring>
+@@ 53|52
+     r.headers.push_back({ "Accept", "application/vnd.github+json" });
+     r.headers.push_back({ "X-GitHub-Api-Version", "2022-11-28" });
+     if (!body.empty()) r.headers.push_back({ "Content-Type", "application/json" });
+>    std::string t = Token();
+<    std::string t = TokenForTest();
+     if (!t.empty()) r.headers.push_back({ "Authorization", "Bearer " + t });
+     r.retries = 1;
+     r.firstWaitMs = 200;
+@@ 88|87
+     return true;
+ }
+ 
+>// The token file holds "login\ntoken\nrefresh token\nwhen the token ends (unix seconds)", protected; the last
+<// The token file holds "login\ntoken", protected.
+>// two only when GitHub gave a sign-in that ends (it is renewed on its own, see Token()).
+<bool LoadSignIn(std::string& login, std::string& token) {
++struct SignIn { std::string login, token, renew; long long ends = 0; };
++std::mutex g_signIn;
++
++bool SaveSignIn(const SignIn& s) {
++    FZ_TRACE();
++    std::string blob;
++    if (!Protect(s.login + "\n" + s.token + (s.renew.empty() ? "" : "\n" + s.renew + "\n" + std::to_string(s.ends)), blob)) return false;
++    paths::EnsureDir(paths::Support(L"Settings"));
++    return paths::WriteFileAtomic(TokenFile(), blob);
++}
++
++bool LoadSignIn(SignIn& s) {
+     FZ_TRACE();
+     std::string plain;
+     if (!Unprotect(Read(TokenFile()), plain)) return false;
+>    const std::vector<std::string> p = Split(plain, '\n');
+<    size_t nl = plain.find('\n');
+>    if (p.size() < 2) return false;
+<    if (nl == std::string::npos) return false;
+>    s.login = p[0];
+<    login = plain.substr(0, nl);
+>    s.token = p[1];
+<    token = plain.substr(nl + 1);
+>    if (p.size() > 3) { s.renew = p[2]; s.ends = std::atoll(p[3].c_str()); }
+<    return !login.empty() && !token.empty();
++    return !s.login.empty() && !s.token.empty();
++}
++
++void ReadToken(const Json& j, SignIn& s) {
++    FZ_TRACE();
++    s.token = j.Get("access_token").Str();
++    s.renew = j.Get("refresh_token").Str();
++    s.ends = s.renew.empty() ? 0 : (long long)std::time(nullptr) + (long long)j.Get("expires_in").AsNumber(28800);
+ }
+ } // namespace
+ 
++namespace { bool g_loaded = false; }
++void ReadConfigAgain() { FZ_TRACE(); g_loaded = false; GetConfig(); }
++
+ const Config& GetConfig() {
+     FZ_TRACE();
+     if (g_test) return *g_test;
+     static Config c;
+>    if (!g_loaded) {
+<    static bool loaded = false;
+>        g_loaded = true;
+<    if (!loaded) {
+>        c = Config();
+<        loaded = true;
+         Json j;
+         if (Json::Parse(Read(paths::Support(L"Data\\store.json")), j) && j.IsObject()) {
+             auto take = [&](const char* k, std::string& v) { if (j.Get(k).IsString() && !j.Get(k).Str().empty()) v = j.Get(k).Str(); };
+@@ 197|173
+     return true;
+ }
+ 
+>bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel, std::vector<std::string>* verified) {
+<bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel) {
+     FZ_TRACE();
+     out.clear();
+     net::Response r = net::Get(FileUrl("store/index.json"), cancel);
+@@ 205|181
+     Json j;
+     if (!Json::Parse(r.body, j) || j.Get("format").Str() != "formalize-store-index-1") { error = "The store's index isn't readable."; return false; }
+     UpdatePolicy(j.Get("policy_version").Str());
++    if (verified) { verified->clear(); for (auto& l : j.Get("verified").Items()) verified->push_back(l.Str()); }
+     for (auto& e : j.Get("entries").Items()) {
+         Entry x;
+         x.id = e.Get("id").Str(); x.name = e.Get("name").Str(); x.author = e.Get("author").Str(); x.section = e.Get("section").Str(); x.login = e.Get("login").Str();
+@@ 214|189
+         x.version = e.Get("version").AsInt(1); x.likes = e.Get("likes").AsInt(); x.comments = e.Get("comments").AsInt();
+         x.bytes = (long long)e.Get("bytes").AsNumber(); x.downloads = (long long)e.Get("downloads").AsNumber(); x.views = (long long)e.Get("views").AsNumber();
+         if (x.author.empty()) x.author = x.login;
++        x.verified = e.Get("verified").AsBool(false);
+         x.storeMade = e.Get("store_made").AsBool(false);
+         for (auto& f : e.Get("made_from").Items()) x.madeFrom.push_back(f.Str());
+         for (auto& c : e.Get("components").Items()) {
+@@ 235|209
+ bool Download(const Entry& e, std::string& error, std::function<void(const net::Progress&)> progress, std::atomic<bool>* cancel) {
+     FZ_TRACE();
+     for (char c : e.id) if (!std::isalnum((unsigned char)c) && c != '-') { error = "a bad entry name"; return false; }
+>    std::string got, whyNot;
+<    net::Request r;
+>    if (!GetFile(FileUrl(e.package), e.bytes, 64ll * 1024 * 1024, got, whyNot, progress, cancel)) { error = "The download failed: " + whyNot; return false; }
+<    r.url = FileUrl(e.package);
+>    upload::Bytes zip(got.begin(), got.end());
+<    r.cancel = cancel;
+-    r.onProgress = std::move(progress);
+-    r.maxBytes = 64ll * 1024 * 1024;
+-    net::Response res = net::Send(r);
+-    if (!res.Ok()) { error = "The download failed: " + res.error; return false; }
+-    upload::Bytes zip(res.body.begin(), res.body.end());
+     if (upload::Sha512Hex(zip) != e.sha512) { error = "The download isn't the package the store lists; it was not installed."; return false; }
+     const upload::Policy* pol = upload::LocalPolicy();
+     if (!pol) { error = "The local checks aren't available."; return false; }
+@@ 350|329
+ 
+ // ------------------------------------------------------------------ signing in
+ 
+>bool StartLogin(DeviceCode& out, std::string& error, const std::string& scope) {
+<bool StartLogin(DeviceCode& out, std::string& error) {
+     FZ_TRACE();
+     const Config& c = GetConfig();
+     if (c.clientId.empty()) { error = "Signing in to the store isn't set up yet (no GitHub app in store.json)."; return false; }
+     net::Request r;
+     r.method = "POST";
+     r.url = c.webBase + "/login/device/code";
+>    r.body = "client_id=" + UrlEncode(c.clientId) + "&scope=" + UrlEncode(scope);
+<    r.body = "client_id=" + UrlEncode(c.clientId) + "&scope=" + UrlEncode("public_repo gist");
+     r.headers = { { "Accept", "application/json" }, { "Content-Type", "application/x-www-form-urlencoded" } };
+     net::Response res = net::Send(r);
+     Json j;
+@@ 384|363
+     std::string e = j.Get("error").Str();
+     if (e == "authorization_pending" || e == "slow_down") { error = "pending"; return false; }
+     if (!e.empty()) { error = e == "expired_token" ? "The code ran out; start again." : e == "access_denied" ? "Signing in was cancelled on GitHub." : e; return false; }
+>    SignIn s;
+<    std::string token = j.Get("access_token").Str();
+>    ReadToken(j, s);
+<    if (token.empty()) { error = "GitHub gave no sign-in."; return false; }
++    if (s.token.empty()) { error = "GitHub gave no sign-in."; return false; }
+     // who is it (only the login name is kept)
+     net::Request u;
+     u.url = c.apiBase + "/user";
+>    u.headers = { { "Accept", "application/vnd.github+json" }, { "Authorization", "Bearer " + s.token } };
+<    u.headers = { { "Accept", "application/vnd.github+json" }, { "Authorization", "Bearer " + token } };
+     net::Response ur = net::Send(u);
+     Json uj;
+     if (!ur.Ok() || !Json::Parse(ur.body, uj) || uj.Get("login").Str().empty()) { error = "GitHub didn't say who you are."; return false; }
+>    s.login = uj.Get("login").Str();
+<    login = uj.Get("login").Str();
+>    std::lock_guard<std::mutex> l(g_signIn);
+<    std::string blob;
+>    if (!SaveSignIn(s)) { error = "Windows couldn't protect the sign-in."; return false; }
+<    if (!Protect(login + "\n" + token, blob)) { error = "Windows couldn't protect the sign-in."; return false; }
+>    login = s.login;
+<    paths::EnsureDir(paths::Support(L"Settings"));
+-    paths::WriteFileAtomic(TokenFile(), blob);
+     return true;
+ }
+ 
+>std::string SignedInAs() { FZ_TRACE(); SignIn s; return LoadSignIn(s) ? s.login : ""; }
+<std::string SignedInAs() { FZ_TRACE(); std::string l, t; return LoadSignIn(l, t) ? l : ""; }
+>
+<std::string TokenForTest() { FZ_TRACE(); std::string l, t; return LoadSignIn(l, t) ? t : ""; }
++std::string Token() {
++    FZ_TRACE();
++    std::lock_guard<std::mutex> l(g_signIn);   // (a refresh token works once: never two renewals at a time)
++    SignIn s;
++    if (!LoadSignIn(s)) return "";
++    if (s.renew.empty() || (long long)std::time(nullptr) < s.ends - 300) return s.token;
++    const Config& c = GetConfig();
++    net::Request r;
++    r.method = "POST";
++    r.url = c.webBase + "/login/oauth/access_token";
++    r.body = "client_id=" + UrlEncode(c.clientId) + "&grant_type=refresh_token&refresh_token=" + UrlEncode(s.renew);
++    r.headers = { { "Accept", "application/json" }, { "Content-Type", "application/x-www-form-urlencoded" } };
++    r.retries = 1;
++    const net::Response res = net::Send(r);
++    Json j;
++    if (!res.Ok() || !Json::Parse(res.body, j)) return s.token;   // GitHub isn't there: try again next time
++    if (!j.Get("error").Str().empty()) { DeleteFileW(TokenFile().c_str()); return ""; }   // over: sign in again
++    ReadToken(j, s);
++    if (s.token.empty()) return "";
++    SaveSignIn(s);
++    return s.token;
++}
+ void SignOut() { FZ_TRACE(); DeleteFileW(TokenFile().c_str()); }
+ 
+ // ------------------------------------------------------------------ the outbox
+@file Designer/Store/Client.h|changed|8|5
+@@ 21|21
+     std::string clientId;                                    // the GitHub OAuth App (device flow); empty = sign-in not set up
+ };
+ const Config& GetConfig();
++void ReadConfigAgain();                                      // after store.json changed
+ void SetConfigForTest(const Config* c);                      // null = back to store.json
+ std::string FileUrl(const std::string& pathInRepo);          // a store file's raw address
+ 
+@@ 37|36
+ struct Entry {
+     std::string id, name, section, login, designerId, description, created, updated, sha512, package, preview;
+     std::string author;   // the shown name: the login, or the name it was changed to
++    bool verified = false;   // it carries the Verified badge
+     int version = 1, likes = 0, comments = 0;
+     long long bytes = 0, downloads = 0, views = 0;
+     // Addition.md: every Component of the entry (the store's Component section), and whether it is a
+@@ 49|47
+     bool storeMade = false;
+     std::vector<std::string> madeFrom;
+ };
+>// verified: the logins with the badge.
+<bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel = nullptr);
+>bool FetchIndex(std::vector<Entry>& out, std::string& error, std::atomic<bool>* cancel = nullptr, std::vector<std::string>* verified = nullptr);
+<// Downloads an entry's package, checks it is the one the store lists (SHA-512) and passes the
++// Fetches an entry's package with the background script (Store/Fetch.h), checks it is the one the store lists (SHA-512) and passes the
+ // local checks, and unpacks it into Support Files\Downloads\<id>. Recorded for My Stuff.
+ bool Download(const Entry& e, std::string& error, std::function<void(const net::Progress&)> progress = {}, std::atomic<bool>* cancel = nullptr);
+ 
+@@ 70|67
+ // github.com. Only the login name is kept (never the e-mail); the token is kept with Windows'
+ // DPAPI for this Windows user.
+ struct DeviceCode { std::string deviceCode, userCode, verificationUri; int interval = 5, expiresIn = 900; };
+>bool StartLogin(DeviceCode& out, std::string& error, const std::string& scope = "public_repo gist");
+<bool StartLogin(DeviceCode& out, std::string& error);
+ // One check: true and login set when done; false with error "pending" while waiting.
+ bool PollLogin(const DeviceCode& dc, std::string& login, std::string& error);
+ std::string SignedInAs();                                    // "" when signed out
+ void SignOut();
+>std::string Token();                                         // for GitHub's own address only
+<std::string TokenForTest();
+ 
+ // ------------------------------------------------------------------ the outbox
+ struct OutboxItem {
+     std::string id;                                          // local, for the list
+>    std::string kind;                                        // upload, update, delete, like, comment, report, appeal, verify
+<    std::string kind;                                        // upload, update, delete, like, comment, report, appeal
+     std::map<std::string, std::string> fields;
+     std::string packageFolder;                               // upload / update: the Shared package folder
+     std::string state = "waiting";                           // waiting, sent, accepted, rejected
+@file Designer/Store/Fetch.cpp|new|126|0
+@@ 1|0
++// The background download (see Fetch.h).
++#include "Store/Fetch.h"
++#include "Core/Paths.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include <algorithm>
++#include <cctype>
++#include <cstring>
++#include <mutex>
++#include <windows.h>
++
++namespace fz::store {
++
++namespace {
++std::mutex g_lock;
++std::string g_way;
++
++long long SizeOf(const std::wstring& path) {
++    FZ_TRACE();
++    WIN32_FILE_ATTRIBUTE_DATA d{};
++    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d)) return 0;
++    return ((long long)d.nFileSizeHigh << 32) | d.nFileSizeLow;
++}
++
++// This program's environment with the script's few values added (they never pass a command line, so
++// nothing in them can be read as a command).
++std::wstring Environment(const std::vector<std::pair<std::wstring, std::wstring>>& add) {
++    FZ_TRACE();
++    std::wstring out;
++    if (wchar_t* all = GetEnvironmentStringsW()) {
++        for (const wchar_t* p = all; *p; p += wcslen(p) + 1) if (_wcsnicmp(p, L"FZ_GET_", 7) != 0) out.append(p).push_back(L'\0');
++        FreeEnvironmentStringsW(all);
++    }
++    for (auto& a : add) out.append(a.first + L"=" + a.second).push_back(L'\0');
++    out.push_back(L'\0');
++    return out;
++}
++
++// -1: the script couldn't run here.
++int RunScript(const std::string& url, const std::wstring& out, long long size, long long most,
++              const std::function<void(const net::Progress&)>& progress, std::atomic<bool>* cancel) {
++    FZ_TRACE();
++    const std::wstring bat = paths::Support(L"Data\\get_file.bat");
++    if (!paths::Exists(bat)) return -1;
++    wchar_t sys[MAX_PATH];
++    if (!GetSystemDirectoryW(sys, MAX_PATH)) return -1;
++    std::wstring env = Environment({ { L"FZ_GET_BAT", bat }, { L"FZ_GET_URL", Widen(url) }, { L"FZ_GET_OUT", out },
++                                     { L"FZ_GET_MOST", std::to_wstring(most) },
++                                     { L"FZ_GET_PROTO", url.rfind("http://127.0.0.1", 0) == 0 ? L"=http" : L"=https" } });
++    std::wstring line = L"\"" + std::wstring(sys) + L"\\cmd.exe\" /d /s /c \"\"%FZ_GET_BAT%\"\"";
++    STARTUPINFOW si{ sizeof si };
++    si.dwFlags = STARTF_USESHOWWINDOW;
++    si.wShowWindow = SW_HIDE;
++    PROCESS_INFORMATION pi{};
++    // the job ends the script and what it started together, also when the Designer closes
++    HANDLE job = CreateJobObjectW(nullptr, nullptr);
++    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
++    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
++    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
++    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED, env.data(), paths::Parent(out).c_str(), &si, &pi)) {
++        if (job) CloseHandle(job);
++        return -1;
++    }
++    if (job) AssignProcessToJobObject(job, pi.hProcess);
++    ResumeThread(pi.hThread);
++    const ULONGLONG start = GetTickCount64();
++    DWORD code = 1;
++    while (WaitForSingleObject(pi.hProcess, 80) == WAIT_TIMEOUT) {
++        if (cancel && *cancel) { if (job) TerminateJobObject(job, 91); else TerminateProcess(pi.hProcess, 91); WaitForSingleObject(pi.hProcess, 2000); break; }
++        if (!progress) continue;
++        net::Progress p;
++        p.done = SizeOf(out);
++        p.total = size > 0 ? size : -1;
++        p.bytesPerSecond = (double)p.done * 1000.0 / (double)std::max<ULONGLONG>(1, GetTickCount64() - start);
++        progress(p);
++    }
++    GetExitCodeProcess(pi.hProcess, &code);
++    CloseHandle(pi.hThread);
++    CloseHandle(pi.hProcess);
++    if (job) CloseHandle(job);
++    return code == 90 ? -1 : (int)code;   // 90: Windows' own curl isn't there
++}
++} // namespace
++
++const std::string& LastWay() { FZ_TRACE(); return g_way; }
++
++bool PlainUrl(const std::string& url) {
++    FZ_TRACE();
++    if (url.rfind("https://", 0) != 0 && url.rfind("http://127.0.0.1:", 0) != 0) return false;
++    for (char c : url) if (!std::isalnum((unsigned char)c) && !std::strchr(":/._-", c)) return false;
++    return url.find("..") == std::string::npos;
++}
++
++bool GetFile(const std::string& url, long long size, long long most, std::string& data, std::string& error,
++             const std::function<void(const net::Progress&)>& progress, std::atomic<bool>* cancel) {
++    FZ_TRACE();
++    if (!PlainUrl(url)) { error = "a bad store address"; return false; }
++    static std::atomic<int> n{ 0 };
++    const std::wstring dir = paths::Support(L"Downloads"), out = paths::Join(dir, L"get_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(++n) + L".part");
++    paths::EnsureDir(dir);
++    DeleteFileW(out.c_str());
++    const int code = RunScript(url, out, size, most, progress, cancel);
++    if (cancel && *cancel) { DeleteFileW(out.c_str()); error = "cancelled"; return false; }
++    if (code >= 0) {
++        { std::lock_guard<std::mutex> l(g_lock); g_way = "script"; }
++        const bool ok = code == 0 && SizeOf(out) <= most && paths::ReadFile(out, data);
++        DeleteFileW(out.c_str());
++        if (ok) { if (progress) { net::Progress p; p.done = p.total = (long long)data.size(); progress(p); } return true; }
++        error = code == 22 ? "the store doesn't have this file (any more)" : code == 63 ? "the file is larger than allowed"
++              : code == 6 || code == 7 || code == 28 ? "GitHub couldn't be reached" : "the download script stopped (" + std::to_string(code) + ")";
++        return false;
++    }
++    DeleteFileW(out.c_str());
++    { std::lock_guard<std::mutex> l(g_lock); g_way = "designer"; }
++    net::Request r;
++    r.url = url;
++    r.cancel = cancel;
++    r.onProgress = progress;
++    r.maxBytes = most;
++    net::Response res = net::Send(r);
++    if (!res.Ok()) { error = res.error; return false; }
++    data = std::move(res.body);
++    return true;
++}
++
++} // namespace fz::store
+@file Designer/Store/Fetch.h|new|19|0
+@@ 1|0
++// Getting one file from the store on GitHub: a small script (Support Files\Data\get_file.bat) runs in the
++// background, without a window, and fetches just the file that was asked for. Nothing else of the store
++// is downloaded. When the script can't run on a PC, the Designer fetches the file itself.
++#pragma once
++#include "Core/Net.h"
++#include <atomic>
++#include <functional>
++#include <string>
++
++namespace fz::store {
++
++// url: a store file's address (plain letters only, else it is refused). size: what the store says it is,
++// for the progress. The file's bytes end up in data.
++bool GetFile(const std::string& url, long long size, long long most, std::string& data, std::string& error,
++             const std::function<void(const net::Progress&)>& progress = {}, std::atomic<bool>* cancel = nullptr);
++bool PlainUrl(const std::string& url);
++const std::string& LastWay();   // "script" or "designer": how the last file came (for the self-test and reports)
++
++} // namespace fz::store
+@file Designer/Store/Pages.cpp|changed|15|0
+@@ 210|210
+     paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+ }
+ 
++void MarkRead(const std::vector<Post>& posts) {
++    FZ_TRACE();
++    std::lock_guard<std::mutex> l(g_readLock);
++    Json j = LoadRead();
++    for (auto& p : posts) {
++        if (j.Get(p.id).IsObject() && j.Get(p.id).Get("hash").Str() == p.hash) continue;
++        Json r = Json::Object();
++        r.Set("hash", p.hash);
++        r.Set("at", (double)std::time(nullptr));
++        j.Set(p.id, r);
++    }
++    paths::EnsureDir(paths::Support(L"Settings"));
++    paths::WriteFileAtomic(ReadFile(), j.Dump(true));
++}
++
+ std::wstring ReadAgo(const Post& p, long long now) {
+     FZ_TRACE();
+     std::lock_guard<std::mutex> l(g_readLock);
+@file Designer/Store/Pages.h|changed|1|0
+@@ 43|43
+ // again when its hash changes.
+ bool IsNew(const Post& p);
+ void MarkRead(const Post& p);
++void MarkRead(const std::vector<Post>& posts);   // all of them at once; what was read keeps its time
+ std::wstring ReadAgo(const Post& p, long long nowUnix);   // "Read just now", "Read 3 days ago", "" (unread)
+ bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::string& part = "");
+ 
+@file Designer/Store/Protocol.cpp|changed|1|1
+@@ 10|10
+ 
+ bool KnownKind(const std::string& k) {
+     FZ_TRACE();
+>    return k == "upload" || k == "update" || k == "delete" || k == "like" || k == "comment" || k == "report" || k == "appeal" || k == "profile" || k == "view" || k == "download" || k == "rename" || k == "verify";
+<    return k == "upload" || k == "update" || k == "delete" || k == "like" || k == "comment" || k == "report" || k == "appeal" || k == "profile" || k == "view" || k == "download" || k == "rename";
+ }
+ 
+ std::string SignedText(const Action& a) {
+@file Designer/Store/Protocol.h|changed|8|2
+@@ 25|25
+ // like    (fields: entry)                                     toggles
+ // comment (fields: entry, text)
+ // report  (fields: entry or user, reason)
+>// Reports (about an entry, a user, one comment or one message) reach the Formalize Manager:
+<// bug report: a report with type=bug and an entry (optional: element, element_id, attached = a Formalize
+>//   entry | user | entry + comment (its number) | message (the number of a message you sent or got)
+<//             report); it reaches the uploader's Inbox (and the Formalize Manager), shown in the 0.7 report format
++// With a type they are a message to an entry's uploader (or to a user), which lands in the Inbox:
++//   type=bug       a bug report (optional: element, element_id, attached = a Formalize report)
++//   type=request   a feature request; the Formalize Manager sees both, in case the Designer has to change first
++//   type=message   a few words, also an answer (answers = the message's number)
++//   type=cant      (message) the uploader can't: the Designer doesn't have what a request needs
++// verify  (fields: text)                                     asks for the Verified badge (Store/Badge.h)
+ // appeal  (fields: entry or user, text)
+ // profile (fields: name, age, country, languages, note)      your About page, all optional
+ // view, download (fields: entry, or several "e1,e2")        counted once per GitHub login
+@file Designer/Support/Files/Data/frame_types.txt|changed|1|0
+@@ 131|131
+ Windows/Friend Request|Friend Request|
+ Windows/Group Invite|Group Invite|
+ Windows/Recipes and Materials|Recipes and Materials|
++Windows/Formalize Group Finder|Formalize Group Finder|
+ Windows/Action Bar Setup|Action Bar Setup|
+@file Designer/Support/Files/Data/get_file.bat|new|9|0
+@@ 1|0
++@echo off
++rem Fetches one file of the Formalize store from GitHub, in the background. The Designer starts it with
++rem FZ_GET_URL (the file), FZ_GET_OUT (where it goes), FZ_GET_MOST (its largest size) and FZ_GET_PROTO.
++setlocal DisableDelayedExpansion
++set "GET=%SystemRoot%\System32\curl.exe"
++if not exist "%GET%" exit /b 90
++if not defined FZ_GET_URL exit /b 2
++"%GET%" -q --silent --fail --location --globoff --proto "%FZ_GET_PROTO%" --proto-redir "%FZ_GET_PROTO%" --connect-timeout 15 --retry 3 --speed-limit 1 --speed-time 60 --max-filesize %FZ_GET_MOST% --output "%FZ_GET_OUT%" "%FZ_GET_URL%"
++exit /b %errorlevel%
+@file Designer/Support/Files/Data/presets/Base/Colours.lua|changed|2|0
+@@ 18|18
+ BG, RAISED, WELL, EDGE = rgb("#1E1E1E"), rgb("#2C2C2C"), rgb("#121212"), rgb("#3C3C3C")
+ GOLD, ENERGY = rgb("#FFD24A"), rgb("#FFE14A")
+ HEALTH, MANA, XP, CAST = rgb("#4DFF82"), rgb("#4ABBFF"), rgb("#E04AFF"), rgb("#4AFFFF")
++-- the bars themselves are deeper than the words beside them: what plays on them stands out
++HEALTH_BAR, MANA_BAR, XP_BAR = rgb("#4F9638"), rgb("#2F64B4"), rgb("#8C2FB0")
+ RESTED, REP, THREAT = rgb("#7048FF"), rgb("#4DFFC8"), rgb("#FF5A4A")
+ WHITE, SUB, LEVEL, DIM = rgb("#FFFFFF"), rgb("#B4B4B4"), rgb("#FFD24A"), rgb("#8A8A8A")
+ 
+@file Designer/Support/Files/Data/presets/Base/Project.lua|changed|3|5
+@@ 161|161
+                 put("Breathe", "fade", {}, { ["fx.low"] = "55", ["effect.speed"] = "40" })
+             elseif role == "" and name:find(" Plate$") then put("In Combat", "fade", { ["anim.trigger"] = "during", ["anim.event"] = "combat" }, { ["fx.low"] = "78", ["effect.speed"] = "50" }) end
+         end
+>        if what == "health" and unit then health_particles(L)
+<        if what == "health" and (unit == "player" or unit == "target") then health_particles(L)
+>        elseif what == "power" and unit == "player" then gain_particles(L, "powergain", "#FFFFFF", "#8CEBFF")
+<        elseif what == "power" and unit == "player" then gain_particles(L, "powergain", "#E8FBFF", "#4ABBFF")
+>        elseif what == "xp" and unit == "player" then gain_particles(L, "xpgain", "#FFFFFF", "#FFB4FF") end
+<        elseif what == "xp" and unit == "player" then gain_particles(L, "xpgain", "#FFE9FF", "#E04AFF")
+-        elseif src == "aura.time" and L.props["aura.debuffs"] == "1" then debuff_particles(L) end
+-        L.props["aura.debuffs"] = nil
+     end
+     return out
+ end
+@file Designer/Support/Files/Data/presets/Catalogues/SettingKeys.lua|changed|2|0
+@@ 42|42
+     { "General/Faded parts: opacity when idle", "fade.alpha", "number;0.2;0;1;0.05" },
+     { "General/Faded parts: seconds before fading", "fade.delay", "number;4;0;30;1" },
+     { "General/Faded parts: show while you have a target", "fade.target", "bool;true" },
++    { "Social/Group Finder also reads the chat channels", "lfg.chat", "bool;true" },
++    { "Social/Group Finder keeps a chat line for (minutes)", "lfg.minutes", "number;10;1;60;1" },
+     { "General/Durability bars per gear slot (instead of the armour figure)", "durability.native", "bool;true" },
+     { "General/Durability bars: always shown", "durability.always", "bool;false" },
+     { "General/Bulk crafting progress bar", "craft.native", "bool;true" },
+@file Designer/Support/Files/Data/presets/Catalogues/Sources.lua|changed|2|2
+@@ 35|35
+         { s .. " Threat %", "threat", "100%" },
+     }
+     if uid == "player" then
+>        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player Rested XP", "xp.rested", "+15000" },
+<        append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player XP Bars (of 20)", "xp.bars", "5 bars in, 15 to go" }, { "Player Rested XP", "xp.rested", "+15000" },
+             { "Player Rested XP %", "xp.rested.percent", "15%" }, { "Player XP # % and Rested # %", "xp.full", "27.4K / 100K (27.4%)  Rested 15K (15%)" },
+             { "Player Gold", "money", "12g 34s 56c" }, { "Player Combo Points", "combo", "3" } })
+     end
+     if uid == "pet" then   -- Addition.md: the pet's owner and XP
+>        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" } })
+<        append(rows, { { "Pet Owner Name", "owner", "Aileena Falanaar" }, { "Pet XP #", "xp", "4100 / 10000" }, { "Pet XP %", "xp.percent", "41.0%" }, { "Pet XP Bars (of 20)", "xp.bars", "8 bars in, 12 to go" } })
+     end
+     local out = {}
+     for _, r in ipairs(rows) do out[#out + 1] = { p .. r[1], ("uf.%s.%s"):format(uid, r[2]), r[3] } end
+@file Designer/Support/Files/Data/presets/Catalogues/Types.lua|changed|1|0
+@@ 76|76
+     { "Windows/Friend Request", "Friend Request" },
+     { "Windows/Group Invite", "Group Invite" },
+     { "Windows/Recipes and Materials", "Recipes and Materials" },
++    { "Windows/Formalize Group Finder", "Formalize Group Finder" },
+     { "Windows/Action Bar Setup", "Action Bar Setup" },
+ }
+ 
+@file Designer/Support/Files/Data/presets/Elements/Bars.lua|changed|5|5
+@@ 9|9
+ MOST = { "Straight", "Plume", "Facet", "Crest", "Slant", "Chevron" }
+ ALLK = { "Straight", "Plume", "Halo", "Facet", "Crest", "Slant", "Chevron", "Ring and Straight", "Ring", "Half Ring" }
+ plan = {
+>    player = { { "Health", HEALTH_BAR, "health", ALLK }, { "Resource", MANA_BAR, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } },
+<    player = { { "Health", HEALTH, "health", ALLK }, { "Resource", MANA, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } },
+>        { "XP", XP_BAR, "xp", { "Straight", "Halo", "Facet", "Crest" } }, { "Reputation", REP, "reputation", { "Straight", "Crest" } } },
+<        { "XP", XP, "xp", { "Straight", "Halo", "Facet", "Crest" } }, { "Reputation", REP, "reputation", { "Straight", "Crest" } } },
+>    target = { { "Health", HEALTH_BAR, "health", ALLK }, { "Resource", MANA_BAR, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } } },
+<    target = { { "Health", HEALTH, "health", ALLK }, { "Resource", MANA, "power", ALLK }, { "Cast", CAST, "cast", MOST }, { "Threat", THREAT, "threat", { "Straight", "Ring" } } },
+>    focus = { { "Health", HEALTH_BAR, "health", MOST }, { "Resource", MANA_BAR, "power", MOST }, { "Cast", CAST, "cast", MOST } },
+<    focus = { { "Health", HEALTH, "health", MOST }, { "Resource", MANA, "power", MOST }, { "Cast", CAST, "cast", MOST } },
+>    pet = { { "Health", HEALTH_BAR, "health", MOST }, { "Resource", MANA_BAR, "power", MOST } },
+<    pet = { { "Health", HEALTH, "health", MOST }, { "Resource", MANA, "power", MOST } },
+ }
+ for ui, unit in ipairs({ "player", "target", "focus", "pet" }) do
+     local k = 0
+@file Designer/Support/Files/Data/presets/Frames/Crescent.lua|changed|1|1
+@@ 40|40
+     L[#L + 1] = label("Resource Text", 0, m + 17, x, m + 31, (power_texts(unit)), 10, "RIGHT")
+     if o.xp then
+         L[#L + 1] = label("XP Percent", 0, m + 35, x, m + 49, tok("player", "xp.percent"), 10, "RIGHT", XP)
+>        L[#L + 1] = label("XP Text", 0, m + 49, x, m + 62, "{uf.player.xp} {uf.player.xp.rested}", 9, "RIGHT")
+<        L[#L + 1] = label("XP Bars Text", 0, m + 49, x, m + 62, tok("player", "xp.bars"), 9, "RIGHT", WHITE)
+     end
+     local b = y + 16 + 290 + 18
+     L[#L + 1] = spell_icon(W - 126, b, 16, unit)
+@file Designer/Support/Files/Data/presets/Frames/Finish.lua|changed|3|3
+@@ 38|38
+             local _, y0, _, y1 = box_of(q.obj.nodes)
+             if not o.raid and y1 - y0 >= 5 and not q.upright then out[#out + 1] = gloss(q) end
+             if S.animated and q.name == "Health Bar" and unit == "player" and not o.small then fx(q, "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" }) end
+>            if S.animated and q.name == "Health Bar" then health_particles(q) end
+<            if S.animated and not o.raid and q.name == "Health Bar" and (unit == "player" or unit == "target") then health_particles(q) end
+>            if S.animated and q.name == "Resource Bar" and unit == "player" then fx(q, "Full Resource", "pulse", { ["effect.speed"] = "70", ["fx.amount"] = "3", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "fullpower" }) gain_particles(q, "powergain", "#FFFFFF", "#8CEBFF") end
+<            if S.animated and q.name == "Resource Bar" and unit == "player" then fx(q, "Full Resource", "pulse", { ["effect.speed"] = "70", ["fx.amount"] = "3", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "fullpower" }) gain_particles(q, "powergain", "#E8FBFF", "#4ABBFF") end
+>            if S.animated and q.name == "XP Bar" then fx(q, "Level Up", "flash", { ["effect.speed"] = "220", ["fx.low"] = "20", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "levelup" }) gain_particles(q, "xpgain", "#FFFFFF", "#FFB4FF") end
+<            if S.animated and q.name == "XP Bar" then fx(q, "Level Up", "flash", { ["effect.speed"] = "220", ["fx.low"] = "20", ["effect.on"] = "both", ["anim.trigger"] = "event", ["anim.event"] = "levelup" }) gain_particles(q, "xpgain", "#FFE9FF", "#E04AFF") end
+         else
+             if q.props.role == "restedicon" then q.props["restedicon.look"] = S.animated and "animated" or "still" end
+             if q.props.role == "portrait" then q.props["portrait.mode"] = S.animated and "3d" or "2d" end
+@file Designer/Support/Files/Data/presets/Frames/Setup.lua|changed|5|5
+@@ 1|1
+>BARS = {   -- what each bar of a unit frame shows; last: the colour of its percentage
+<BARS = {   -- what each bar of a unit frame shows
+>    health = { "Health Bar", "health", function() return HEALTH_BAR end, function() return HP_PROPS end, function() return HEALTH end },
+<    health = { "Health Bar", "health", function() return HEALTH end, function() return HP_PROPS end },
+>    power = { "Resource Bar", "power", function() return MANA_BAR end, function() return POWER_PROPS end, function() return MANA end },
+<    power = { "Resource Bar", "power", function() return MANA end, function() return POWER_PROPS end },
+>    xp = { "XP Bar", "xp", function() return XP_BAR end, function() return XP_PROPS end, function() return XP end },
+<    xp = { "XP Bar", "xp", function() return XP end, function() return XP_PROPS end },
+>    cast = { "Cast Bar", "cast", function() return CAST end, function() return CAST_PROPS end, function() return CAST end },
+<    cast = { "Cast Bar", "cast", function() return CAST end, function() return CAST_PROPS end },
+ }
+@file Designer/Support/Files/Data/presets/Frames/Shared.lua|changed|4|5
+@@ 26|26
+ -- the player's experience: a slim plate of its own under the frame
+ function xp_strip(S, L, x0, y0, x1, y1)
+     if S.base ~= "Thin" then L[#L + 1] = glass(S, "XP Plate", S:box(x0, y0, x1, y1), 0.95) end
+>    -- the bar across the whole plate, its numbers and percentage under it
+<    -- the bar across the whole plate, what it says under it: how many of its 20 bars are in and how many are left
+     local n, a, e = S:run(x0 + 8, y0 + 3, x1 - 8, y0 + 12)
+     if S.base == "Thin" then n, a, e = rect(x0 + 6, y0 + 4, x1 - 6, y0 + 11), { x0 + 6, y0 + 7.5 }, { x1 - 6, y0 + 7.5 } end
+     L[#L + 1] = ubar("xp", "player", n, a, e)
+     local t0, t1 = y0 + 13, y1 - 1
+>    L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
+<    L[#L + 1] = label("XP Bars Text", x0 + 14, t0, x0 + 112, t1, tok("player", "xp.bars"), 9, "LEFT", WHITE)
+-    if x1 - x0 > 240 then L[#L + 1] = label("XP Text", x0 + 112, t0, x1 - 46, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, "RIGHT", SUB) end
+     L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
+ end
+ -- bars under each other, what they say in a column beside them (never on them), the spell's icon before the cast bar.
+@@ 56|57
+         local t0, t1 = xb - pw + 4, xb
+         if what == "health" and y1 - y >= 20 then   -- the percentage over the numbers
+             local ym = y + (y1 - y) * 0.52
+>            L[#L + 1] = label(PCT[what][1], t0, y - 1, t1, ym, tok(unit, PCT[what][2]), size, "RIGHT", BARS[what][5]())
+<            L[#L + 1] = label(PCT[what][1], t0, y - 1, t1, ym, tok(unit, PCT[what][2]), size, "RIGHT", BARS[what][3]())
+             L[#L + 1] = label(nm, t0, ym, t1, y1 + 1, v, size - 2, "RIGHT")
+         else
+             local pct = what == "cast" and 24 or 27
+             L[#L + 1] = label(nm, t0, y, t1 - pct, y1, v, 9, what == "cast" and "LEFT" or "RIGHT")
+>            L[#L + 1] = label(PCT[what][1], t1 - pct, y, t1, y1, tok(unit, PCT[what][2]), 9, "RIGHT", BARS[what][5]())
+<            L[#L + 1] = label(PCT[what][1], t1 - pct, y, t1, y1, tok(unit, PCT[what][2]), 9, "RIGHT", BARS[what][3]())
+         end
+         y = y1 + gap
+     end
+@file Designer/Support/Files/Data/presets/Frames/Thin.lua|changed|2|2
+@@ 19|19
+         local nm, v = bar_text(what, unit)
+         local xa = what == "cast" and 6 + fs + 8 or 6
+         if what == "cast" then L[#L + 1] = spell_icon(6, y - fs - 4, fs + 4 + h, unit) end
+>        L[#L + 1] = label(nm, xa, y - fs - 4, W - 60, y - 1, v, fs, "LEFT", what == "health" and WHITE or BARS[what][5]())
+<        L[#L + 1] = label(nm, xa, y - fs - 4, W - 60, y - 1, v, fs, "LEFT", what == "health" and WHITE or BARS[what][3]())
+>        L[#L + 1] = label(PCT[what][1], W - 60, y - fs - 4, W - 6, y - 1, tok(unit, PCT[what][2]), fs, "RIGHT", BARS[what][5]())
+<        L[#L + 1] = label(PCT[what][1], W - 60, y - fs - 4, W - 6, y - 1, tok(unit, PCT[what][2]), fs, "RIGHT", BARS[what][3]())
+         L[#L + 1] = ubar(what, unit, rect(xa, y, W - 6, y + h), { xa, y + h / 2 }, { W - 6, y + h / 2 })
+         y = y + h + 14
+     end
+@file Designer/Support/Files/Data/presets/Styles/Particles.lua|changed|18|21
+@@ 36|36
+     L.fx[#L.fx + 1] = { name = name, support = true, props = {} }
+     return L
+ end
++-- Its dark edge keeps it apart from any bar, whatever that bar's colour is.
+ -- (its shape stands at the top left of its Component, wherever that is when it is written)
+ function support_layer(L, name)
+     local x0, y0 = box_of(L.obj.nodes)
+>    return { obj = { closed = true, filled = true, fill = rgb("#FFFFFF"), stroke = rgb("#0A0F08"), width = name == "Sparkle" and 0.8 or 1.7, cap = 0, nodes = sized(PICTURE[name](), x0, y0, 16) } }
+<    return { obj = { closed = true, filled = true, fill = rgb("#FFFFFF"), stroke = rgb("#FFFFFF"), width = 0, cap = 0, nodes = sized(PICTURE[name](), x0, y0, 16) } }
+ end
+ -- how wide the bar itself is across, how long it is, and whether it bends (a ring): from its area and its outline
+ local function across(L)
+@@ 74|73
+ local function n1(v) return num(math.floor(v * 10 + 0.5) / 10) end
+ local function per(long, each) return n1(math.max(1.5, long / 100 * each)) end   -- a rate for so many on every 100 px
+ 
+>DOTS = { { "Disease", "dotdisease", "#FFC24A", "#F09A1E" }, { "Bane and Curse", "dotcurse", "#D38BFF", "#B04CFF" }, { "Poison", "dotpoison", "#B4FF3C", "#7DFF1A" },
+<DOTS = { { "Disease", "dotdisease", "#C29A3A", "#7D5F1C" }, { "Bane and Curse", "dotcurse", "#A24BE8", "#5E1F94" }, { "Poison", "dotpoison", "#5ED62E", "#2C7D12" },
+>    { "Bleed", "dotbleed", "#E0203A", "#B00A22" }, { "Spell", "dotspell", "#9BF6FF", "#4FD8F0" }, { "Undispellable", "dotother", "#FF5A3C", "#FF3030" } }
+<    { "Bleed", "dotbleed", "#D0141E", "#6E070D" }, { "Spell", "dotspell", "#8AD3D8", "#4A8A90" }, { "Undispellable", "dotother", "#FF3030", "#9A1010" } }
+ 
+>-- A health bar: plus signs while healing works over time or is on its way (they turn into red crosses when that
+<-- A health bar: plus signs while healing works over time or is on its way, skulls in the colour of every damage over time.
++-- heal is interrupted), skulls in the colour of every damage over time. Only health bars have these.
+ function health_particles(L)
+     local w, long = across(L)
+>    local k = math.max(7, math.min(w, 26))
+<    local k = math.max(6, math.min(w, 26))
+>    -- (the skulls first: what heals lies on top of them)
+<    emit_on(L, "Healing over time", "Plus", rule("hot"), { ["fx.rate"] = per(long, 5), ["fx.life"] = "1.5", ["fx.velocity"] = n1(k * 0.7), ["fx.size0"] = n1(k * 0.62), ["fx.size1"] = n1(k * 0.4),
+-        ["effect.color"] = "#F2FF3C", ["fx.colorb"] = "#B4F000", ["fx.halo"] = "0", ["fx.fadeout"] = "35", ["fx.blend"] = "opaque", ["fx.seed"] = "11" })
+-    emit_on(L, "Incoming heal", "Plus", rule("healing"), { ["fx.rate"] = per(long, 4), ["fx.life"] = "0.9", ["fx.velocity"] = n1(k * 1.1), ["fx.size0"] = n1(k * 0.3), ["fx.size1"] = n1(k * 0.55),
+-        ["effect.color"] = "#F2FFC2", ["fx.colorb"] = "#A6FF4A", ["fx.twinkle"] = "50", ["fx.halo"] = "30", ["fx.blend"] = "add", ["fx.seed"] = "12" })
+     for i, d in ipairs(DOTS) do
+>        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 1.2), ["fx.life"] = "1.9", ["fx.velocity"] = n1(k * 0.2), ["fx.spread"] = "360", ["fx.size0"] = n1(k * 0.62), ["fx.size1"] = n1(k * 0.76),
+<        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 1.7), ["fx.life"] = "1.9", ["fx.velocity"] = n1(k * 0.22), ["fx.spread"] = "360", ["fx.size0"] = n1(k * 0.66), ["fx.size1"] = n1(k * 0.84),
+>            ["fx.fadein"] = "12", ["fx.fadeout"] = "25", ["fx.vary"] = "22", ["fx.tilt"] = "34", ["effect.color"] = d[3], ["fx.colorb"] = d[4], ["fx.halo"] = "0", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
+<            ["fx.fadein"] = "14", ["fx.fadeout"] = "30", ["fx.vary"] = "30", ["fx.tilt"] = "34", ["effect.color"] = d[3], ["fx.colorb"] = d[4], ["fx.halo"] = "45", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
+     end
++    emit_on(L, "Healing over time", "Plus", rule("hot"), { ["fx.rate"] = per(long, 4), ["fx.life"] = "1.6", ["fx.velocity"] = n1(k * 0.6), ["fx.size0"] = n1(k * 0.8), ["fx.size1"] = n1(k * 0.55),
++        ["effect.color"] = "#FFFF6A", ["fx.colorb"] = "#D2FF2A", ["fx.halo"] = "0", ["fx.vary"] = "40", ["fx.fadeout"] = "30", ["fx.blend"] = "opaque", ["fx.seed"] = "11" })
++    emit_on(L, "Incoming heal", "Plus", rule("healing"), { ["fx.rate"] = per(long, 3.4), ["fx.life"] = "1", ["fx.velocity"] = n1(k * 0.9), ["fx.size0"] = n1(k * 0.5), ["fx.size1"] = n1(k * 0.85),
++        ["effect.color"] = "#FFFFFF", ["fx.colorb"] = "#D2FFC2", ["fx.halo"] = "0", ["fx.vary"] = "35", ["fx.fadeout"] = "30", ["fx.blend"] = "opaque", ["fx.seed"] = "12" })
++    emit_on(L, "Heal interrupted", "Plus", rule("healbroken"), { ["fx.rate"] = per(long, 9), ["fx.life"] = "0.9", ["fx.velocity"] = "0", ["fx.size0"] = n1(k * 0.8), ["fx.size1"] = n1(k * 0.8),
++        ["effect.color"] = "#FF8A5A", ["fx.colorb"] = "#FF1E1E", ["fx.turnspeed"] = "100", ["fx.fadein"] = "5", ["fx.halo"] = "0", ["fx.vary"] = "35", ["fx.fadeout"] = "40", ["fx.blend"] = "opaque", ["fx.seed"] = "13" })
+ end
+>-- A resource bar: sparkles that run with it while it fills (a drink, a potion, Innervate, energy coming back). An XP bar does the same for the second of a gain.
+<-- A resource bar: sparkles that run with it while it fills. An XP bar does the same for the second of a gain.
+ function gain_particles(L, event, light, deep)
+     local w, long = across(L)
+     local k = math.max(6, math.min(w, 24))
+     local each = event == "xpgain" and 14 or 17
+     emit_on(L, event == "xpgain" and "XP gained" or "Resource gained", "Sparkle", during(event), { ["fx.rate"] = per(long, each), ["fx.life"] = "0.9", ["fx.velocity"] = n1(k * 2.4), ["fx.dir"] = "90", ["fx.spread"] = "24",
+>        ["fx.size0"] = n1(k * 1.45), ["fx.size1"] = n1(k * 0.8), ["fx.vary"] = "60", ["fx.twinkle"] = "25", ["fx.halo"] = "40", ["fx.tilt"] = "20", ["effect.color"] = light, ["fx.colorb"] = deep, ["fx.blend"] = "opaque", ["fx.seed"] = "31" })
+<        ["fx.size0"] = n1(k * 1.05), ["fx.size1"] = n1(k * 0.5), ["fx.vary"] = "75", ["fx.twinkle"] = "45", ["fx.halo"] = "60", ["fx.tilt"] = "20", ["effect.color"] = light, ["fx.colorb"] = deep, ["fx.blend"] = "add", ["fx.seed"] = "31" })
+-end
+--- A row of a debuff list: the skulls of its own kind of damage. One that only weakens has none.
+-function debuff_particles(L)
+-    local w, long = across(L)
+-    for i, d in ipairs(DOTS) do
+-        emit_on(L, d[1], "Skull", rule(d[2]), { ["fx.rate"] = per(long, 3.6), ["fx.life"] = "1.7", ["fx.velocity"] = n1(w * 0.22), ["fx.spread"] = "360", ["fx.size0"] = n1(w * 0.6), ["fx.size1"] = n1(w * 0.74), ["fx.vary"] = "35", ["fx.tilt"] = "34",
+-            ["effect.color"] = d[3], ["fx.colorb"] = d[3], ["fx.halo"] = "35", ["fx.blend"] = "opaque", ["fx.seed"] = tostring(20 + i * 7) })
+-    end
+ end
+@file Designer/Support/Files/Data/presets/VFX/GoingOn.lua|changed|8|8
+@@ 9|9
+ function vfx_going_on()
+     local F = "9 VFX/7 What is Going On/"
+     local function a_bar(source, color) return bar("Bar", rect(100, 100, 300, 122), { 100, 111 }, { 300, 111 }, source, color) end
+>    local hp = a_bar("uf.player.health", HEALTH_BAR)
+<    local hp = a_bar("uf.player.health", HEALTH)
+     health_particles(hp)
+     add_fx(F .. "01 Healing and Damage over Time (all)", some(hp))
+>    for i, n in ipairs({ "Healing over time", "Incoming heal", "Heal interrupted", "Disease", "Bane and Curse", "Poison", "Bleed", "Spell", "Undispellable" }) do
+<    for i, n in ipairs({ "Healing over time", "Incoming heal", "Disease", "Bane and Curse", "Poison", "Bleed", "Spell", "Undispellable" }) do
+         add_fx((F .. "%02d %s"):format(i + 1, n), some(hp, { [n] = true }))
+     end
+>    local power, xp = a_bar("uf.player.power", MANA_BAR), a_bar("uf.player.xp", XP_BAR)
+<    local power, xp = a_bar("uf.player.power", MANA), a_bar("uf.player.xp", XP)
+>    gain_particles(power, "powergain", "#FFFFFF", "#8CEBFF")
+<    gain_particles(power, "powergain", "#E8FBFF", "#4ABBFF")
+>    gain_particles(xp, "xpgain", "#FFFFFF", "#FFB4FF")
+<    gain_particles(xp, "xpgain", "#FFE9FF", "#E04AFF")
+>    add_fx(F .. "11 Resource gained", some(power))
+<    add_fx(F .. "10 Resource gained", some(power))
+>    add_fx(F .. "12 XP gained", some(xp))
+<    add_fx(F .. "11 XP gained", some(xp))
+>    add_fx(F .. "13 Flash that grows as health falls", { { "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" } } })
+<    add_fx(F .. "12 Flash that grows as health falls", { { "Low Health", "flash", { ["effect.speed"] = "160", ["fx.low"] = "45", ["effect.on"] = "both", ["fx.follow"] = "health", ["fx.fstart"] = "100", ["fx.ffull"] = "20" } } })
+ end
+@file Designer/Support/Files/Data/presets/Widgets/AuraBars.lua|changed|0|3
+@@ 7|7
+     -- a row: icon, name, bar, time (the words beside the bar, never on it)
+     local w = x1 - x0 - row_h
+     local B = S:tbar(name .. " Time Bar", x0 + row_h + w * 0.5, y0, x1 - 30, y0 + row_h, "aura.time", mix(c, BG, 0.35))
+-    if debuff and S.kept == nil then
+-        if S.complete then if S.animated then debuff_particles(B) end else B.props["aura.debuffs"] = "1" end
+-    end
+     return { A, B }
+ end
+@file Designer/Support/Files/Data/presets/Windows/Chrome.lua|changed|1|0
+@@ 67|67
+     { "Friend Request", "Add Friend", 330, 260 },
+     { "Group Invite", "Group Invite", 306, 240 },
+     { "Recipes and Materials", "Recipes and Materials", 620, 520 },
++    { "Formalize Group Finder", "Group Finder", 780, 560 },
+     { "Action Bar Setup", "Action Bar Setup", 420, 214 },
+ }
+@file Designer/Support/Files/Data/setting_keys.txt|changed|2|0
+@@ 42|42
+ General/Faded parts: opacity when idle|fade.alpha|number;0.2;0;1;0.05
+ General/Faded parts: seconds before fading|fade.delay|number;4;0;30;1
+ General/Faded parts: show while you have a target|fade.target|bool;true
++Social/Group Finder also reads the chat channels|lfg.chat|bool;true
++Social/Group Finder keeps a chat line for (minutes)|lfg.minutes|number;10;1;60;1
+ General/Durability bars per gear slot (instead of the armour figure)|durability.native|bool;true
+ General/Durability bars: always shown|durability.always|bool;false
+ General/Bulk crafting progress bar|craft.native|bool;true
+@file Designer/Support/Files/Data/store.json|changed|1|1
+@@ 5|5
+   "raw_base": "https://raw.githubusercontent.com",
+   "api_base": "https://api.github.com",
+   "web_base": "https://github.com",
+>  "client_id": "Ov23liNOR9CaT5QXusiD"
+<  "client_id": ""
+ }
+@file Designer/Support/Files/Data/text_sources.txt|changed|2|2
+@@ 27|27
+ UF/Player/Player Threat %|uf.player.threat|100%
+ UF/Player/Player XP #|uf.player.xp|27400 / 100000
+ UF/Player/Player XP %|uf.player.xp.percent|27.4%
+-UF/Player/Player XP Bars (of 20)|uf.player.xp.bars|5 bars in, 15 to go
+ UF/Player/Player Rested XP|uf.player.xp.rested|+15000
+ UF/Player/Player Rested XP %|uf.player.xp.rested.percent|15%
+ UF/Player/Player XP # % and Rested # %|uf.player.xp.full|27.4K / 100K (27.4%)  Rested 15K (15%)
+@@ 160|161
+ UF/Pet/Pet Owner Name|uf.pet.owner|Aileena Falanaar
+ UF/Pet/Pet XP #|uf.pet.xp|4100 / 10000
+ UF/Pet/Pet XP %|uf.pet.xp.percent|41.0%
+-UF/Pet/Pet XP Bars (of 20)|uf.pet.xp.bars|8 bars in, 12 to go
+ UF/Party/Party Member 1/Party Member 1 Name|uf.party1.name|Thaelis Dawnwhisper
+ UF/Party/Party Member 1/Party Member 1 Guild|uf.party1.guild|<Moonsong>
+ UF/Party/Party Member 1/Party Member 1 Level|uf.party1.level|60
+@@ 601|603
+ Settings/General/Faded parts: opacity when idle|setting:fade.alpha|0.2
+ Settings/General/Faded parts: seconds before fading|setting:fade.delay|4
+ Settings/General/Faded parts: show while you have a target|setting:fade.target|On
++Settings/Social/Group Finder also reads the chat channels|setting:lfg.chat|On
++Settings/Social/Group Finder keeps a chat line for (minutes)|setting:lfg.minutes|10
+ Settings/General/Durability bars per gear slot (instead of the armour figure)|setting:durability.native|On
+ Settings/General/Durability bars: always shown|setting:durability.always|Off
+ Settings/General/Bulk crafting progress bar|setting:craft.native|On
+@file Designer/Ui/AutoScroll.h|new|104|0
+@@ 1|0
++// Scrolling with the wheel button (Mouse 3), like a web browser: click it and move the mouse, or hold it
++// and drag; the further from the ring, the faster. Any click, the wheel or Esc ends it. Used by every
++// window with long pages: Handle() goes first in the window's Message().
++#pragma once
++#include "Core/Trace.h"
++#include "Render/Gfx.h"
++#include "Ui/Panel.h"
++#include "Ui/Theme.h"
++#include <cmath>
++#include <functional>
++#include <windowsx.h>
++
++namespace fz {
++
++class AutoScroll {
++public:
++    bool On() const { return on_; }
++    // How many units a second the page moves with the mouse this far from the ring (none close to it).
++    static double Speed(double away) {
++        FZ_TRACE();
++        const double d = std::fabs(away) - 10;
++        return d <= 0 ? 0 : (away < 0 ? -1 : 1) * std::min(6000.0, d * 6 + d * d * 0.05);
++    }
++    void Stop(Panel& p) {
++        FZ_TRACE();
++        if (!on_) return;
++        on_ = false;
++        KillTimer(p.hwnd(), kTimer);
++        if (GetCapture() == p.hwnd()) ReleaseCapture();
++        p.Invalidate();
++    }
++    // by: moves the page (positive = down). Returns true when the message was for the scrolling.
++    bool Handle(Panel& p, UINT m, WPARAM wp, LPARAM lp, const std::function<void(double)>& by) {
++        FZ_TRACE();
++        const auto at = [&] { return Vec2{ GET_X_LPARAM(lp) / p.Scale(), GET_Y_LPARAM(lp) / p.Scale() }; };
++        switch (m) {
++        case WM_MBUTTONDOWN:
++            if (on_) { Stop(p); return true; }
++            if (p.Editing()) p.EndEdit(true);
++            on_ = held_ = true;
++            from_ = now_ = at();
++            SetFocus(p.hwnd());
++            SetCapture(p.hwnd());
++            SetTimer(p.hwnd(), kTimer, 15, nullptr);
++            last_ = GetTickCount64();
++            p.Invalidate();
++            return true;
++        case WM_MBUTTONUP:
++            if (!on_) return false;
++            if (held_ && std::fabs(now_.y - from_.y) > 10) Stop(p);   // held and dragged: letting go ends it
++            held_ = false;
++            return true;
++        case WM_MOUSEMOVE:
++            if (!on_) return false;
++            now_ = at();
++            return true;
++        case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_XBUTTONDOWN: case WM_MOUSEWHEEL:
++            if (!on_) return false;
++            Stop(p);
++            return true;
++        case WM_KEYDOWN:
++            if (!on_ || wp != VK_ESCAPE) return false;
++            Stop(p);
++            return true;
++        case WM_KILLFOCUS: case WM_CAPTURECHANGED:
++            if (on_ && (m == WM_KILLFOCUS || (HWND)lp != p.hwnd())) Stop(p);
++            return false;
++        case WM_SETCURSOR:
++            if (!on_ || LOWORD(lp) != HTCLIENT) return false;
++            SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
++            return true;
++        case WM_TIMER:
++            if (wp != kTimer) return false;
++            if (on_) {
++                const ULONGLONG t = GetTickCount64();
++                const double v = Speed(now_.y - from_.y);
++                if (v != 0) { by(v * std::min(0.1, (double)(t - last_) / 1000.0)); p.Invalidate(); }
++                last_ = t;
++            }
++            return true;
++        }
++        return false;
++    }
++    void Paint(Gfx& g) const {   // the ring it scrolls from, with an arrow up and one down
++        FZ_TRACE();
++        if (!on_) return;
++        const Theme& t = T();
++        g.FillCircle(from_, 15, t.panel);
++        g.FillRound({ from_.x - 15, from_.y - 15, from_.x + 15, from_.y + 15 }, 15, t.panel2);
++        g.DrawRound({ from_.x - 15, from_.y - 15, from_.x + 15, from_.y + 15 }, 15, t.accent, 1.5f);
++        g.FillCircle(from_, 2, t.text);
++        for (double s : { -1.0, 1.0 }) {
++            g.Line({ from_.x - 4, from_.y + s * 6 }, { from_.x, from_.y + s * 10 }, t.text, 1.6f);
++            g.Line({ from_.x + 4, from_.y + s * 6 }, { from_.x, from_.y + s * 10 }, t.text, 1.6f);
++        }
++    }
++private:
++    static constexpr UINT_PTR kTimer = 0xA5C;
++    bool on_ = false, held_ = false;
++    Vec2 from_, now_;
++    ULONGLONG last_ = 0;
++};
++
++} // namespace fz
+@file Designer/Ui/CanvasPanel.cpp|changed|24|14
+@@ 1|1
+ #include "Ui/CanvasPanel.h"
++#include "Ui/Tutorial.h"
+ #include "Export/Layout/Model.h"
+ #include "Ui/Theme.h"
+ #include "Ui/PopupMenu.h"
+@@ 93|92
+     Invalidate();
+ }
+ 
++// How far apart the grid's marks are drawn: far enough to be read, the steps doubled as often as it takes.
++double CanvasPanel::Marks(double step) const {
++    while (step * zoom < 9) step *= 2;
++    return step;
++}
++
+ Vec2 CanvasPanel::Snap(Vec2 w, int mods) const {
+     FZ_TRACE();
+     const Options& o = app().opt;
+     if (!o.snapOn || HasMod(mods, Mods::Shift)) return w;
+>    // Each direction on its own: always onto the nearest step. A mark that is drawn pulls a little harder than the
+<    double sw = o.snapW, sh = o.snapLink ? o.snapW : o.snapH;
+>    // steps between the marks (far zoomed out only every second, fourth, ... step has one: DrawGrid).
+<    Vec2 out = w;
+>    const double tol = PxToWorld(o.snapTolerance);
+<    double tol = PxToWorld(o.snapTolerance);
+>    const auto to = [&](double v, double step) {
+<    if (sw > 0 && sh > 0) {
+>        if (step <= 0) return v;   // 0 = off
+<        Vec2 g{ std::round(w.x / sw) * sw, std::round(w.y / sh) * sh };
+>        const double mark = std::round(v / Marks(step)) * Marks(step);
+<        if (Dist(g, w) <= tol) out = g;
+>        return std::fabs(mark - v) <= tol ? mark : std::round(v / step) * step;
+<    }
+>    };
+<    return out;
++    return { to(w.x, o.snapW), to(w.y, o.snapLink ? o.snapW : o.snapH) };
+ }
+ 
+ // --------------------------------------------------------------- hit tests
+@@ 215|207
+         return;
+     }
+     if (Previewing()) { if (b == 0) app().SelectNone(); app().SetStatus(L"This is Preview, as in game. Click Code (or pick a tool) to edit."); return; }
++    blocked_ = !tutorial::Allows(Input(p, b, mods));
++    if (blocked_) { tutorial::Point(); return; }
+     Tool* t = app().ActiveTool();
+     app().Guard(ToolName(app().tool), [&] { t->Down(*this, Input(p, b, mods)); });
+ }
+@@ 229|219
+         Invalidate();
+         return;
+     }
+>    if (Previewing() || blocked_ || (tutorial::Locked() && !app().ActiveTool()->Busy())) { pointerLabel.clear(); return; }
+<    if (Previewing()) { pointerLabel.clear(); return; }
+     Tool* t = app().ActiveTool();
+     app().Guard(ToolName(app().tool), [&] { t->Move(*this, Input(p, 0, mods)); });
+     pointerLabel = t->PointerLabel();
+@@ 240|230
+ void CanvasPanel::MouseUp(Vec2 p, int b, int mods) {
+     FZ_TRACE();
+     if (panning_) { panning_ = false; return; }
++    if (blocked_) { blocked_ = false; return; }
+     if (Previewing()) return;
+     Tool* t = app().ActiveTool();
+     app().Guard(ToolName(app().tool), [&] { t->Up(*this, Input(p, b, mods)); });
+@@ 248|237
+ 
+ void CanvasPanel::DoubleClick(Vec2 p, int mods) {
+     FZ_TRACE();
+>    if (Previewing() || !tutorial::Allows(Input(p, 0, mods))) return;
+<    if (Previewing()) return;
+     Tool* t = app().ActiveTool();
+     app().Guard(ToolName(app().tool), [&] { t->DoubleClick(*this, Input(p, 0, mods)); });
+ }
+@@ 262|251
+ bool CanvasPanel::Key(UINT vk, int mods, bool down) {
+     FZ_TRACE();
+     if (vk == VK_SPACE && !app().ActiveTool()->Busy()) { spacePan_ = down; return true; }
+>    if (Previewing() || (tutorial::Locked() && !app().ActiveTool()->Busy())) return false;
+<    if (Previewing()) return false;
+     Tool* t = app().ActiveTool();
+     bool used = false;
+     app().Guard(ToolName(app().tool), [&] { used = t->Key(*this, vk, mods, down); });
+@@ 273|262
+     FZ_TRACE();
+     if (panning_) return cursors::Get(CursorKind::PanGrab);
+     if (spacePan_ || app().tool == ToolId::Navigate || Previewing()) return cursors::Get(CursorKind::Pan);
++    if (tutorial::Locked() && !app().ActiveTool()->Busy()) return LoadCursorW(nullptr, IDC_NO);
+     return cursors::Get(app().ActiveTool()->Cursor(*this, Input(p, 0, CurrentMods())));
+ }
+ 
+@@ 390|378
+     FZ_TRACE();
+     const Options& o = app().opt;
+     double sw = o.snapW > 0 ? o.snapW : 10, sh = o.snapLink ? sw : (o.snapH > 0 ? o.snapH : 10);
+>    sw = Marks(sw); sh = Marks(sh);
+<    // Only draw marks that are far enough apart to read; step up by powers of two.
+-    while (sw * zoom < 9) sw *= 2;
+-    while (sh * zoom < 9) sh *= 2;
+     Vec2 a = ToWorld({ view.l, view.t }), b = ToWorld({ view.r, view.b });
+     double x0 = std::floor(a.x / sw) * sw, y0 = std::floor(a.y / sh) * sh;
+     Color c = T().grid;
+@file Designer/Ui/CanvasPanel.h|changed|2|0
+@@ 46|46
+ 
+     // Snaps to a "+" within the tolerance (Shift = off).
+     Vec2 Snap(Vec2 world, int mods) const;
++    double Marks(double step) const;                // the grid's marks: how far apart they are drawn
++    bool blocked_ = false;                          // this click is not for the tool (the tutorial's lock)
+ 
+     // Hit testing, topmost first.
+     Node* ComponentAt(Vec2 world, bool includeHidden = false) const;
+@file Designer/Ui/PropRows.cpp|changed|1|1
+@@ 260|260
+         { RowKind::Number, "opt.snapW", L"Snap Width", "0;100;1;10;px", "", L"0 = off." },
+         { RowKind::Number, "opt.snapH", L"Snap Height", "0;100;1;10;px", "", L"0 = off." },
+         { RowKind::Check, "opt.link", L"Link Width / Height", "", "", L"" },
+>        { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a mark you can see to be pulled onto it. In between, it goes to the nearest step." },
+<        { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a grid mark to snap." },
+         { RowKind::Heading, "", L"Editing", "", "", L"" },
+         { RowKind::Check, "opt.solo", L"Hide others while editing", "", "", L"" },
+         { RowKind::Check, "opt.help", L"Help bubbles", "", "", L"Shown after about half a second." },
+@file Designer/Ui/StorePages/Account.cpp|changed|16|12
+@@ 12|12
+     for (auto& e : index_) if (e.login == me) received += e.likes;
+     const int inbox = (int)me_.Get("inbox").size(), mentions = (int)me_.Get("mentions").size();
+     // the left menu; a red star marks what's new since you last looked
+>    static const char* kTabs[] = { "Settings", "About", "Account", "Inbox", "Sent", "Outbox", "Your Likes", "Others' Likes", "Your Comments", "Mentions", "Verified Badge" };
+<    static const char* kTabs[] = { "Settings", "About", "Account", "Inbox", "Sent", "Outbox", "Your Likes", "Others' Likes", "Your Comments", "Mentions" };
+     double y = r.t;
+     for (const char* tab : kTabs) {
+         std::string tb = tab;
+@@ 29|29
+     g.Line({ r.l + 212, r.t }, { r.l + 212, r.t + 600 }, t.border);
+     Rect b{ r.l + 228, r.t, r.r, r.b };
+     double by = b.t;
+>    auto msgList = [&](const Json& list, const wchar_t* empty, bool inbox) {
+<    auto msgList = [&](const Json& list, const wchar_t* empty) {
+         // Inbox, Sent and Outbox carry reports and requests between users; they are not a private chat
+>        g.Text(kPublic, { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
+<        g.Text(L"This is not a private chat: it carries bug reports, requests and similar messages between users, and the store's files are public.",
+-               { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
+         by += 40;
+         if (list.size() == 0) { g.Text(empty, { b.l, by, b.r, by + 22 }, 12.f, t.muted); by += 26; }
+         for (size_t i = list.size(); i-- > 0;) {
+@@ 59|60
+                 g.Text(att, ar.Inset(6, 5), 11.f, t.text, Align::Left, false, false, true);
+                 by = ar.b + 4;
+             }
+>            if (!m.Get("state").Str().empty()) { g.Text(L"\u23F3 It " + Widen(m.Get("state").Str()) + L". Formalize's author knows about it.", { b.l + 8, by, b.r, by + 18 }, 11.f, t.accent); by += 20; }
+<            by += 6;
++            if (m.Get("id").AsInt() > 0) { MessageButtons(g, { b.l + 8, by, b.r, by + 24 }, m, inbox); by += 30; }
++            by += 10;
+         }
+     };
+     auto entryLine = [&](const std::string& id, const std::wstring& extra) {
+@@ 146|145
+         by += 44;
+     } else if (tab == "Inbox") {
+         SetSeen("inbox", inbox);
+>        msgList(me_.Get("inbox"), L"Nothing in your Inbox.", true);
+<        msgList(me_.Get("inbox"), L"Nothing in your Inbox.");
+     } else if (tab == "Sent") {
+>        msgList(me_.Get("sent"), L"Nothing sent yet.", false);
+<        msgList(me_.Get("sent"), L"Nothing sent yet.");
+     } else if (tab == "Outbox") {
+>        g.Text(std::wstring(kPublic) + L" What you send waits here until the store has it.", { b.l, by, b.r, by + 36 }, 11.f, t.warn, Align::Left, false, false, true);
+<        g.Text(L"This is not a private chat: what you send waits here until the store has it.", { b.l, by, b.r, by + 20 }, 11.f, t.warn);
+>        by += 40;
+<        by += 26;
+         auto box = store::Outbox();
+         if (box.empty()) { g.Text(L"Your Outbox is empty.", { b.l, by, b.r, by + 20 }, 12.f, t.muted); by += 24; }
+         for (auto& o : box) {
+@@ 177|176
+         for (size_t i = list.size(); i-- > 0;) entryLine(list[i].Get("entry").Str(), L"   \u2022 by " + Widen(list[i].Get("by").Str()) + L", " + When(list[i].Get("time").Str()));
+         if (list.size() == 0) { g.Text(L"Nobody has mentioned you yet.", { b.l, by, b.r, by + 20 }, 12.f, t.muted); by += 24; }
+     }
++    else if (tab == "Verified Badge") by += PaintBadge(g, { b.l, by, b.r, b.b });
+     contentH_ = std::max(y, by) - r.t + scroll_ + 20;
+ }
+ 
+@@ 185|183
+     FZ_TRACE();
+     std::string me = store::SignedInAs();
+     if (me.empty()) return;
+>    auto mine = std::make_shared<Json>(), bans = std::make_shared<Json>(), renames = std::make_shared<Json>(), badges = std::make_shared<Json>();
+<    auto mine = std::make_shared<Json>(), bans = std::make_shared<Json>(), renames = std::make_shared<Json>();
+     auto banned = std::make_shared<std::vector<std::string>>();
+>    store::pages::Run([me, mine, bans, banned, renames, badges] {
+<    store::pages::Run([me, mine, bans, banned, renames] {
+         std::string err;
++        store::FetchJson("store/verified.json", *badges, err);
+         store::FetchJson("store/renames.json", *renames, err);
+         store::FetchJson("store/users/" + me + ".json", *mine, err);
+         store::FetchJson("store/bans.json", *bans, err);
+@@ 200|197
+             Json m;
+             if (store::FetchJson("store/entries/" + kv.first + "/meta.json", m, err) && m.Get("login").Str() == me) banned->push_back(kv.first);
+         }
+>    }, [this, mine, bans, banned, renames, badges] {
+<    }, [this, mine, bans, banned, renames] {
++        badges_ = badges->IsObject() ? *badges : Json::Object();
+         renames_ = renames->IsObject() ? *renames : Json::Object();
+         me_ = mine->IsObject() ? *mine : Json::Object();
+         bans_ = bans->IsObject() ? *bans : Json::Object();
+@file Designer/Ui/StorePages/Badge.cpp|new|146|0
+@@ 1|0
++// The Store window: the Verified badge (what it takes, where you stand, asking for it) and everything that
++// is written to someone: messages, feature requests and reports.
++#include "Ui/StorePages/StorePages.h"
++
++namespace fz {
++
++double StorePanel::PaintBadge(Gfx& g, const Rect& r) {
++    FZ_TRACE();
++    const Theme& t = T();
++    const std::string me = store::SignedInAs();
++    const bool have = store::badge::Has(badges_, me) || Verified(me);
++    double y = r.t;
++    DrawBadge(g, r.l, y + 14, 24);
++    g.Text(L"Verified Badge", { r.l + 34, y, r.r, y + 28 }, 18.f, t.text, Align::Left, true);
++    y += 36;
++    const std::wstring what = L"The badge stands beside your name and on your entries. It says the store knows your work. It changes nothing else: what you upload "
++                              L"is checked like everyone's, and only Formalize's author gives the badge or takes it back.";
++    double h = g.TextHeight(what, (float)r.W(), 12.f);
++    g.Text(what, { r.l, y, r.r, y + h + 2 }, 12.f, t.muted, Align::Left, false, false, true);
++    y += h + 16;
++    if (have) {
++        const Rect box{ r.l, y, r.r, y + 40 };
++        g.FillRound(box, 5, t.ok.WithAlpha(0.14f));
++        g.DrawRound(box, 5, t.ok);
++        g.Text(L"You have the Verified badge.", box.Inset(14, 0), 13.f, t.text, Align::Left, true);
++        return box.b + 16 - r.t;
++    }
++    // where the user stands (the store checks the same list again)
++    store::badge::Facts f;
++    const std::string now = NowIso();
++    auto day = [](const std::string& iso) {   // days since 1970, near enough to count with
++        std::tm tm{};
++        if (iso.size() < 10 || std::sscanf(iso.c_str(), "%4d-%2d-%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) != 3) return 0LL;
++        tm.tm_year -= 1900; tm.tm_mon -= 1;
++        return (long long)_mkgmtime(&tm) / 86400;
++    };
++    for (auto& e : index_) {
++        if (e.login != me || e.storeMade) continue;
++        ++f.uploads;
++        f.likes += e.likes;
++        if (day(e.created) > 0) f.days = std::max(f.days, (int)(day(now) - day(e.created)));
++    }
++    f.about = !me_.Get("profile").Get("name").Str().empty() && !me_.Get("profile").Get("note").Str().empty();
++    f.banned = bans_.Get("logins").Get(me).IsObject() || !myBannedEntries_.empty();
++    f.renaming = renames_.Get("logins").Get(me).IsObject();
++    for (auto& kv : renames_.Get("entries").Members()) if (kv.second.Get("login").Str() == me) f.renaming = true;
++    const auto list = store::badge::Check(f, badges_);
++    g.Text(L"What it takes", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
++    y += 28;
++    for (auto& c : list) {
++        const Rect row{ r.l, y, r.r, y + 30 };
++        g.FillRound(row, 4, t.panel);
++        g.Text(c.met ? L"\u2713" : L"\u2717", { row.l + 10, row.t, row.l + 30, row.b }, 14.f, c.met ? t.ok : t.danger, Align::Left, true);
++        g.Text(Widen(c.text), { row.l + 36, row.t, row.r - 120, row.b }, 12.5f, t.text);
++        if (c.need > 1) g.Text(std::to_wstring(c.have) + L" of " + std::to_wstring(c.need), { row.r - 110, row.t, row.r - 12, row.b }, 12.f, c.met ? t.ok : t.muted, Align::Right);
++        y += 34;
++    }
++    y += 8;
++    const bool asked = me_.Get("badge").Get("state").Str() == "asked", ready = store::badge::AllMet(list);
++    if (me_.Get("badge").Get("state").Str() == "refused" && !me_.Get("badge").Get("reason").Str().empty()) {
++        g.Text(L"Last time it was refused: " + Widen(me_.Get("badge").Get("reason").Str()), { r.l, y, r.r, y + 20 }, 12.f, t.warn);
++        y += 26;
++    }
++    ui.Button(g, { r.l, y, r.l + 240, y + 30 }, asked ? L"Asked; waiting for an answer" : L"Ask for the Verified badge", [this] {
++        AskBadge(AskPublic(L"Verified Badge", L"What do you make, and why should you have the badge?"));
++    }, true, ready && !asked, ready ? L"" : L"Everything on the list has to be there first.");
++    return y + 44 - r.t;
++}
++
++void StorePanel::AskBadge(const std::wstring& why) {
++    FZ_TRACE();
++    if (why.empty()) return;
++    store::OutboxItem o;
++    o.kind = "verify";
++    o.fields["text"] = Narrow(why);
++    Json b = Json::Object();
++    b.Set("state", "asked");
++    me_.Set("badge", b);   // shown at once; the store confirms later
++    QueueAndSend(this, o, "Your request was sent to Formalize's author.");
++    Invalidate();
++}
++
++// ------------------------------------------------------------------ messages
++
++std::wstring StorePanel::AskPublic(const std::wstring& title, const std::wstring& prompt) {
++    FZ_TRACE();
++    return dialogs::AskText(hwnd(), title, std::wstring(kPublic) + L"\n\n" + prompt, L"");
++}
++
++void StorePanel::Write(const std::string& entry, const std::string& login, const char* type, int answers) {
++    FZ_TRACE();
++    const bool request = std::string(type) == "request";
++    const std::wstring text = AskPublic(request ? L"Ask for a feature" : answers ? L"Answer" : L"Write a message",
++                                        request ? L"What should " + Widen(login) + L" add or change?" : L"To " + Widen(login) + L":");
++    if (text.empty()) return;
++    store::OutboxItem o;
++    o.kind = "report";
++    o.fields["type"] = type;
++    if (!entry.empty() && !answers) o.fields["entry"] = entry; else o.fields["user"] = login;
++    if (answers) o.fields["answers"] = std::to_string(answers);
++    o.fields["reason"] = Narrow(text);
++    QueueAndSend(this, o, request ? "Request sent." : "Message sent.");
++    Invalidate();
++}
++
++void StorePanel::Flag(const std::string& entry, const char* what, const std::string& number, const std::wstring& reason) {
++    FZ_TRACE();
++    store::OutboxItem o;
++    o.kind = "report";
++    if (!entry.empty()) o.fields["entry"] = entry;
++    o.fields[what] = number;
++    o.fields["reason"] = Narrow(reason);
++    QueueAndSend(this, o, "Reported. Thank you.");
++    Invalidate();
++}
++
++void StorePanel::MessageButtons(Gfx& g, const Rect& r, const Json& m, bool inbox) {
++    FZ_TRACE();
++    if (!inbox) return;
++    double x = r.l;
++    auto button = [&](const std::wstring& label, std::function<void()> fn, const std::wstring& tip) {
++        const double w = g.TextWidth(label, 12.f, true) + 24;
++        ui.Button(g, { x, r.t, x + w, r.b }, label, std::move(fn), false, true, tip);
++        x += w + 8;
++    };
++    const int n = m.Get("id").AsInt();
++    const std::string from = m.Get("from").Str(), entry = m.Get("entry").Str();
++    if (!m.Get("official").AsBool(false)) button(L"Answer", [this, from, n] { Write("", from, "message", n); }, kPublic);
++    if (m.Get("kind").Str() == "feature request" && m.Get("state").Str().empty())
++        button(L"The Designer can't do this yet", [this, n] {
++            const std::wstring why = AskPublic(L"The Designer can't do this yet", L"What is missing in the Designer?");
++            if (why.empty()) return;
++            store::OutboxItem o;
++            o.kind = "report";
++            o.fields["type"] = "cant";
++            o.fields["message"] = std::to_string(n);
++            o.fields["reason"] = Narrow(why);
++            QueueAndSend(this, o, "Sent to Formalize's author.");
++        }, L"Sends the request on to Formalize's author. You get a message when an update of the Designer can do it.");
++    if (!m.Get("official").AsBool(false)) button(L"\u2691 Report", [this, n] {
++        const std::wstring why = AskPublic(L"Report this message", L"What is wrong with it? (needed)");
++        if (!why.empty()) Flag("", "message", std::to_string(n), why);
++    }, L"Reports this message to Formalize's author.");
++}
++
++} // namespace fz
+@file Designer/Ui/StorePages/EntryPage.cpp|changed|40|8
+@@ 19|19
+     } else g.Text(L"No preview", pic, 12.f, t.muted, Align::Center);
+     double x = pic.r + 20, y = pic.t;
+     g.Text(Widen(e->name), { x, y, r.r, y + 28 }, 20.f, t.text, Align::Left, true);
+>    {
+<    g.Text(L"by " + Widen(e->author) + L" \u2022 " + Widen(e->section) + L" \u2022 version " + std::to_wstring(e->version), { x, y + 30, r.r, y + 48 }, 12.f, t.muted);
++        const std::wstring by = L"by " + Widen(e->author);
++        const std::string who = e->login;
++        double bx = x + g.TextWidth(by, 12.f) + 5;
++        const Rect name{ x, y + 30, bx, y + 48 };
++        g.Text(by, { x, y + 30, r.r, y + 48 }, 12.f, ui.Hot(name) ? t.accent : t.muted);
++        ui.Add(name, "by:" + who).click = [this, who] { OpenUser(who); };
++        if (e->verified) bx += DrawBadge(g, bx, y + 39, 14) + 4;
++        g.Text(L" \u2022 " + Widen(e->section) + L" \u2022 version " + std::to_wstring(e->version), { bx, y + 30, r.r, y + 48 }, 12.f, t.muted);
++    }
+     g.Text(L"\u2665 " + std::to_wstring(e->likes) + L" likes   \u2193 " + std::to_wstring(e->downloads) + L" downloads   \u270E " + std::to_wstring(e->comments) +
+                L" comments   " + std::to_wstring(e->views) + L" views   " + Bytes((double)e->bytes),
+            { x, y + 50, r.r, y + 68 }, 12.f, t.muted);
+@@ 53|44
+     lh.tip = me.empty() ? L"Log in to like entries." : L"Likes and unlikes this entry.";
+     // reports
+     ui.Button(g, { x, y + 170, x + 220, y + 196 }, L"Report a bug / missing feature", [this] {
+>        std::wstring why = AskPublic(L"Report a bug", L"What's wrong or missing?");
+<        std::wstring why = dialogs::AskText(hwnd(), L"Report a bug", L"What's wrong or missing?", L"");
+         if (!why.empty()) ReportEntry(why, true);
+     }, false, !me.empty());
++    // to the uploader: a feature request (Formalize's author sees it too, in case the Designer can't do it yet), a few words
++    if (me != e->login) {
++        const std::string who = e->login;
++        ui.Button(g, { x + 230, y + 134, x + 450, y + 162 }, L"Ask for a feature", [this, id, who] { Write(id, who, "request"); }, false, !me.empty(),
++                  L"Goes to the uploader's Inbox. Formalize's author sees it too, in case the Designer can't do it yet.");
++        ui.Button(g, { x + 230, y + 170, x + 450, y + 196 }, L"Write to the uploader", [this, id, who] { Write(id, who, "message"); }, false, !me.empty(), kPublic);
++    }
+     Rect rb{ x, y + 204, x + 220, y + 230 };
+     Color tri = reported_ ? t.danger : Fade(t.warn, 0.55f);
+     g.FillRound(rb, 4, t.panel2);
+@@ 70|54
+     Hit& rh = ui.Add(rb, "report");
+     rh.enabled = !me.empty() && !reported_;
+     rh.click = [this] {
+>        std::wstring why = AskPublic(L"Report this entry", L"Why are you reporting it? (needed)");
+<        std::wstring why = dialogs::AskText(hwnd(), L"Report this entry", L"Why are you reporting it? (needed)", L"");
+         if (!why.empty()) ReportEntry(why, false);
+     };
+     // only the uploader can delete their own upload
+@@ 122|106
+     y += store::safetext::Draw(&g, description_, r.l, y, r.W(), t.text, t.accent, &links_) + 10;
+     g.Text(L"Comments", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
+     ui.Button(g, { r.r - 140, y, r.r, y + 24 }, L"Add a comment", [this] {
+>        std::wstring s = AskPublic(L"Comment", L"Your comment:");
+<        std::wstring s = dialogs::AskText(hwnd(), L"Comment", L"Your comment:", L"");
+         if (!s.empty()) AddComment(s);
+     }, false, !me.empty());
+     y += 30;
+     if (comments_.empty()) { g.Text(L"No comments yet.", { r.l, y, r.r, y + 20 }, 12.f, t.muted); y += 24; }
+     for (auto& cm : comments_) {
+>        g.Text(Widen(cm.login) + L"  \u2022  " + When(cm.time), { r.l, y, r.r - 90, y + 18 }, 11.f, t.muted, Align::Left, true);
+<        g.Text(Widen(cm.login) + L"  \u2022  " + When(cm.time), { r.l, y, r.r, y + 18 }, 11.f, t.muted, Align::Left, true);
++        if (cm.number > 0 && !me.empty() && cm.login != me) {
++            const int n = cm.number;
++            const Rect flag{ r.r - 80, y, r.r, y + 18 };
++            g.Text(L"\u2691 Report", flag, 11.f, ui.Hot(flag) ? t.danger : t.muted, Align::Right);
++            Hit& f = ui.Add(flag, "flag:" + std::to_string(n));
++            f.tip = L"Reports this comment to Formalize's author.";
++            f.click = [this, id, n] {
++                const std::wstring why = AskPublic(L"Report this comment", L"What is wrong with it? (needed)");
++                if (!why.empty()) Flag(id, "comment", std::to_string(n), why);
++            };
++        }
+         y += 20;
+         y += store::safetext::Draw(&g, cm.text, r.l + 8, y, r.W() - 8, t.text, t.accent, &links_) + 8;
+     }
+@@ 148|121
+ 
+ void StorePanel::OpenEntry(const std::string& id) {
+     FZ_TRACE();
+-    entryId_ = id;
+-    reported_ = false;
+     // a signed-in user's view is counted once (it waits in the outbox with others; see store::SendDue)
+     if (!store::SignedInAs().empty()) { store::OutboxItem v; v.kind = "view"; v.fields["entry"] = id; store::Queue(v); }
++    LoadEntry(id);
++}
++
++void StorePanel::LoadEntry(const std::string& id) {
++    FZ_TRACE();
++    entryId_ = id;
++    reported_ = false;
+     likedBy_.clear();
+     comments_.clear();
+     const store::Entry* e = Find(id);
+@@ 179|147
+         likedBy_.clear();
+         for (auto& l : j.Get("likes").Items()) likedBy_.push_back(l.Str());
+         comments_.clear();
+>        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()), c.Get("issue").AsInt() });
+<        for (auto& c : j.Get("comments").Items()) comments_.push_back({ c.Get("login").Str(), c.Get("time").Str(), store::safetext::Parse(c.Get("text").Str()) });
+         Invalidate();
+     });
+ }
+@file Designer/Ui/StorePages/Generated.cpp|changed|8|1
+@@ 59|59
+     g.Text(L"#" + std::to_wstring(number), { pic.l + 4, pic.t + 2, pic.l + 60, pic.t + 20 }, 11.f, t.text, Align::Left, true);
+     double y = pic.b + 6;
+     g.Text(Widen(e.name), { r.l + 10, y, r.r - 10, y + 18 }, 13.f, t.text, Align::Left, true);
+>    {
+<    g.Text(L"by " + Widen(e.author) + L" \u2022 " + Widen(e.section), { r.l + 10, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
++        const std::wstring by = L"by " + Widen(e.author);
++        double x = r.l + 10;
++        g.Text(by, { x, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
++        x += g.TextWidth(by, 11.f) + 4;
++        if (e.verified) x += DrawBadge(g, x, y + 26, 12) + 2;
++        g.Text(L" \u2022 " + Widen(e.section), { x, y + 18, r.r - 10, y + 34 }, 11.f, t.muted);
++    }
+     g.Text(L"\u2665 " + std::to_wstring(e.likes) + L"   \u2193 " + std::to_wstring(e.downloads) + L"   \u270E " + std::to_wstring(e.comments) +
+                L"   views " + std::to_wstring(e.views),
+            { r.l + 10, y + 34, r.r - 10, y + 50 }, 11.f, t.muted);
+@file Designer/Ui/StorePages/Home.cpp|changed|32|0
+@@ 26|26
+         }
+         y += 6;
+     }
++    // every red star off at once, here and under My Account
++    const int stars = Stars();
++    const Rect clear{ tree.l, y + 6, tree.r, y + 34 };
++    ui.Button(g, clear, L"Clear all stars", [this] { ClearStars(); }, false, stars > 0,
++              stars > 0 ? L"Marks every post as read and takes the red stars off your account's lists (" + std::to_wstring(stars) + L" now)." : L"There is no red star anywhere.");
++    y = clear.b + 6;
+     g.Line({ tree.r + 10, body_.t }, { tree.r + 10, body_.b }, t.border);
+     // the posts of the chosen branch, or the one that is open
+     const Rect side{ tree.r + 26, r.t, r.r, r.b };
+@@ 41|35
+     contentH_ = std::max(y - tree.t, h) + 32;
+ }
+ 
++int StorePanel::Stars() const {
++    FZ_TRACE();
++    int n = 0;
++    for (auto& p : posts_) n += store::pages::IsNew(p);
++    const std::string me = store::SignedInAs();
++    if (me.empty()) return n;
++    int received = 0;
++    for (auto& e : index_) if (e.login == me) received += e.likes;
++    return n + ((int)me_.Get("inbox").size() > Seen("inbox")) + ((int)me_.Get("mentions").size() > Seen("mentions")) + (received > Seen("others_likes"));
++}
++
++void StorePanel::ClearStars() {
++    FZ_TRACE();
++    const int n = Stars();
++    store::pages::MarkRead(posts_);
++    const std::string me = store::SignedInAs();
++    if (!me.empty()) {
++        int received = 0;
++        for (auto& e : index_) if (e.login == me) received += e.likes;
++        if (me_.Get("inbox").IsArray()) { SetSeen("inbox", (int)me_.Get("inbox").size()); SetSeen("mentions", (int)me_.Get("mentions").size()); }
++        SetSeen("others_likes", received);
++    }
++    status_ = "Cleared " + std::to_string(n) + (n == 1 ? " star." : " stars.");
++    Invalidate();
++}
++
+ int StorePanel::Seen(const std::string& list) {
+     FZ_TRACE();
+     std::string s;
+@file Designer/Ui/StorePages/Shared.cpp|changed|13|0
+@@ 27|27
+     return s;
+ }
+ 
++const wchar_t* const kPublic = L"This isn't a messaging app. What you write here is a public file of the store: anyone can fetch it and read it, at any time.";
++
++double DrawBadge(Gfx& g, double x, double middle, double size) {
++    FZ_TRACE();
++    const double r = size / 2;
++    const Vec2 c{ x + r, middle };
++    g.FillCircle(c, r, Color::Rgb(0x2F8FE6));
++    const Color white{ 1, 1, 1, 1 };
++    g.Line({ c.x - r * 0.45, c.y + r * 0.02 }, { c.x - r * 0.10, c.y + r * 0.40 }, white, (float)(size * 0.14));
++    g.Line({ c.x - r * 0.10, c.y + r * 0.40 }, { c.x + r * 0.50, c.y - r * 0.36 }, white, (float)(size * 0.14));
++    return size;
++}
++
+ Color Fade(Color c, float a) { FZ_TRACE(); c.a *= a; return c; }
+ 
+ std::wstring Lower(std::wstring s) { FZ_TRACE(); for (auto& ch : s) ch = (wchar_t)towlower(ch); return s; }
+@file Designer/Ui/StorePages/StorePages.h|changed|3|0
+@@ 34|34
+ std::wstring When(const std::string& iso);
+ std::wstring Bytes(double b);
+ Color Fade(Color c, float a);
++// The Verified badge: a filled ring with a tick. Returns how wide it is.
++double DrawBadge(Gfx& g, double x, double middle, double size);
++extern const wchar_t* const kPublic;   // what every place with messages says
+ std::wstring Lower(std::wstring s);
+ void QueueAndSend(StorePanel* p, store::OutboxItem item, const std::string& done);
+ 
+@file Designer/Ui/StorePages/Users.cpp|changed|27|8
+@@ 27|27
+         bool hot = ui.Hot(row);
+         g.FillRound(row, 4, hot ? t.panel2 : t.panel);
+         g.Text(Widen(u.login), { row.l + 10, row.t, row.l + 300, row.b }, 13.f, t.text, Align::Left, true);
++        if (Verified(u.login)) DrawBadge(g, std::min(row.l + 284, row.l + 16 + g.TextWidth(Widen(u.login), 13.f, true)), row.Center().y, 14);
+         g.Text(std::to_wstring(u.entries) + L" entries   \u2665 " + std::to_wstring(u.likes) + L"   \u270E " + std::to_wstring(u.comments),
+                { row.l + 300, row.t, row.r - 10, row.b }, 12.f, t.muted);
+         std::string login = u.login;
+>        ui.Add(row, "user:" + login).click = [this, login] { OpenUser(login); };
+<        ui.Add(row, "user:" + login).click = [this, login] {
+-            user_ = login;
+-            other_ = Json::Object();
+-            auto j = std::make_shared<Json>();
+-            store::pages::Run([j, login] { std::string e; store::FetchJson("store/users/" + login + ".json", *j, e); },
+-                              [this, j, login] { if (user_ == login && j->IsObject()) other_ = *j; Invalidate(); });
+-            Go(Page::User);
+-        };
+         y += 34;
+     }
+     contentH_ = y - r.t + scroll_ + 20;
+ }
+ 
++void StorePanel::OpenUser(const std::string& login) {
++    FZ_TRACE();
++    user_ = login;
++    other_ = Json::Object();
++    auto j = std::make_shared<Json>();
++    store::pages::Run([j, login] { std::string e; store::FetchJson("store/users/" + login + ".json", *j, e); },
++                      [this, j, login] { if (user_ == login && j->IsObject()) other_ = *j; Invalidate(); });
++    Go(Page::User);
++}
++
+ void StorePanel::PaintUser(Gfx& g, Rect r) {
+     FZ_TRACE();
+     const Theme& t = T();
+     ui.Button(g, { r.l, r.t, r.l + 80, r.t + 26 }, L"\u2190 Users", [this] { Go(Page::Users); });
+     g.Text(Widen(user_), { r.l + 96, r.t, r.r, r.t + 26 }, 18.f, t.text, Align::Left, true);
++    if (Verified(user_)) {
++        const double bx = r.l + 104 + g.TextWidth(Widen(user_), 18.f, true);
++        DrawBadge(g, bx, r.t + 13, 18);
++        g.Text(L"Verified", { bx + 24, r.t, bx + 100, r.t + 26 }, 12.f, t.muted);
++    }
++    const std::string me = store::SignedInAs();
++    if (me != user_) {
++        const std::string who = user_;
++        ui.Button(g, { r.r - 290, r.t, r.r - 150, r.t + 26 }, L"Write a message", [this, who] { Write("", who, "message"); }, false, !me.empty(),
++                  me.empty() ? L"Log in to write to other users." : kPublic);
++        ui.Button(g, { r.r - 140, r.t, r.r, r.t + 26 }, L"Report this user", [this, who] {
++            const std::wstring why = AskPublic(L"Report this user", L"Why are you reporting " + Widen(who) + L"? (needed)");
++            if (!why.empty()) Flag("", "user", who, why);
++        }, false, !me.empty(), me.empty() ? L"Log in to report." : L"");
++    }
+     double y = r.t + 40;
+     int likes = 0, comments = 0;
+     for (auto& e : index_) if (e.login == user_) { likes += e.likes; comments += e.comments; }
+@file Designer/Ui/StorePanel.cpp|changed|93|9
+@@ 46|46
+     auto entries = std::make_shared<std::vector<store::Entry>>();
+     auto posts = std::make_shared<std::vector<store::pages::Post>>();
+     auto err = std::make_shared<std::string>();
+>    auto badge = std::make_shared<std::vector<std::string>>();
+<    store::pages::Run([entries, posts, err] {
++    store::pages::Run([entries, posts, err, badge] {
+         std::string e2;
+         store::pages::FetchPosts(*posts, e2);   // (without the store: the posts this Designer came with)
+>        store::FetchIndex(*entries, *err, nullptr, badge.get());
+<        store::FetchIndex(*entries, *err);
+>    }, [this, entries, posts, err, badge] {
+<    }, [this, entries, posts, err] {
+         index_ = *entries;
++        verified_ = *badge;
+         posts_ = *posts;
+         status_ = err->empty() ? std::to_string(index_.size()) + " entries" : *err;
+         for (auto& e : index_) FetchPreview(e);
+@@ 136|134
+     FZ_TRACE();
+     const Theme& t = T();
+     g.FillRect(c, t.bg);
++    Remember();
+     links_.clear();
+     Rect body{ c.l, c.t + kTop, c.r, c.b - 22 };
+     g.PushClip(body);
+@@ 163|160
+     g.FillRect({ c.l, c.b - 22, c.r, c.b }, t.status);
+     g.Text(Widen(status_) + (store::pages::Busy() ? L"   \u2022 working\u2026" : L""), { c.l + 10, c.b - 22, c.r - 10, c.b }, 11.f, t.muted);
+     if (loggingIn_) PaintLogin(g, c);
++    wheel_.Paint(g);
++    // a place walked back to: down to where it was left, once enough of it is there
++    if (wantScroll_ >= 0) {
++        const double most = std::max(0.0, contentH_ - (c.H() - kTop - 22)), to = std::min(wantScroll_, most);
++        if (most >= wantScroll_ || !store::pages::Busy()) wantScroll_ = -1;
++        if (std::fabs(to - scroll_) > 0.5) { scroll_ = to; Invalidate(); }
++    }
++}
++
++// ------------------------------------------------------------------ back and forward
++
++bool StorePanel::Where::Same(const Where& o) const {
++    FZ_TRACE();
++    return page == o.page && entry == o.entry && user == o.user && tree == o.tree && part == o.part && post == o.post && tab == o.tab;
++}
++
++StorePanel::Where StorePanel::Here() const {
++    FZ_TRACE();
++    Where w;
++    w.page = page_;
++    w.scroll = scroll_;
++    if (page_ == Page::Entry) w.entry = entryId_;
++    if (page_ == Page::User) w.user = user_;
++    if (page_ == Page::Account) w.tab = accountTab_;
++    if (page_ == Page::Home) { w.tree = tree_; w.part = part_; w.post = postId_; }
++    return w;
++}
++
++void StorePanel::Remember() {
++    FZ_TRACE();
++    const Where w = Here();
++    if (at_ >= 0 && trail_[(size_t)at_].Same(w)) { if (wantScroll_ < 0) trail_[(size_t)at_].scroll = w.scroll; return; }
++    trail_.resize((size_t)(at_ + 1));   // somewhere new: what was ahead is gone
++    trail_.push_back(w);
++    if (trail_.size() > 100) trail_.erase(trail_.begin());
++    at_ = (int)trail_.size() - 1;
+ }
+ 
++bool StorePanel::Step(int by) {
++    FZ_TRACE();
++    if (loggingIn_) return false;
++    Remember();
++    const int to = at_ + by;
++    if (to < 0 || to >= (int)trail_.size()) return false;
++    if (Editing()) EndEdit(true);
++    at_ = to;
++    const Where w = trail_[(size_t)to];   // (a copy: opening a page may add to the trail)
++    switch (w.page) {
++    case Page::Entry: LoadEntry(w.entry); break;
++    case Page::User: OpenUser(w.user); break;
++    case Page::Account: accountTab_ = w.tab; Go(w.page); break;
++    case Page::Home:
++        tree_ = w.tree; part_ = w.part;
++        Go(w.page);
++        if (w.post.empty()) ClosePost(); else OpenPost(w.post);
++        break;
++    default: Go(w.page); break;
++    }
++    trail_[(size_t)to].scroll = w.scroll;
++    wantScroll_ = w.scroll;
++    Invalidate();
++    return true;
++}
++
++void StorePanel::Scroll(double by) {
++    FZ_TRACE();
++    const double most = std::max(0.0, contentH_ - (Client().H() - kTop - 22));
++    scroll_ = std::clamp(scroll_ + by, 0.0, most);
++    wantScroll_ = -1;
++    Invalidate();
++}
++
++bool StorePanel::Verified(const std::string& login) const { FZ_TRACE(); return std::find(verified_.begin(), verified_.end(), login) != verified_.end(); }
++
+ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
+     FZ_TRACE();
+     const Theme& t = T();
+     g.FillRect(r, t.toolbar);
+     g.Line({ r.l, r.b - 0.5 }, { r.r, r.b - 0.5 }, t.border);
+     double x = r.l + 10;
++    // back and forward, also on Mouse Button 4 and 5
++    for (int by : { -1, 1 }) {
++        const Rect b{ x, r.t + 8, x + 28, r.b - 8 };
++        const bool can = by < 0 ? at_ > 0 : at_ + 1 < (int)trail_.size();
++        ui.Button(g, b, by < 0 ? L"\u2190" : L"\u2192", [this, by] { Step(by); }, false, can, by < 0 ? L"Back (Mouse Button 4, or Alt and the left arrow)" : L"Forward (Mouse Button 5, or Alt and the right arrow)");
++        x += 32;
++    }
++    x += 6;
+     auto tab = [&](const wchar_t* label, Page p, bool on) {
+         double w = g.TextWidth(label, 13.f, true) + 26;
+         Rect b{ x, r.t + 8, x + w, r.b - 8 };
+@@ 287|204
+ 
+ void StorePanel::MouseWheel(Vec2, int delta, int) {
+     FZ_TRACE();
+>    Scroll(-delta / 120.0 * 60);
+<    Rect c = Client();
+-    double maxScroll = std::max(0.0, contentH_ - (c.H() - kTop - 22));
+-    scroll_ = std::clamp(scroll_ - delta / 120.0 * 60, 0.0, maxScroll);
+-    Invalidate();
+ }
+ 
+>LRESULT StorePanel::Message(UINT m, WPARAM wp, LPARAM lp, bool& handled) {
+<LRESULT StorePanel::Message(UINT m, WPARAM, LPARAM, bool& handled) {
+     FZ_TRACE();
++    if (!loggingIn_ && wheel_.Handle(*this, m, wp, lp, [this](double by) { Scroll(by); })) { handled = true; return 0; }
++    if (m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK) { Step(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? -1 : 1); handled = true; return TRUE; }
++    if (m == WM_XBUTTONUP) { handled = true; return TRUE; }
++    if (m == WM_SYSKEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT)) { Step(wp == VK_LEFT ? -1 : 1); handled = true; return 0; }
+     if (m == kWmStore) { store::pages::Pump(); Invalidate(); handled = true; return 0; }
+>    if (m == WM_CLOSE) { wheel_.Stop(*this); ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time
+<    if (m == WM_CLOSE) { ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time
+     handled = false;
+     return 0;
+ }
+@file Designer/Ui/StorePanel.h|changed|32|2
+@@ 7|7
+ #include "Store/Pages.h"
+ #include "Store/CodeLog.h"
+ #include "Store/SafeText.h"
++#include "Store/Badge.h"
++#include "Ui/AutoScroll.h"
+ #include "Ui/Panel.h"
+ #include <map>
+ #include <memory>
+@@ 29|27
+     void Go(Page p);
+     Page Current() const { return page_; }
+ 
++    // Back and forward through what was open (Mouse Button 4 and 5, Alt+Left and Alt+Right). Every place is
++    // remembered as it is drawn, so whatever leads somewhere can be walked back.
++    struct Where { Page page = Page::Generated; std::string entry, user, tree, part, post, tab; double scroll = 0; bool Same(const Where& o) const; };
++    bool Step(int by);                // -1 back, 1 forward; false when there is nothing there
++    Where Here() const;
++    std::vector<Where> trail_;
++    int at_ = -1;
++    // The red stars: how many there are, and taking them all off (Home).
++    int Stars() const;
++    void ClearStars();
++    void Scroll(double by);
++    AutoScroll wheel_;                // Mouse 3
++
+     // state the pages draw (also read by the self-test)
+     std::vector<store::Entry> index_;
+     std::vector<store::pages::Post> posts_;
+@@ 61|46
+     void OpenCodeFile(int i);
+     void ClosePost();
+     std::vector<std::string> likedBy_;
+>    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; int number = 0; };
+<    struct Comment { std::string login, time; std::vector<store::safetext::Block> text; };
+     std::vector<Comment> comments_;
+     std::vector<store::safetext::Block> description_;
+     bool reported_ = false;
+@@ 73|58
+     // account pages
+     std::string accountTab_ = "About";
+     Json me_ = Json::Object(), bans_ = Json::Object(), other_ = Json::Object();   // my users file, public bans, the shown user's file
+>    std::vector<std::string> myBannedEntries_, verified_;   // verified_: the logins with the badge
+<    std::vector<std::string> myBannedEntries_;
++    Json badges_ = Json::Object();                        // store/verified.json, for the badge's page
++    bool Verified(const std::string& login) const;
++    void AskBadge(const std::wstring& why);
+     Json renames_ = Json::Object();                       // the Formalize Manager's name changes
+     std::map<std::string, std::wstring> renameDraft_;
+     void SendRename(const std::string& entry, const std::wstring& name);
+@@ 92|74
+ 
+     // actions (buttons call these; the self-test too)
+     void OpenEntry(const std::string& id);
++    void OpenUser(const std::string& login);
++    // Messages, reports and requests. All of them are public files of the store; every box that asks for
++    // words says so first.
++    std::wstring AskPublic(const std::wstring& title, const std::wstring& prompt);
++    void Write(const std::string& entry, const std::string& login, const char* type, int answers = 0);
++    void Flag(const std::string& entry, const char* what, const std::string& number, const std::wstring& reason);   // a comment, a message, a user
+     void Install(const std::string& id);
+     void UpdateItems(bool all);
+     void DeleteItems(bool all);
+@@ 122|98
+ private:
+     Page page_ = Page::Generated;
+     double scroll_ = 0, contentH_ = 0;
++    double wantScroll_ = -1;                                    // where a place walked back to was left
++    void LoadEntry(const std::string& id);
++
++    void Remember();
+     HWND owner_ = nullptr;
+     std::vector<store::safetext::LinkHit> links_;
+     // previews: PNG bytes by entry id, and their bitmaps for the current render target
+@@ 148|120
+     void PaintGenerated(Gfx& g, Rect r);
+     void PaintUsers(Gfx& g, Rect r);
+     void PaintUser(Gfx& g, Rect r);
++    double PaintBadge(Gfx& g, const Rect& r);                   // the Verified badge's page (Ui/StorePages/Badge.cpp)
++    void MessageButtons(Gfx& g, const Rect& r, const Json& m, bool inbox);
+     void PaintEntry(Gfx& g, Rect r);
+     void PaintMyStuff(Gfx& g, Rect r);
+     void PaintAccount(Gfx& g, Rect r);
+@file Designer/Ui/Tutorial.cpp|changed|69|2
+@@ 21|21
+ Rect g_area;
+ ULONGLONG g_until = 0;
+ HWND g_ring = nullptr;
++HWND g_circle = nullptr;          // the big circle that closes in round what a card is about
++ULONGLONG g_closing = 0;          // since when it does
++constexpr double kClose = 620, kRest = 700;   // ms: closing in, then staying before it fades
+ int g_beat = 0;
+ 
+ const Card* Current() {
+@@ 32|29
+     auto& s = g_steps[(size_t)g_now.step];
+     return g_now.card < (int)s.cards.size() ? &s.cards[(size_t)g_now.card] : nullptr;
+ }
++void Circle();
+ bool Task() { FZ_TRACE(); const Card* c = Current(); return c && c->done && !g_now.good; }
+ 
+ // ------------------------------------------------------------------ the window
+@@ 125|121
+     LRESULT Message(UINT m, WPARAM w, LPARAM, bool& handled) override {
+         FZ_TRACE();
+         if (m == WM_TIMER && w == 1) { Tick(); handled = true; }
++        if (m == WM_TIMER && w == 2) { Circle(); handled = true; }
+         if (m == WM_CLOSE) { End(); handled = true; }
+         return 0;
+     }
+@@ 188|183
+     SetLayeredWindowAttributes(g_ring, 0, (BYTE)(165 + 90 * std::sin(++g_beat * 0.22)), LWA_ALPHA);
+ }
+ 
++// The big circle: starts far out and closes in round the ring, rests there and fades away.
++void MoveCircle() {
++    FZ_TRACE();
++    if (!g_circle) return;
++    Rect r;
++    const double t = (double)(GetTickCount64() - g_closing);
++    if (!g_closing || t > kClose + kRest || !Target(r) || g_now.good || IsIconic(g_win->hwnd())) {
++        if (g_closing && g_guide && g_guide->hwnd()) KillTimer(g_guide->hwnd(), 2);
++        g_closing = 0;
++        ShowWindow(g_circle, SW_HIDE);
++        return;
++    }
++    const double k = std::clamp(t / kClose, 0.0, 1.0), slow = 1 - std::pow(1 - k, 3);
++    const double end = std::hypot(r.W(), r.H()) / 2 + 14, from = end + std::max(420.0, end * 0.6), radius = from + (end - from) * slow;
++    const int line = (int)std::lround(4 + 4 * (1 - slow)), d = (int)std::lround(radius * 2);
++    HRGN ring = CreateEllipticRgn(0, 0, d + 1, d + 1), hole = CreateEllipticRgn(line, line, d - line + 1, d - line + 1);
++    CombineRgn(ring, ring, hole, RGN_DIFF);
++    DeleteObject(hole);
++    SetWindowRgn(g_circle, ring, TRUE);
++    SetWindowPos(g_circle, HWND_TOP, (int)std::lround(r.Center().x - radius), (int)std::lround(r.Center().y - radius), d, d, SWP_NOACTIVATE | SWP_SHOWWINDOW);
++    SetLayeredWindowAttributes(g_circle, 0, (BYTE)std::clamp(t <= kClose ? 90 + 165 * k : 255 * (1 - (t - kClose) / kRest), 0.0, 255.0), LWA_ALPHA);
++    if (g_guide && g_guide->hwnd()) SetWindowPos(g_guide->hwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
++}
++
++// What was begun with a tool is finished: a line that is being drawn stands as it is, a single point is taken back.
++void Settle() {
++    FZ_TRACE();
++    Tool* t = app().ActiveTool();
++    if (t && t->Busy()) t->Key(g_win->canvas, VK_RETURN, 0, true);
++    for (int i = 0; i < 8 && t && t->Busy(); ++i) if (!t->Undo()) break;
++}
++
+ void Enter() {
+     FZ_TRACE();
+     g_now.good = g_now.waiting = false;
+@@ 233|196
+     app().Refresh();
+     if (g_guide && g_guide->hwnd()) g_guide->Fit();
+     MoveRing();
++    Point();
+ }
+ 
++void Circle() { FZ_TRACE(); MoveCircle(); }
++
+ void Next() {
+     FZ_TRACE();
+     if (++g_now.card >= (int)g_steps[(size_t)g_now.step].cards.size()) { ++g_now.step; g_now.card = 0; }
+@@ 274|234
+         wc.hInstance = GetModuleHandleW(nullptr);
+         wc.lpszClassName = L"FormalizeTutorialRing";
+         RegisterClassW(&wc);
++        g_circle = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, g_win->hwnd(), nullptr, wc.hInstance, nullptr);
+         g_ring = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, g_win->hwnd(), nullptr, wc.hInstance, nullptr);
+     }
+     if (!g_guide) {
+@@ 299|258
+ void End() {
+     FZ_TRACE();
+     if (!Running()) return;
+>    if (g_guide) { KillTimer(g_guide->hwnd(), 1); KillTimer(g_guide->hwnd(), 2); ShowWindow(g_guide->hwnd(), SW_HIDE); }
+<    if (g_guide) { KillTimer(g_guide->hwnd(), 1); ShowWindow(g_guide->hwnd(), SW_HIDE); }
+     if (g_ring) ShowWindow(g_ring, SW_HIDE);
++    if (g_circle) ShowWindow(g_circle, SW_HIDE);
++    g_closing = 0;
+     g_steps.clear();
+     g_now = {};
+     g_until = 0;
+@@ 312|269
+ 
+ bool IsTask() { FZ_TRACE(); return Task(); }
+ bool TargetShown() { FZ_TRACE(); Rect r; const Card* c = Current(); return !c || c->at.empty() || Target(r); }
++HWND CircleWindow() { FZ_TRACE(); return g_circle; }
+ HWND GuideWindow() { FZ_TRACE(); return g_guide ? g_guide->hwnd() : nullptr; }
+ 
+ void Okay() {
+@@ 322|278
+     Next();
+ }
+ 
+>// Skip does what the task asked for, so whatever comes next has it to work with.
+<void Skip() { FZ_TRACE(); if (Running()) Next(); }
++static void DoIt() {
++    FZ_TRACE();
++    const Card* c = Current();
++    if (!Task() || !c) return;
++    Settle();
++    if (c->skip) c->skip();
++}
++
++void Skip() { FZ_TRACE(); if (Running()) { DoIt(); Next(); } }
++
++bool Locked() { FZ_TRACE(); const Card* c = Current(); return Running() && c && (g_now.good || !c->canvas); }
++bool Allows(const ToolInput& in) { FZ_TRACE(); const Card* c = Current(); return !Running() || !c || (!Locked() && c->canvas(in)); }
++void Point() {
++    FZ_TRACE();
++    if (!Running() || !g_guide || !g_guide->hwnd()) return;
++    if (Locked()) app().SetStatus(L"Tutorial: the canvas is locked until a task needs it.");
++    g_closing = GetTickCount64();
++    SetTimer(g_guide->hwnd(), 2, 15, nullptr);
++    MoveCircle();
++}
+ 
+ void SkipStep() {
+     FZ_TRACE();
+     if (!Running()) return;
++    // everything this step still had to do
++    for (; g_now.card < (int)g_steps[(size_t)g_now.step].cards.size(); ++g_now.card) { DoIt(); g_now.good = false; }
+     ++g_now.step;
+     g_now.card = 0;
+     Enter();
+@@ 377|311
+         else { g_now.good = true; g_guide->Fit(); }
+     }
+     MoveRing();
++    if (g_closing) MoveCircle();
+ }
+ 
+ } // namespace fz::tutorial
+@file Designer/Ui/Tutorial.h|changed|7|1
+@@ 8|8
+ #include <vector>
+ #include <windows.h>
+ 
+>namespace fz { class MainWindow; struct ToolInput; }
+<namespace fz { class MainWindow; }
+ 
+ namespace fz::tutorial {
+ 
+@@ 19|19
+     std::function<bool()> done;
+     std::wstring good;
+     std::function<void()> begin;    // brings about what the card needs (also after a Skip)
++    std::function<bool(const ToolInput&)> canvas;   // which clicks the canvas takes meanwhile; none: it is locked
++    std::function<void()> skip;     // Skip does the task itself (draws the shape, closes it, sets the path, ...)
+ };
+ struct Step { std::wstring title; std::vector<Card> cards; };
+ std::vector<Step> Steps();          // TutorialSteps.cpp
+@@ 40|38
+ void Skip();                        // the next button or task
+ void SkipStep();
+ void Wait(int seconds);             // 0 = the choice of how long
++bool Locked();                      // the canvas takes no clicks for the tools now
++bool Allows(const ToolInput& in);   // this click may go to the tool (always, when no tutorial runs)
++void Point();                       // the circle closes in on what the card is about, once more
+ bool IsTask();                      // the card waits for something to be done
+ bool TargetShown();                 // what the card points at can be seen (or it points at nothing)
+ HWND GuideWindow();
++HWND CircleWindow();
+ void Tick();                        // looks whether the task is done, moves the ring
+ 
+ } // namespace fz::tutorial
+@file Designer/Ui/TutorialSteps.cpp|changed|45|20
+@@ 87|87
+ std::function<void()> Bar() { FZ_TRACE(); return [] { NeedPath(); }; }
+ std::wstring Key(const char* id) { FZ_TRACE(); const std::string k = shortcuts::Key(id); return k.empty() ? L"" : L" Its key is " + Widen(k) + L"."; }
+ 
++// Which clicks the canvas takes during a task; every other card has it locked.
++bool In(const Rect& r, Vec2 p, double more = 0) { return p.x >= r.l - more && p.x <= r.r + more && p.y >= r.t - more && p.y <= r.b + more; }
++bool NearPoint(const ToolInput& in, bool line) {   // a point (or, with line, a handle or the outline) of the shape
++    FZ_TRACE();
++    Node* n = Made();
++    if (!n || !n->shape) return false;
++    const double px = 1 / std::max(0.01, Window()->canvas.zoom);
++    for (auto& p : n->shape->points) {
++        if (Dist(p.p, in.raw) <= 12 * px) return true;
++        if (line && (Dist(p.p + p.in, in.raw) <= 12 * px || Dist(p.p + p.out, in.raw) <= 12 * px)) return true;
++    }
++    OutlinePos at;
++    return line && NearestOnOutline(*n->shape, in.raw, at) <= 12 * px;
++}
++std::function<bool(const ToolInput&)> With(ToolId t) { FZ_TRACE(); return [t](const ToolInput&) { return app().tool == t; }; }
++bool Drawing(const ToolInput& in) { FZ_TRACE(); return app().tool == ToolId::Draw && in.button == 0 && (In(Area(), in.raw, 10) || NearPoint(in, false)); }
++void Press(int button, Vec2 at) {   // a click of the tool that is chosen
++    FZ_TRACE();
++    ToolInput in;
++    in.world = in.raw = at;
++    in.screen = Window()->canvas.ToScreen(at);
++    in.button = button;
++    app().ActiveTool()->Down(Window()->canvas, in);
++    app().ActiveTool()->Up(Window()->canvas, in);
++}
++
+ // What a Widget needs before the store takes it, in the store's own words.
+ std::wstring Needs(const char* widget) {
+     FZ_TRACE();
+@@ 154|128
+     s.push_back({ L"Options", {
+         { L"This is where you can change aspects of the Designer. Click the cogwheel.", "icon:options", [] { return Window()->props.showOptions; }, L"" },
+         { L"Look: the Designer's colours. Dark, Light, Vivid, Muted, Faded, or Custom with an accent of your own.", "row:opt.theme", nullptr, L"", [] { Window()->props.showOptions = true; } },
+>        { L"Grid: points and shapes snap to steps this wide and high. Link keeps both the same, and the marks you see pull a little harder: the tolerance says from how far. Hold Shift to place something freely.", "row:opt.snap", nullptr, L"", [] { Window()->props.showOptions = true; } },
+<        { L"Grid: points and shapes snap to steps this wide and high. Link keeps both the same, and the tolerance says how near is near enough. Hold Shift to place something freely.", "row:opt.snap", nullptr, L"", [] { Window()->props.showOptions = true; } },
+         { L"Editing: \u201CHide others while editing\u201D leaves only what you work on. Help bubbles explain a button after half a second.", "row:opt.solo", nullptr, L"", [] { Window()->props.showOptions = true; } },
+         { L"Shortcuts: click a key, then press the one you want instead. Esc keeps the old one, Backspace leaves it without a key.", "row:opt.keys", nullptr, L"", [] { Window()->props.showOptions = true; } },
+         { L"Below are the plugins, the file icons for Windows, and the log of anything that went wrong. Take your time; Okay goes on.", "row:opt.plugins", nullptr, L"", [] { Window()->props.showOptions = true; } },
+@@ 171|145
+               app().Select(n);
+               return true;
+           },
+>          L"Good, you have just created a \u201CStroke\u201D. This is a line you can use to decorate things.", [] { ShowSettings(); app().SelectNone(); Pick(ToolId::Draw); }, Drawing, [] { Need(false); } },
+<          L"Good, you have just created a \u201CStroke\u201D. This is a line you can use to decorate things.", [] { ShowSettings(); app().SelectNone(); Pick(ToolId::Draw); } },
+         { L"Right-click one of the two points. Every right-click gives it the next point type.", "area",
+           [] { return Now(Made()) != g_before; },
+           L"That was the first of them. The types, in their order:\n\u2022 Corner: straight in, straight out.\n\u2022 Smooth: both handles stay in one line, so the curve flows through.\n\u2022 One handle: bends on one side, straight on the other.\n\u2022 Exclusive curve: a curve of its own, its neighbours stay as they are.\n\u2022 Non-exclusive curve: each handle bends its own side.",
+>          [] { Need(false); Pick(ToolId::Draw); g_before = Now(Made()); },
+<          [] { Need(false); Pick(ToolId::Draw); g_before = Now(Made()); } },
+>          [](const ToolInput& in) { return app().tool == ToolId::Draw && in.button == 1 && NearPoint(in, false); }, [] { Need(false); Pick(ToolId::Draw); Press(1, Made()->shape->points[1].p); } },
+<        { L"More about points: drag one to move it, or its handles to bend the line. Shift+click picks several. Click the line to add one, press Delete to remove one. Alt+click switches between corner and smooth, Ctrl only moves.", "area", nullptr, L"", [] { Need(false); Pick(ToolId::Draw); } },
++        { L"More about points: drag one to move it, or its handles to bend the line. Shift+click picks several. Click the line to add one, press Delete to remove one. Alt+click switches between corner and smooth, Ctrl only moves.", "area", nullptr, L"", [] { Need(false); Pick(ToolId::Draw); },
++          [](const ToolInput& in) { return app().tool == ToolId::Draw && (NearPoint(in, true) || app().ActiveTool()->Busy()); } },
+         { L"A Stroke's settings are on the right. The line has a colour, a width and ends: rounded, flat, squared or pointed.", "row:@stroke.width", nullptr, L"", [] { Need(false); } },
+         { L"Now let's make this into something functional. Click somewhere else 2 more times and then click your first point, connecting the whole thing together.", "area",
+           [] { Node* n = Made(); return n && n->shape && n->shape->closed && !(GetKeyState(VK_LBUTTON) & 0x8000); },
+@@ 188|160
+               Pick(ToolId::Draw);
+               Node* n = Made();
+               if (!n || n->shape->closed) return;
+>              Press(0, n->shape->points.back().p);
+<              ToolInput in;
+>          }, Drawing, [] { Need(true); } },
+<              in.world = in.raw = n->shape->points.back().p;
+-              in.screen = Window()->canvas.ToScreen(in.world);
+-              app().ActiveTool()->Down(Window()->canvas, in);
+-              app().ActiveTool()->Up(Window()->canvas, in);
+-          } },
+         { L"What every item has: a name, Shown, and a stack level. A higher level lies on top.", "row:@stack", nullptr, L"", Closed() },
+         { L"Transform: position, size, scale, rotation and opacity. The anchor is the spot it scales and turns about. Drag a number sideways or type it. The diamond beside it sets a keyframe; more on that at the timeline.", "row:x", nullptr, L"", Closed() },
+         { L"Shape: \u201CMake shape\u201D swaps the outline for a rectangle, an oval, a polygon with any number of sides and more. Fill it with one colour or a gradient, and give it a line. Generators make waves and splines, and \u201CCopy shape to\u201D gives another Component this outline.", "row:@shape.kind", nullptr, L"", Closed() },
+         { L"Look: how it mixes with what is behind it, a drop shadow, and a glow outside or inside. They all follow your shape.", "row:blend", nullptr, L"", Closed() },
+         { L"\u201CThis Component is\u201D says what it does in game: a portrait, a button, the minimap, an aura list, a text and many more. Its own settings then appear below it.", "row:role", nullptr, L"", Closed() },
+         { L"Now set Kind to \u201CAction Component (bar)\u201D.", "row:@action", [] { Node* n = Made(); return n && n->action; },
+>          L"Good. An Action Region is a bar: it fills and empties with something in the game.", Closed(), nullptr, [] { Need(true, true); } },
+<          L"Good. An Action Region is a bar: it fills and empties with something in the game.", Closed() },
+         { L"\u201CBar shows\u201D is what fills it: health, a resource, a cast, XP, reputation, threat, for you or any other unit. \u201CPreview fill\u201D is only for looking at it here.", "row:bar.source", nullptr, L"", [] { Need(true, true); } },
+>        { L"What follows depends on what it shows. A health bar has incoming heals, shields and a low-health glow; a cast bar its lag; an XP bar 20 marks, every fifth one in gold. \u201CEases to a new value\u201D lets it glide instead of jump.", "row:bar.ease", nullptr, L"", [] { Need(true, true); } },
+<        { L"What follows depends on what it shows. A health bar has incoming heals, shields and a low-health glow; a cast bar its lag; an XP bar the 20 marks that let you count your bars. \u201CEases to a new value\u201D lets it glide instead of jump.", "row:bar.ease", nullptr, L"", [] { Need(true, true); } },
+     } });
+ 
+     s.push_back({ L"Pathing", {
+         { L"This is the Pathing tool. Click on a line or a point where you want your bar to start (lowest amount of HP, for example), and then on another line or point where you want it to end (highest amount of HP). It does not have to be left to right: up to down, corner to corner, it's all up to you." + Key("pathing"), "icon:pathing",
+           [] { Node* n = Made(); return n && n->shape && !n->shape->barPath.empty() && Now(n) != g_before; },
+           L"Congratulations, you've made your first bar. Now let's make it so that it can grow according to the settings that you have access to in game.",
+>          [] { Need(true, true); Pick(ToolId::Pathing); g_before = Now(Made()); }, With(ToolId::Pathing), [] { NeedPath(); } },
+<          [] { Need(true, true); Pick(ToolId::Pathing); g_before = Now(Made()); } },
+>        { L"A click on a point starts it at that point; a click on a line at the middle of that line. The bar follows both sides of your shape on the way, so it stays full from edge to edge round every bend. Do it again whenever you like: the new path takes the old one's place.", "area", nullptr, L"", Bar(), With(ToolId::Pathing) },
+<        { L"A click on a point starts it at that point; a click on a line at the middle of that line. The bar follows both sides of your shape on the way, so it stays full from edge to edge round every bend. Do it again whenever you like: the new path takes the old one's place.", "area", nullptr, L"", Bar() },
+     } });
+ 
+     s.push_back({ L"Stretch", {
+         { L"This is the Stretch tool. Drag one of the 8 handles round your bar to make it larger or smaller." + Key("stretch"), "icon:stretch",
+           [] { return Now(Made()) != g_before && !(GetKeyState(VK_LBUTTON) & 0x8000); },
+>          L"Good. That changed the design itself. The next part is about what happens in game.", [] { NeedPath(); Pick(ToolId::Stretch); g_before = Now(Made()); }, With(ToolId::Stretch) },
+<          L"Good. That changed the design itself. The next part is about what happens in game.", [] { NeedPath(); Pick(ToolId::Stretch); g_before = Now(Made()); } },
+         { L"Now click one of the lines and choose how it behaves when a player makes the bar longer or higher in game. Shift+click takes several lines at once.", "area",
+           [] { Node* n = Made(); return n && !n->Prop("stretch.lines").empty() && n->Prop("stretch.lines") != g_before; },
+           L"Good. The choices are:\n\u2022 Static: never changes, for corners and tips.\n\u2022 Horizontal: only gets longer.\n\u2022 Vertical: only gets higher.\n\u2022 Both (Exclusive): both ways, on its own.\n\u2022 Both (Non-Exclusive): both ways, together with its neighbours.",
+>          [] { NeedPath(); Pick(ToolId::Stretch); Node* n = Made(); g_before = n ? n->Prop("stretch.lines") : ""; }, With(ToolId::Stretch) },
+<          [] { NeedPath(); Pick(ToolId::Stretch); Node* n = Made(); g_before = n ? n->Prop("stretch.lines") : ""; } },
+>        { L"With a Widget or a whole Window selected, everything in it stretches together.", "panel:canvas", nullptr, L"", [] { NeedPath(); Pick(ToolId::Stretch); }, With(ToolId::Stretch) },
+<        { L"With a Widget or a whole Window selected, everything in it stretches together.", "panel:canvas", nullptr, L"", [] { NeedPath(); Pick(ToolId::Stretch); } },
+     } });
+ 
+     s.push_back({ L"Select", {
+         { L"This is the Select tool. Drag your bar somewhere else." + Key("select"), "icon:select",
+           [] { return Now(Made()) != g_before && !(GetKeyState(VK_LBUTTON) & 0x8000); },
+>          L"Good. Drag a corner or a side to resize, or just outside a corner to turn it. Hold Shift while turning for steps of 15 degrees.", [] { NeedPath(); Pick(ToolId::Select); g_before = Now(Made()); }, With(ToolId::Select) },
+<          L"Good. Drag a corner or a side to resize, or just outside a corner to turn it. Hold Shift while turning for steps of 15 degrees.", [] { NeedPath(); Pick(ToolId::Select); g_before = Now(Made()); } },
+>        { L"Drag over an empty spot to take several at once, or add them with Shift+click. The arrow keys nudge. A click on an empty spot, on the canvas or between the buttons, lets everything go.", "panel:canvas", nullptr, L"", [] { NeedPath(); Pick(ToolId::Select); }, With(ToolId::Select) },
+<        { L"Drag over an empty spot to take several at once, or add them with Shift+click. The arrow keys nudge. A click on an empty spot, on the canvas or between the buttons, lets everything go.", "panel:canvas", nullptr, L"", [] { NeedPath(); Pick(ToolId::Select); } },
+     } });
+ 
+     s.push_back({ L"Text", {
+         { L"This is the Text tool. Click on the canvas beside your bar and type something. Text belongs beside a bar, never on it." + Key("text"), "icon:text",
+           [] { return Count([](const Node& n) { return n.Prop("role") == "text"; }) > (int)g_count; },
+           L"Good. Double-click a text to change it, drag it to move it.",
+>          [] { ShowSettings(); app().SelectNone(); Pick(ToolId::Text); g_count = (size_t)Count([](const Node& n) { return n.Prop("role") == "text"; }); },
+<          [] { ShowSettings(); app().SelectNone(); Pick(ToolId::Text); g_count = (size_t)Count([](const Node& n) { return n.Prop("role") == "text"; }); } },
++          [](const ToolInput& in) { Node* n = Made(); return app().tool == ToolId::Text && !(n && In(n->shape->Bounds(), in.raw)); }, [] { TextBeside(); } },
+         { L"A text can show live values. \u201CShows\u201D sets it to one of them, \u201C+ Add value\u201D puts one into what you wrote: health, names, guild, level, cast time and hundreds more.", "row:text.shows", nullptr, L"",
+           [] { ShowSettings(); Node* t = nullptr; app().doc.Walk([&](Node* n) { if (n->Prop("role") == "text") t = n; }); if (!t) t = TextBeside(); app().Select(t); } },
+         { L"Characters have two names in WoW Forever and both show: Player Name Both. Here you can choose only the first or only the second. Size, alignment, colour and edge are right above.", "row:text.name", nullptr, L"" },
+@file Designer/Upload/PolicyGen.cpp|changed|1|1
+@@ 127|127
+     return s;
+ }
+ 
+>// The custom-code lists, read from the addon's own sandbox.
+<// The custom-code lists, read from the addon's own sandbox (as sUIte's make_policy.py did).
+ void Sandbox(const std::string& src, ::fz::Json& code, std::string& log) {
+     FZ_TRACE();
+     auto block = [&](const std::string& name) {

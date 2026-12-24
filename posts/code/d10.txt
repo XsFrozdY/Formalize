@@ -1,0 +1,578 @@
+@file Designer/Export/Layout/Build.cpp|changed|10|0
+@@ 353|353
+     {L"Trainer", L"ClassTrainerFrame"},
+     {L"Map", L"WorldMapFrame"},
+     {L"Loot Roll", L"GroupLootFrame1;GroupLootContainer"},
++    {L"Key Bindings", L"FormalizeKeyBindings;KeyBindingFrame;SettingsPanel"},
+     {L"Loot History", L"GroupLootHistoryFrame;LootHistoryFrame"},
++    // Formalize's own windows (4.x): designed like any window, the plain style-kit look otherwise.
++    // A Formalize window is made the first time it opens; the skin waits for it.
++    {L"Alt Overview", L"FormalizeAlts"},
++    {L"Shopping List", L"FormalizeShopping"},
++    {L"Raid and Group Tools", L"FormalizeRaidTools"},
++    {L"Forever Bugs", L"FormalizeForeverBugs"},
++    {L"Gear Profiles", L"FormalizeWardrobe"},
++    {L"In-game Tests", L"FormalizeTestChecklist"},
++    {L"Design Chooser", L"FormalizeDesignChooser"},
+ };
+ 
+ const std::set<std::wstring>& ButtonActions() {
+@file Designer/SelfTest.cpp|changed|1|0
+@@ 477|477
+         settings::Save();
+     });
+     AddToolSteps();      // SelfTestTools.cpp
++    AddWalkSteps();      // SelfTestWalk.cpp
+     AddPathingSteps();   // SelfTestPathing.cpp
+     AddStretchSteps();   // SelfTestStretch.cpp
+     AddLevelSteps();     // SelfTestLevels.cpp
+@file Designer/SelfTestKit.h|changed|1|0
+@@ 89|89
+ 
+ bool ClickButton(Panel& p, const std::string& icon);   // a toolbar button by its icon name
+ void AddToolSteps();      // SelfTestTools.cpp
++void AddWalkSteps();      // SelfTestWalk.cpp (every tool through its toolbar button)
+ void AddPathingSteps();   // SelfTestPathing.cpp
+ void AddStretchSteps();   // SelfTestStretch.cpp
+ void AddLevelSteps();     // SelfTestLevels.cpp
+@file Designer/SelfTestLevels.cpp|changed|18|3
+@@ 193|193
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+         // (check_load runs the stub game on the design this self-test exported)
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+>        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim" }) {
+<        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
+>            if (std::wstring(t) == L"check_windowskin") {   // the Designer's window table and frame types
+<            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status") {
++                args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp") +
++                        L"\" \"" + paths::Support(L"Data\\frame_types.txt") + L"\"";
++            }
++            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim") {
+                 if (!paths::Exists(exported)) { Check(false, "Addon checks: " + Narrow(t) + ".lua has the self-test's export", Narrow(exported)); continue; }
+                 args += L" \"" + exported + L"\"";
+             }
+@@ 211|207
+             const size_t at = text.find(" passed, ");
+             std::string tally = at == std::string::npos ? "" : text.substr(text.rfind('\n', at) + 1, text.find('\n', at) - text.rfind('\n', at) - 1);
+             Check(rc == 0 && fails.empty() && at != std::string::npos, "Addon checks: " + Narrow(t) + ".lua passes", Trim(tally) + " " + fails);
++        }
++        // the combat log on the three kinds of client: with its own meter, refusing, allowing
++        for (const wchar_t* mode : { L"meter", L"refuse", L"allow" }) {
++            const std::wstring out = paths::Join(S.folder, std::wstring(L"check_cleu_") + mode + L".txt");
++            const std::wstring args = L"\"" + paths::Join(rootDir, L"Build\\Test\\lua\\check_cleu.lua") + L"\" \"" + addon + L"\" " + mode;
++            const int rc = RunToFile(lua, args, out);
++            std::string text, fails;
++            paths::ReadFile(out, text);
++            for (auto& l : Split(text, '\n')) if (l.rfind("FAIL", 0) == 0) fails += l + "; ";
++            Check(rc == 0 && fails.empty() && text.find(" passed, 0 failed") != std::string::npos,
++                  "Addon checks: the combat log is never asked for where the client refuses it (" + Narrow(mode) + ")", fails);
+         }
+     });
+     // A whole shipped UI (Arc UI, from the store presets) exported to a fake WoW folder of its own:
+@@ 240|225
+         if (!paths::Exists(exported)) return;
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp");
+>        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim" }) {
+<        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(L"arc_") + t + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
+             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
+@file Designer/SelfTestRoles.cpp|changed|3|1
+@@ 181|181
+             for (QT q : { QT{ Level::Widget, "Player Frame", "bar" }, QT{ Level::Window, "Player Frame", "bar" },
+                           QT{ Level::Widget, "Chat Widget", "chat" }, QT{ Level::Window, "Chat Widget", "chatinput" },
+                           QT{ Level::Window, "Settings Window", "button" }, QT{ Level::Widget, "Settings Window", "button" },
+>                          QT{ Level::Widget, "Custom", "custom" },
+<                          QT{ Level::Widget, "Custom", "custom" } }) {
++                          QT{ Level::Widget, "Mini Map", "addonbox" }, QT{ Level::Window, "Mini Map", "mail" },
++                          QT{ Level::Widget, "Mini Map", "minimap" } }) {
+                 const auto before = CountNodes();
+                 Node* holder = app().doc.Create(q.lv, TheUi(), -1, "Quick Test");
+                 std::string hid = holder->id;
+@file Designer/SelfTestWalk.cpp|new|383|0
+@@ 1|1
++// The tool walk-through (--selftest): every tool picked by clicking its toolbar button and used
++// the way a person would, one stage per step so the window repaints in between and each stage
++// can be watched: Navigate pans in every direction and zooms; Draw makes a complex open Stroke
++// (corners and curves) and a Region closed by clicking its first point; the Stroke's and the
++// Region's settings are changed in Properties; the Region becomes an Action Component whose
++// settings are changed too; Pathing gives it a bar path; Select clicks, moves, Shift-picks,
++// nudges and box-selects; copy, paste, delete, undo and redo by their keys; Text places and
++// types a text; Stretch resizes. Everything made is taken back at the end.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Text.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/ColorPicker.h"
++#include "Ui/PopupMenu.h"
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++std::string g_stroke, g_region, g_text;   // the walk's own items (ids)
++int g_n0 = 0;                             // items before the walk
++
++Node* Find(const std::string& id) { return id.empty() ? nullptr : app().doc.Find(id); }
++bool Near(double a, double b, double tol) { return std::fabs(a - b) <= tol; }
++
++// A tool by its toolbar button; true when that tool is now active.
++bool PickTool(const char* icon, ToolId id) {
++    bool clicked = ClickButton(S.win->toolbar, icon);
++    RedrawWindow(S.win->toolbar.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    return clicked && app().tool == id;
++}
++
++// A Properties control by the start of its id ("chk:Fill", "btn:8 px:", "dd:Line ends"),
++// scrolled into view first so it can be seen being used. Returns its box (empty when absent).
++Rect PropHit(const std::string& prefix) {
++    PropertiesPanel& p = S.win->props;
++    for (int pass = 0; pass < 2; ++pass) {
++        RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        for (auto& h : p.ui.Hits()) {
++            if (h.id.rfind(prefix, 0) != 0) continue;
++            RECT cr; GetClientRect(p.hwnd(), &cr);
++            double ph = (cr.bottom - cr.top) / p.Scale();
++            if (pass == 0 && (h.r.t < 60 || h.r.b > ph - 60)) {
++                SelfTestAccess::PropsScroll(p) += h.r.t - ph / 3;   // bring it a third of the way down
++                if (SelfTestAccess::PropsScroll(p) < 0) SelfTestAccess::PropsScroll(p) = 0;
++                break;                                               // look again after the redraw
++            }
++            return h.r;
++        }
++    }
++    return {};
++}
++bool PropClick(const std::string& prefix) {
++    Rect r = PropHit(prefix);
++    if (r.W() <= 0) return false;
++    Click(S.win->props, { (r.l + r.r) / 2, (r.t + r.b) / 2 });
++    return true;
++}
++// A dropdown answered with `value` (the menu's self-test pick).
++bool PropChoose(const std::string& prefix, const std::string& value) {
++    g_menuTestPick = value;
++    bool ok = PropClick(prefix);
++    if (!ok) g_menuTestPick.clear();
++    return ok;
++}
++// A colour field answered with `hex` (the colour picker's self-test answer).
++bool PropColour(const std::string& prefix, const std::string& hex) {
++    g_colorTestPick = Color::Hex(hex, Color::Rgb(0));
++    g_colorTestOn = true;
++    bool ok = PropClick(prefix);
++    if (!ok) g_colorTestOn = false;
++    return ok;
++}
++// A slider set by dragging its knob to a fraction of its track.
++bool PropSlide(const std::string& prefix, double frac) {
++    Rect r = PropHit(prefix);
++    if (r.W() <= 0) return false;
++    double y = r.t + 9;   // the track (the hit starts 14 px under the label line)
++    Drag(S.win->props, { r.l + 4, y }, { r.l + 2 + (r.W() - 4) * frac, y });
++    return true;
++}
++std::string Hex(const Color& c) { return c.ToHex(false); }
++
++} // namespace
++
++void AddWalkSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    // Navigate: its button, then panning right, left, down and up.
++    st.push_back([&] {
++        app().SelectNone();
++        c.ResetView();
++        g_n0 = CountNodes();
++        bool picked = PickTool("navigate", ToolId::Navigate);
++        Vec2 mid{ 500, 400 };
++        Vec2 o = c.offset;
++        Drag(c, mid, mid + Vec2{ 140, 0 });
++        bool right = Near(c.offset.x - o.x, 140, 2) && Near(c.offset.y, o.y, 1);
++        o = c.offset;
++        Drag(c, mid, mid + Vec2{ -220, 0 });
++        bool left = Near(c.offset.x - o.x, -220, 2) && Near(c.offset.y, o.y, 1);
++        Shot("walk_navigate_sideways");
++        Check(picked && right && left, "Walk: Navigate (its toolbar button) pans right and left",
++              std::string(picked ? "" : "not picked ") + (right ? "" : "no right ") + (left ? "" : "no left"));
++    });
++    st.push_back([&] {
++        Vec2 mid{ 500, 400 };
++        Vec2 o = c.offset;
++        Drag(c, mid, mid + Vec2{ 0, 120 });
++        bool down = Near(c.offset.y - o.y, 120, 2) && Near(c.offset.x, o.x, 1);
++        o = c.offset;
++        Drag(c, mid, mid + Vec2{ 0, -200 });
++        bool up = Near(c.offset.y - o.y, -200, 2) && Near(c.offset.x, o.x, 1);
++        o = c.offset;
++        Drag(c, mid, mid + Vec2{ 90, 70 });
++        bool diagonal = Near(c.offset.x - o.x, 90, 2) && Near(c.offset.y - o.y, 70, 2);
++        // the wheel zooms in and back out
++        double z0 = c.zoom;
++        float s = c.Scale();
++        POINT sp{ (LONG)std::lround(mid.x * s), (LONG)std::lround(mid.y * s) };
++        ClientToScreen(c.hwnd(), &sp);
++        SendMessageW(c.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(sp.x, sp.y));
++        bool in = c.zoom > z0 * 1.05;
++        SendMessageW(c.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-120), MAKELPARAM(sp.x, sp.y));
++        bool out = Near(c.zoom, z0, z0 * 0.01);
++        Shot("walk_navigate_moved");
++        WithKeys({ VK_CONTROL }, [&] { Key(c, '0'); });
++        Check(down && up && diagonal && in && out, "Walk: Navigate pans down, up and diagonally; the wheel zooms in and out",
++              std::string(down ? "" : "no down ") + (up ? "" : "no up ") + (diagonal ? "" : "no diagonal ") + (in ? "" : "no zoom in ") + (out ? "" : "no zoom out"));
++    });
++
++    // Draw: a complex open Stroke, corners and curves, ended with Enter.
++    st.push_back([&] {
++        bool picked = PickTool("draw", ToolId::Draw);
++        app().SelectNone();
++        int n0 = CountNodes();
++        Click(c, W(1250, 420));
++        Drag(c, W(1330, 380), W(1390, 370));     // a curve (smooth point)
++        Click(c, W(1420, 470));
++        Drag(c, W(1520, 400), W(1560, 460));     // another curve
++        Click(c, W(1580, 520));
++        Click(c, W(1650, 480));
++        Key(c, VK_RETURN);
++        Node* p = app().Primary();
++        g_stroke = p ? p->id : "";
++        int curves = 0;
++        if (p && p->shape) for (auto& q : p->shape->points) if (q.out.x != 0 || q.out.y != 0) ++curves;
++        bool ok = p && p->shape && p->shape->points.size() == 6 && !p->shape->closed && !p->shape->fillOn && curves >= 2;
++        Shot("walk_draw_stroke");
++        Check(picked && ok && CountNodes() > n0, "Walk: Draw (its toolbar button) makes a complex open Stroke with corners and curves",
++              p && p->shape ? std::to_string(p->shape->points.size()) + " points, " + std::to_string(curves) + " curves" + (p->shape->closed ? ", closed" : "") : "nothing drawn");
++    });
++
++    // The Stroke's settings in Properties: width (preset and slider), line ends, colour.
++    st.push_back([&] {
++        Node* p = Find(g_stroke);
++        if (!p) { Check(false, "Walk: stroke settings (no stroke)"); return; }
++        app().Select(p);
++        app().Refresh();
++        if (!p->shape->strokeOn) PropClick("chk:Line");
++        bool lineOn = Find(g_stroke)->shape->strokeOn;
++        bool w8 = PropClick("btn:8 px:") && Near(Find(g_stroke)->shape->strokeWidth, 8, 0.01);
++        bool w3 = PropClick("btn:3 px:") && Near(Find(g_stroke)->shape->strokeWidth, 3, 0.01);
++        bool slid = PropSlide("sld:Line width", 0.25) && Find(g_stroke)->shape->strokeWidth > 6 && Find(g_stroke)->shape->strokeWidth < 14;
++        bool ends = PropChoose("dd:Line ends", "3") && Find(g_stroke)->shape->cap == LineCap::Pointed;
++        bool flat = PropChoose("dd:Line ends", "1") && Find(g_stroke)->shape->cap == LineCap::Flat;
++        bool colour = PropColour("col:Line colour", "#FF7A00") && Hex(Find(g_stroke)->shape->stroke) == "#FF7A00";
++        Shot("walk_stroke_settings");
++        Check(lineOn && w8 && w3 && slid && ends && flat && colour, "Walk: Stroke settings work (line on, 8 px / 3 px, width slider, line ends, line colour)",
++              std::string(lineOn ? "" : "line off ") + (w8 ? "" : "8px ") + (w3 ? "" : "3px ") + (slid ? "" : "slider ") + (ends ? "" : "pointed ") + (flat ? "" : "flat ") + (colour ? "" : "colour ") +
++              "width=" + FormatNumber(Find(g_stroke)->shape->strokeWidth, 1));
++    });
++
++    // Draw: a Region closed by clicking its first point again.
++    st.push_back([&] {
++        bool picked = PickTool("draw", ToolId::Draw);
++        app().SelectNone();
++        Click(c, W(1250, 620));
++        Drag(c, W(1420, 590), W(1480, 610));     // a curve on the top edge
++        Click(c, W(1560, 760));
++        Click(c, W(1330, 820));
++        Click(c, W(1250, 620));                  // the first point: closes it
++        Node* p = app().Primary();
++        g_region = p ? p->id : "";
++        bool closed = p && p->shape && p->shape->closed && p->shape->points.size() == 4;
++        Shot("walk_draw_region");
++        Check(picked && closed, "Walk: Draw connects the end to the start: a Region",
++              p && p->shape ? std::to_string(p->shape->points.size()) + " points" + (p->shape->closed ? ", closed" : ", open") : "nothing drawn");
++    });
++
++    // The Region's settings: fill, fill colour, gradient, opacity, line off and on.
++    st.push_back([&] {
++        Node* p = Find(g_region);
++        if (!p) { Check(false, "Walk: region settings (no region)"); return; }
++        PickTool("select", ToolId::Select);
++        app().Select(p);
++        app().Refresh();
++        if (!p->shape->fillOn) PropClick("chk:Fill");
++        bool fill = Find(g_region)->shape->fillOn;
++        bool colour = PropColour("col:Fill colour", "#2E8B57") && Hex(Find(g_region)->shape->fill) == "#2E8B57";
++        bool linear = PropChoose("dd:Gradient", "1") && Find(g_region)->shape->gradient.type == GradientType::Linear;
++        bool radial = PropChoose("dd:Gradient", "2") && Find(g_region)->shape->gradient.type == GradientType::Radial;
++        Shot("walk_region_gradient");
++        bool none = PropChoose("dd:Gradient", "0") && Find(g_region)->shape->gradient.type == GradientType::None;
++        bool opacity = PropSlide("sld:Opacity", 0.5);
++        double op = std::atof(Find(g_region)->Prop("opacity").c_str());
++        opacity = opacity && op > 40 && op < 60;
++        bool wasLine = Find(g_region)->shape->strokeOn;
++        bool lineOff = PropClick("chk:Line") && Find(g_region)->shape->strokeOn != wasLine;
++        bool lineBack = PropClick("chk:Line") && Find(g_region)->shape->strokeOn == wasLine;
++        bool reopen = PropChoose("dd:Path", "0") && !Find(g_region)->shape->closed;
++        bool reclose = PropChoose("dd:Path", "1") && Find(g_region)->shape->closed;
++        Shot("walk_region_settings");
++        Check(fill && colour && linear && radial && none && opacity && lineOff && lineBack && reopen && reclose,
++              "Walk: Region settings work (fill, fill colour, linear / radial / no gradient, opacity, line off and on, open and close)",
++              std::string(fill ? "" : "fill ") + (colour ? "" : "colour ") + (linear ? "" : "linear ") + (radial ? "" : "radial ") + (none ? "" : "none ") +
++              (opacity ? "" : "opacity=" + Find(g_region)->Prop("opacity") + " ") + (lineOff ? "" : "line off ") + (lineBack ? "" : "line back ") +
++              (reopen ? "" : "open ") + (reclose ? "" : "close"));
++    });
++
++    // The Region becomes an Action Component; its settings.
++    st.push_back([&] {
++        Node* p = Find(g_region);
++        if (!p) { Check(false, "Walk: Action Component (no region)"); return; }
++        app().Select(p);
++        app().Refresh();
++        bool action = PropChoose("dd:Kind", "1") && Find(g_region)->action && Find(g_region)->Prop("role") == "bar";
++        bool source = PropChoose("dd:Bar shows", "uf.player.health") && Find(g_region)->Prop("bar.source") == "uf.player.health";
++        bool heal = PropClick("chk:Incoming heal") && Find(g_region)->Prop("bar.heal") == "1";
++        bool shield = PropClick("chk:Shield") && Find(g_region)->Prop("bar.shield") == "1";
++        bool glow = PropClick("chk:Flashing glow at low health") && Find(g_region)->Prop("bar.lowglow") == "1";
++        bool spark = PropClick("chk:Spark at the fill edge") && Find(g_region)->Prop("bar.spark") == "1";
++        bool colour = PropChoose("dd:Colour", "static") && Find(g_region)->Prop("bar.color") == "static";
++        bool preview = PropSlide("sld:Preview fill", 0.3);
++        double pv = std::atof(Find(g_region)->Prop("bar.preview").c_str());
++        preview = preview && pv > 20 && pv < 40;
++        Shot("walk_action_settings");
++        Check(action && source && heal && shield && glow && spark && colour && preview,
++              "Walk: the Region becomes an Action Component; its settings work (bar shows, heal, shield, low-health glow, spark, colour, preview fill)",
++              std::string(action ? "" : "action ") + (source ? "" : "source ") + (heal ? "" : "heal ") + (shield ? "" : "shield ") + (glow ? "" : "glow ") +
++              (spark ? "" : "spark ") + (colour ? "" : "colour ") + (preview ? "" : "preview=" + Find(g_region)->Prop("bar.preview")));
++    });
++
++    // Pathing: start and end on the Action Component's outline.
++    st.push_back([&] {
++        Node* p = Find(g_region);
++        if (!p || !p->shape) { Check(false, "Walk: Pathing (no region)"); return; }
++        app().Select(p);
++        bool picked = PickTool("pathing", ToolId::Pathing);
++        Vec2 a = p->shape->points[0].p, b = p->shape->points[2].p;
++        Click(c, W(a.x, a.y));
++        Click(c, W(b.x, b.y));
++        p = Find(g_region);
++        bool ok = p && p->shape->pathStart.Valid() && p->shape->pathEnd.Valid() && p->shape->barPath.size() >= 2;
++        Shot("walk_pathing");
++        Check(picked && ok, "Walk: Pathing (its toolbar button) gives the Action Component a bar path",
++              p ? std::to_string(p->shape->barPath.size()) + " path points" : "");
++    });
++
++    // Select: click, move, Shift-pick, nudge, box-select.
++    st.push_back([&] {
++        bool picked = PickTool("select", ToolId::Select);
++        app().SelectNone();
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        Rect b0 = Bounds(Find(g_region));
++        Vec2 in{ (b0.l + b0.r) / 2, (b0.t + b0.b) / 2 };
++        Click(c, W(in.x, in.y));
++        bool clicked = app().Primary() && app().Primary()->id == g_region;
++        Drag(c, W(in.x, in.y), W(in.x + 60, in.y + 40));
++        Rect b1 = Bounds(Find(g_region));
++        bool moved = Near(b1.l - b0.l, 60, 3) && Near(b1.t - b0.t, 40, 3);
++        Vec2 sp = Find(g_stroke)->shape->points[2].p;    // a point on the Stroke's line
++        WithKeys({ VK_SHIFT }, [&] { Click(c, W(sp.x, sp.y)); });
++        bool two = app().selected.size() == 2;
++        Key(c, VK_RIGHT);
++        Rect b2 = Bounds(Find(g_region));
++        bool nudged = Near(b2.l - b1.l, 1, 0.01);
++        WithKeys({ VK_SHIFT }, [&] { Key(c, VK_DOWN); });
++        Rect b3 = Bounds(Find(g_region));
++        bool nudged10 = Near(b3.t - b2.t, 10, 0.01);
++        app().SelectNone();
++        Drag(c, W(1180, 330), W(1720, 900));            // a box round both
++        bool boxed = false;
++        {
++            bool hasS = false, hasR = false;
++            for (Node* n : app().Selection()) { if (n->id == g_stroke) hasS = true; if (n->id == g_region) hasR = true; }
++            boxed = hasS && hasR;
++        }
++        app().opt = keep;
++        Shot("walk_select");
++        Check(picked && clicked && moved && two && nudged && nudged10 && boxed,
++              "Walk: Select (its toolbar button) clicks, moves, Shift-picks, nudges (1 / Shift 10) and box-selects",
++              std::string(clicked ? "" : "click ") + (moved ? "" : "move ") + (two ? "" : "shift-pick ") + (nudged ? "" : "nudge ") + (nudged10 ? "" : "nudge10 ") + (boxed ? "" : "box"));
++    });
++
++    // Copy, paste, delete, undo and redo by their keys.
++    st.push_back([&] {
++        app().Select(Find(g_region));
++        int n = CountNodes();
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'C'); });
++        bool copied = !SelfTestAccess::Clip(app()).empty();
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'V'); });
++        Node* pasted = app().Primary();
++        bool paste = CountNodes() == n + 1 && pasted && pasted->id != g_region && pasted->shape &&
++                     pasted->shape->points.size() == Find(g_region)->shape->points.size() && pasted->action;
++        Shot("walk_paste");
++        Key(c, VK_DELETE);
++        bool del = CountNodes() == n;
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'Z'); });
++        bool undo = CountNodes() == n + 1;
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'Y'); });
++        bool redo = CountNodes() == n;
++        app().Select(Find(g_stroke));
++        Key(c, VK_DELETE);
++        bool strokeGone = Find(g_stroke) == nullptr;
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'Z'); });
++        bool strokeBack = Find(g_stroke) != nullptr;
++        Check(copied && paste && del && undo && redo && strokeGone && strokeBack,
++              "Walk: Ctrl+C / Ctrl+V copy the Action Component, Delete removes, Ctrl+Z / Ctrl+Y undo and redo",
++              std::string(copied ? "" : "copy ") + (paste ? "" : "paste ") + (del ? "" : "delete ") + (undo ? "" : "undo ") + (redo ? "" : "redo ") +
++              (strokeGone ? "" : "stroke delete ") + (strokeBack ? "" : "stroke undo"));
++    });
++
++    // Text: place and type.
++    st.push_back([&] {
++        bool picked = PickTool("text", ToolId::Text);
++        app().SelectNone();
++        int n = CountNodes();
++        Click(c, W(1300, 930));
++        Node* p = app().Primary();
++        g_text = p ? p->id : "";
++        bool placed = CountNodes() > n && p && p->Prop("role") == "text";
++        bool typed = false;
++        HWND eb = SelfTestAccess::EditBox(c);
++        if (eb) {
++            SetWindowTextW(eb, L"Walk text");
++            WithKeys({ VK_CONTROL }, [&] { SendMessageW(eb, WM_KEYDOWN, VK_RETURN, 0); });
++            if (c.Editing()) SendMessageW(eb, WM_KEYDOWN, VK_RETURN, 0);
++            Node* t = Find(g_text);
++            typed = t && t->Prop("text.value") == "Walk text";
++        }
++        Shot("walk_text");
++        Check(picked && placed && typed, "Walk: Text (its toolbar button) places a text and takes what is typed",
++              std::string(placed ? "" : "not placed ") + (eb ? "" : "no edit box ") + (typed ? "" : "text=" + (Find(g_text) ? Find(g_text)->Prop("text.value") : std::string("?"))));
++    });
++
++    // Stretch: a handle resizes the Action Component.
++    st.push_back([&] {
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        app().Select(Find(g_region));
++        bool picked = PickTool("stretch", ToolId::Stretch);
++        app().Select(Find(g_region));
++        Rect b0 = c.NodeBounds(Find(g_region));
++        double my = (b0.t + b0.b) / 2;
++        Drag(c, W(b0.r, my), W(b0.r + 80, my));
++        Rect b1 = c.NodeBounds(Find(g_region));
++        bool wider = Near(b1.W(), b0.W() + 80, 4);
++        app().opt = keep;
++        Shot("walk_stretch");
++        Check(picked && wider, "Walk: Stretch (its toolbar button) resizes with a handle",
++              std::to_string((int)b0.W()) + " -> " + std::to_string((int)b1.W()));
++    });
++
++    // Everything the walk made is taken back; Select again.
++    st.push_back([&] {
++        int guard = 0;
++        while (CountNodes() > g_n0 && app().hist.CanUndo() && guard++ < 200) app().Undo();
++        bool clean = CountNodes() == g_n0 && !Find(g_stroke) && !Find(g_region) && !Find(g_text);
++        bool back = PickTool("select", ToolId::Select);
++        app().SelectNone();
++        c.ResetView();
++        Check(clean && back, "Walk: undo takes everything the walk made back, and Select is active again",
++              std::to_string(CountNodes()) + " vs " + std::to_string(g_n0));
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/Support/Files/Data/frame_types.txt|changed|4|0
+@@ 99|99
+ Windows/Raid and Group Tools|Raid and Group Tools|
+ Windows/Key Bindings|Key Bindings|
+ Windows/Forever Bugs|Forever Bugs|
++Windows/Gear Profiles|Gear Profiles|
++Windows/In-game Tests|In-game Tests|
++Windows/Design Chooser|Design Chooser|
++Windows/Prompts|Prompts|
+@file Designer/Support/Files/Data/preset_gen.lua|changed|3|0
+@@ 2688|2688
+     { "Windows/Alt Overview", "Alt Overview" }, { "Windows/Loot History", "Loot History" }, { "Windows/Session Stats", "Session Stats" },
+     { "Windows/Shopping List", "Shopping List" }, { "Windows/Raid and Group Tools", "Raid and Group Tools" }, { "Windows/Key Bindings", "Key Bindings" },
+     { "Windows/Forever Bugs", "Forever Bugs" },
++    { "Windows/Gear Profiles", "Gear Profiles" },
++    { "Windows/In-game Tests", "In-game Tests" },
++    { "Windows/Design Chooser", "Design Chooser" },
+ }
+ 
+ function cat_setting_sample(spec)
+@file Designer/Support/Files/Data/upload_requirements.json|changed|3|0
+@@ 1190|1190
+         "Help",
+         "Stable",
+         "Trainer",
++        "Alt Overview",
+         "Loot History",
+         "Session Stats",
++        "Shopping List",
++        "Raid and Group Tools",
+         "Key Bindings",
+         "Forever Bugs"
+       ],
+@file Designer/Ui/ColorPicker.cpp|changed|1|0
+@@ 7|7
+ 
+ bool PickColor(HWND owner, Color start, Color& out) {
+     FZ_TRACE();
++    if (g_colorTestOn) { g_colorTestOn = false; out = g_colorTestPick; return true; }
+     static COLORREF custom[16] = {};
+     static bool loaded = false;
+     if (!loaded) {
+@file Designer/Ui/ColorPicker.h|changed|5|0
+@@ 5|5
+ 
+ namespace fz {
+ bool PickColor(HWND owner, Color start, Color& out);
++
++// Self-test only: when g_colorTestOn is set, the next PickColor answers g_colorTestPick at once
++// (without showing the dialog) and clears the flag.
++inline bool g_colorTestOn = false;
++inline Color g_colorTestPick;
+ }
+@file Designer/Ui/PropertiesPanel.cpp|changed|13|5
+@@ 107|107
+     if (k.empty() || k[0] != '@') { n->PutProp(k, v); return; }
+     if (k == "@name") { std::string t = Trim(v); if (!t.empty()) n->name = app().doc.UniqueName(n->parent, t, n); return; }
+     if (k == "@visible") { n->visible = v == "1"; return; }
+>    if (k == "@stack") { n->stack = (int)std::clamp(std::atoll(v.c_str()), 0LL, 1000000000LL); return; }
+<    if (k == "@stack") { n->stack = std::clamp(std::atoi(v.c_str()), 0, 99); return; }
+     if (k == "@frameType") { n->frameType = v; return; }
+     if (k == "@action") {
+         n->action = v == "1";
+@@ 356|356
+             Node* close = part("Close", "button", { 1284, 208, 1312, 236 }, 0x8A2B2B, true);
+             close->PutProp("button.does", "close");
+             t2 = keep;
++        } else if (type == "Mini Map") {
++            // a mini map comes with the addon box and the mail icon (4.12)
++            Node* back = part("Back", "picture", { 1660, 20, 1900, 260 }, 0x101820, true);
++            shapegen::Make(*back->shape, "oval", { 1660, 20, 1900, 260 }, {});
++            Node* map = part("Map", "minimap", { 1672, 32, 1888, 248 }, 0x1B2A3D, false);
++            shapegen::Make(*map->shape, "oval", { 1672, 32, 1888, 248 }, {});
++            part("Addon Box", "addonbox", { 1660, 266, 1900, 298 }, 0x1B2A3D, true);
++            part("Mail", "mail", { 1862, 30, 1890, 52 }, 0xE0C060, true);
+         } else if (type == "Custom") {
+             Node* c = part("Custom Code", "custom", { 40, 40, 240, 140 }, 0x1B2A3D, true);
+             c->PutProp("custom.code", "-- Your code here. See the Custom Element help.\n");
+@@ 414|406
+     }
+     if (spec == "quicktype") {
+         double w = (r.W() - 6) / 2;
+>        const wchar_t* labels[] = { L"Player frame", L"Settings window", L"Chat widget", L"Mini map", L"Custom" };
+>        const char* types[] = { "Player Frame", "Settings Window", "Chat Widget", "Mini Map", "Custom" };
+>        for (int i = 0; i < 5; ++i) {
+<        const wchar_t* labels[] = { L"Player frame", L"Settings window", L"Chat widget", L"Custom" };
+<        const char* types[] = { "Player Frame", "Settings Window", "Chat Widget", "Custom" };
+<        for (int i = 0; i < 4; ++i) {
+             Rect b{ r.l + (i % 2) * (w + 6), y + (i / 2) * 30, r.l + (i % 2) * (w + 6) + w, y + (i / 2) * 30 + 26 };
+             std::string type = types[i];
+             bool enabled = n->children.empty();
+             ui.Button(g, b, labels[i], [n, type] { ApplyQuickType(n->id, type); },
+                 false, enabled, enabled ? L"Fills this from a template." : L"Only for an empty Widget or Window.");
+         }
+>        return 94;
+<        return 64;
+     }
+     if (spec == "anchorto") {
+         std::string cur = n->Prop("anchor.to");

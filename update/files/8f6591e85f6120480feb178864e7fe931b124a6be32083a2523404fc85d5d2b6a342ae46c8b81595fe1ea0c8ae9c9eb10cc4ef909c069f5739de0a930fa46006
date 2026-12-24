@@ -1,0 +1,340 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd002750",
+      "level": "widget",
+      "name": "Chat",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Chat Widget",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp002743",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [360, 852],
+                "out": [8.837, 0],
+                "type": 2
+              },
+              {
+                "p": [376, 868],
+                "in": [0, -8.837],
+                "type": 2
+              },
+              {
+                "p": [376, 1064],
+                "out": [0, 8.837],
+                "type": 2
+              },
+              {
+                "p": [360, 1080],
+                "in": [8.837, 0],
+                "type": 2
+              },
+              {
+                "p": [18, 1080],
+                "out": [-8.837, 0],
+                "type": 2
+              },
+              {
+                "p": [2, 1064],
+                "in": [0, 8.837],
+                "type": 2
+              },
+              {
+                "p": [2, 868],
+                "out": [0, -8.837],
+                "type": 2
+              },
+              {
+                "p": [18, 852],
+                "in": [-8.837, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#23202D",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#332E3F",
+                  "opacity": 0.82
+                },
+                {
+                  "offset": 1,
+                  "color": "#13111A",
+                  "opacity": 0.82
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#654F78",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp002744",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Line",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "decor"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [357.257, 855],
+                "out": [8.695, 0],
+                "type": 2
+              },
+              {
+                "p": [373, 870.579],
+                "in": [0, -8.604],
+                "type": 2
+              },
+              {
+                "p": [373, 1061.421],
+                "out": [0, 8.604],
+                "type": 2
+              },
+              {
+                "p": [357.257, 1077],
+                "in": [8.695, 0],
+                "type": 2
+              },
+              {
+                "p": [20.743, 1077],
+                "out": [-8.695, 0],
+                "type": 2
+              },
+              {
+                "p": [5, 1061.421],
+                "in": [0, 8.604],
+                "type": 2
+              },
+              {
+                "p": [5, 870.579],
+                "out": [0, -8.604],
+                "type": 2
+              },
+              {
+                "p": [20.743, 855],
+                "in": [-8.695, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#474352",
+            "strokeOn": true,
+            "stroke": "#474352",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx002745",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp002746",
+          "level": "component",
+          "kind": "visual",
+          "name": "Backdrop Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [159, 1077]
+              },
+              {
+                "p": [219, 1077]
+              }
+            ],
+            "closed": false,
+            "fillOn": false,
+            "fill": "#E04AFF",
+            "strokeOn": true,
+            "stroke": "#E04AFF",
+            "strokeWidth": 2.5,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx002747",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp002748",
+          "level": "component",
+          "kind": "visual",
+          "name": "Chat",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "chat"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [16, 864]
+              },
+              {
+                "p": [362, 864]
+              },
+              {
+                "p": [362, 1042]
+              },
+              {
+                "p": [16, 1042]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#121212",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0],
+              "to": [0, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#121212",
+                  "opacity": 0.45
+                },
+                {
+                  "offset": 1,
+                  "color": "#121212",
+                  "opacity": 0.45
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#121212",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp002749",
+          "level": "component",
+          "kind": "visual",
+          "name": "Input Line",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "chatinput"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [354, 1048],
+                "out": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [362, 1056],
+                "in": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [362, 1064],
+                "out": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [354, 1072],
+                "in": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [24, 1072],
+                "out": [-4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [16, 1064],
+                "in": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [16, 1056],
+                "out": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [24, 1048],
+                "in": [-4.418, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#2C2C2C",
+            "strokeOn": true,
+            "stroke": "#3C3C3C",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

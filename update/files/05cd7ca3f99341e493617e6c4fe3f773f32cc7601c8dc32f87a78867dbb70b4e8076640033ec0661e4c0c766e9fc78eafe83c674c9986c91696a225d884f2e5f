@@ -1,0 +1,94 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Cp000590",
+      "level": "component",
+      "kind": "visual",
+      "name": "Portrait",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "role": "portrait",
+        "shape.kind": "squircle",
+        "unit": "player"
+      },
+      "shape": {
+        "points": [
+          {
+            "p": [155.68, 100],
+            "out": [36.288, 0],
+            "type": 2
+          },
+          {
+            "p": [196, 140.32],
+            "in": [0, -36.288],
+            "type": 2
+          },
+          {
+            "p": [196, 155.68],
+            "out": [0, 36.288],
+            "type": 2
+          },
+          {
+            "p": [155.68, 196],
+            "in": [36.288, 0],
+            "type": 2
+          },
+          {
+            "p": [140.32, 196],
+            "out": [-36.288, 0],
+            "type": 2
+          },
+          {
+            "p": [100, 155.68],
+            "in": [0, 36.288],
+            "type": 2
+          },
+          {
+            "p": [100, 140.32],
+            "out": [0, -36.288],
+            "type": 2
+          },
+          {
+            "p": [140.32, 100],
+            "in": [-36.288, 0],
+            "type": 2
+          }
+        ],
+        "closed": true,
+        "fillOn": true,
+        "fill": "#366E91",
+        "strokeOn": false,
+        "stroke": "#1E1E1E",
+        "strokeWidth": 0,
+        "cap": "rounded"
+      },
+      "children": [
+        {
+          "id": "Fx000591",
+          "level": "effect",
+          "kind": "effect",
+          "name": "In Combat",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "anim.event": "combat",
+            "anim.trigger": "during",
+            "effect.kind": "pulse",
+            "effect.speed": "70",
+            "fx.amount": "3"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1452 @@
+@file Designer/Export/Layout/Build.cpp|changed|15|0
+@@ 658|658
+         }
+         c.bind = b;
+     }
++    if (kind == L"toggle" || kind == L"slider" || kind == L"dropdown") {
++        c.def = Trim(li.Prop(L"control.default"));
++        c.locked = Trim(li.Prop(L"control.locked")) == L"1";
++        if (c.locked && c.def.empty()) warn.push_back(label + L" is fixed in game without a starting value; it stays at Formalize's own default.");
++    }
+     if (kind == L"dropdown") {
+         for (const std::wstring& o : Split(li.Prop(L"control.options"), L'|')) {
+             size_t eq = o.find(L'=');
+@@ 1167|1162
+                 if (n >= 1 && n <= 1e9 && std::floor(n) == n) p.stack = static_cast<int>(n);
+                 else d.warnings.push_back(L"Frame '" + pname + L"' has the stack level '" + st + L"'; use a whole number from 0 (the bottom; higher is on top). It is stacked automatically.");
+             }
++            // starting settings and fixed ones (0.8)
++            for (const std::wstring& kv : Split(pt.Prop(L"settings.start"), L';')) {
++                size_t eq = kv.find(L'=');
++                std::wstring k = Trim(eq == std::wstring::npos ? kv : kv.substr(0, eq));
++                if (k.empty()) continue;
++                if (eq == std::wstring::npos) { d.warnings.push_back(L"Frame '" + pname + L"': the starting setting '" + k + L"' has no value (key=value)."); continue; }
++                p.startValues.push_back({ k, Trim(kv.substr(eq + 1)) });
++            }
++            for (const std::wstring& k : Split(pt.Prop(L"settings.fixed"), L';'))
++                if (!Trim(k).empty()) p.fixed.push_back(Trim(k));
+             std::wstring sw = Lower(Trim(pt.Prop(L"show.when")));
+             if (sw == L"target" || sw == L"combat" || sw == L"group") p.showWhen = sw;
+             else if (!sw.empty() && sw != L"always") d.warnings.push_back(L"Frame '" + pname + L"' is shown '" + sw + L"' (always, target, combat or group); it is always shown.");
+@file Designer/Export/Layout/FromDocument.cpp|changed|18|2
+@@ 143|143
+ 
+ } // namespace
+ 
++Shape ShapeFromDesigner(const fz::Shape& f) { FZ_TRACE(); return FromShape(f); }
++
++Shape PathFromDesigner(const std::vector<fz::Vec2>& barPath) {
++    FZ_TRACE();
++    Shape line;
++    line.type = 2;
++    line.closed = false;
++    for (fz::Vec2 v : barPath) {
++        Node p; p.x = p.inX = p.outX = v.x; p.y = p.inY = p.outY = v.y;
++        line.nodes.push_back(p);
++    }
++    return line;
++}
++
+ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
+     FZ_TRACE();
+     out = Doc{};
+@@ 179|165
+         if (n->level == fz::Level::Effect) return;
+         ids[n] = next++;
+     });
+>    // in drawing order (Stack level, then last used, then tree order: 0.8), as the canvas draws it
+<    d.Walk([&](fz::Node* n) {
++    auto emit = [&](fz::Node* n) {
+         if (n->level == fz::Level::Effect) return;
+         // the nearest parent that isn't an Effect
+         uint64_t parent = 0;
+@@ 289|274
+             if (settingsFromWindow) it.type = L"Settings Window";
+         }
+         out.tree.push_back(std::move(it));
+>    };
+<    });
++    for (fz::Node* n : d.DrawOrder()) emit(n);
+     if (out.tree.empty()) { error = L"There is nothing to export yet."; return false; }
+     return true;
+ }
+@file Designer/Export/Layout/Geometry.cpp|changed|150|68
+@@ 26|26
+ double Dist(Pt a, Pt b) { return std::hypot(a.x - b.x, a.y - b.y); }
+ 
+ Pt Cubic(Pt p0, Pt p1, Pt p2, Pt p3, double t) {
++    FZ_TRACE();
+     double u = 1 - t;
+     double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+     return {a * p0.x + b * p1.x + c * p2.x + d * p3.x, a * p0.y + b * p1.y + c * p2.y + d * p3.y};
+ }
+ 
+ void AddSegment(Poly& out, const Node& a, const Node& b) {
++    FZ_TRACE();
+     bool straight = a.outX == a.x && a.outY == a.y && b.inX == b.x && b.inY == b.y;
+     Pt p0{a.x, a.y}, p1{a.outX, a.outY}, p2{b.inX, b.inY}, p3{b.x, b.y};
+     if (straight) {
+@@ 46|44
+ }
+ 
+ double PointSegDist(Pt p, Pt a, Pt b) {
++    FZ_TRACE();
+     double dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+     double t = l2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0;
+     t = std::max(0.0, std::min(1.0, t));
+@@ 54|51
+ }
+ 
+ void Simplify(const Poly& in, size_t i0, size_t i1, double tol, std::vector<bool>& keep) {
++    FZ_TRACE();
+     if (i1 <= i0 + 1) return;
+     double best = -1;
+     size_t at = i0;
+@@ 76|72
+ }  // namespace
+ 
+ Poly Flatten(const Shape& s, bool& closed) {
++    FZ_TRACE();
+     Poly out;
+     closed = s.closed;
+     if (s.nodes.empty()) return out;
+@@ 90|85
+ }
+ 
+ double PolyArea(const Poly& p) {
++    FZ_TRACE();
+     double a = 0;
+     for (size_t i = 0, n = p.size(); i < n; ++i) {
+         const Pt& u = p[i];
+@@ 101|95
+ }
+ 
+ Poly ClipHalfPlane(const Poly& p, double nx, double ny, double c, bool closed) {
++    FZ_TRACE();
+     Poly out;
+     size_t n = p.size();
+     if (n == 0) return out;
+@@ 129|122
+     return out;
+ }
+ 
+>namespace {
+>// Signed angle (radians) from a to b, both unit vectors.
+>double AngleBetween(const Pt& a, const Pt& b) { return std::atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y); }
+>Pt Rotated(const Pt& v, double rad) {
+>    const double c = std::cos(rad), s = std::sin(rad);
+>    return {v.x * c - v.y * s, v.x * s + v.y * c};
+>}
+<bool SliceAlongPath(const std::vector<const Shape*>& regions, const Shape& pathShape, std::vector<Slice>& out,
+<                    double& length, std::wstring& note) {
+<    out.clear();
+<    length = 0;
+<    bool closedPath = false;
+<    Poly raw = Flatten(pathShape, closedPath);
+<    // Drop repeated points, then smooth away tiny wiggles (they only add slivers).
++
++// Everything a bar's slices are cut from: its centre line (the Pathing line) and its regions.
++// The front of the fill is a cut across the shape that turns with the line's direction of travel;
++// its lean starts at the start edge's angle and blends, as it travels, into the end edge's angle
++// (a left-leaning start and a right-leaning end lean left, then stand straight in the middle, then
++// lean right), so it never flips side on the way.
++struct Slicer {
+     Poly path;
+>    std::vector<double> at;
+>    std::vector<Pt> dir;
+>    size_t segs = 0;
+>    double length = 0, W = 0, regionArea = 0;
+>    double lean0 = 0, lean1 = 0;   // radians, from straight across
+>    std::vector<Poly> polys;
+>
+>    bool Setup(const std::vector<const Shape*>& regions, const Shape& pathShape, std::wstring& note) {
+>        bool closedPath = false;
+>        Poly raw = Flatten(pathShape, closedPath);
+>        for (const Pt& p : raw) if (path.empty() || Dist(path.back(), p) > 0.01) path.push_back(p);
+>        if (path.size() < 2) { note = L"its Pathing line has fewer than 2 points"; return false; }
+>        {
+>            std::vector<bool> keep(path.size(), false);
+<    for (const Pt& p : raw) {
+<        if (path.empty() || Dist(path.back(), p) > 0.01) path.push_back(p);
+<    }
+<    if (path.size() < 2) {
+<        note = L"its Pathing line has fewer than 2 points";
+<        return false;
+<    }
+<    {
+<        std::vector<bool> keep(path.size(), false);
+<        keep.front() = keep.back() = true;
+<        Simplify(path, 0, path.size() - 1, 0.6, keep);
+<        Poly s;
+<        for (size_t i = 0; i < path.size(); ++i) {
+<            if (keep[i]) s.push_back(path[i]);
++            keep.front() = keep.back() = true;
++            Simplify(path, 0, path.size() - 1, 0.6, keep);
++            Poly s;
++            for (size_t i = 0; i < path.size(); ++i) if (keep[i]) s.push_back(path[i]);
++            path.swap(s);
+         }
++        segs = path.size() - 1;
++        at.assign(path.size(), 0.0);
++        dir.resize(segs);
++        for (size_t j = 0; j < segs; ++j) {
++            double l = Dist(path[j], path[j + 1]);
++            at[j + 1] = at[j] + l;
++            dir[j] = {(path[j + 1].x - path[j].x) / l, (path[j + 1].y - path[j].y) / l};
++        }
++        length = at.back();
++        if (length < 4) { note = L"its Pathing line is shorter than 4 pixels"; return false; }
++        double width = 0;
++        for (const Shape* s : regions) {
+             bool closed = false;
++            Poly p = Flatten(*s, closed);
++            if (!closed || p.size() < 3) { polys.push_back(Poly()); continue; }
++            regionArea += std::fabs(PolyArea(p));
++            for (const Pt& q : p) {
+                 double best = 1e18;
++                for (size_t j = 0; j < segs; ++j) best = std::min(best, PointSegDist(q, path[j], path[j + 1]));
++                width = std::max(width, best);
++            }
++            polys.push_back(std::move(p));
++        }
++        if (regionArea <= 0.5) { note = L"it has no closed region to fill"; return false; }
++        W = std::min(4000.0, width + 2.0);
++        lean0 = EdgeLean(path.front(), dir.front());
++        lean1 = EdgeLean(path.back(), dir.back());
+     }
+ 
+>    // The lean of the outline edge an end of the line sits on, from straight across the line
+>    // (folded into -70..70 degrees; 0 when the end isn't on an edge).
+>    double EdgeLean(const Pt& p, const Pt& d) const {
+>        const Pt across{-d.y, d.x};
+>        const double half = 3.14159265358979323846 / 2;
+>            double a = AngleBetween(across, edge);
+>            while (a > half) a -= 2 * half;
+>            while (a < -half) a += 2 * half;
+>            return a;
+<    std::vector<Poly> polys;
+<    double regionArea = 0;
+<    double width = 0;   // how far the region reaches from the line
+<    for (const Shape* s : regions) {
+<        bool closed = false;
+<        Poly p = Flatten(*s, closed);
+<        if (!closed || p.size() < 3) {
+<            polys.push_back(Poly());
+<            continue;
++        };
++        for (const Poly& poly : polys)
++            for (size_t k = 0; k < poly.size(); ++k)
++        for (const Poly& poly : polys) {
++            for (size_t k = 0; k < poly.size(); ++k) {
++                const Pt& a = poly[k];
++                const Pt& b = poly[(k + 1) % poly.size()];
+         }
+>        if (best > 3.0) return 0;
+>        const double lim = 70.0 * 3.14159265358979323846 / 180.0;
+<        regionArea += std::fabs(PolyArea(p));
+<        for (const Pt& q : p) {
+-            double best = 1e18;
+-            for (size_t j = 0; j < segs; ++j) best = std::min(best, PointSegDist(q, path[j], path[j + 1]));
+-            width = std::max(width, best);
+-        }
+-        polys.push_back(std::move(p));
+     }
+>
+>    // The cut's normal at arc position s on segment direction d: d turned by the lean there.
+>    Pt CutNormal(const Pt& d, double s) const {
+<    if (regionArea <= 0.5) {
+<        note = L"it has no closed region to fill";
+<        return false;
+     }
+>    Pt Bisector(size_t j) const {
+<    const double W = std::min(4000.0, width + 2.0);
+-    int n = static_cast<int>(std::lround(length / 10.0));
+-    n = length < 48 ? std::max(2, static_cast<int>(std::lround(length / 2.0))) : std::max(24, std::min(64, n));
+-    const double overlap = 0.75;   // each slice reaches a little into the next, so no seam shows
+-    const double eps = 1e-7;
+-
+-    auto bisector = [&](size_t j) {   // corner at path[j], between segment j-1 and j
+         Pt m{dir[j - 1].x + dir[j].x, dir[j - 1].y + dir[j].y};
+         double l = std::hypot(m.x, m.y);
+         if (l < 1e-6) return dir[j];
+         return Pt{m.x / l, m.y / l};
+>    }
+<    };
+ 
+>    // The region between arc positions a and b; `grow` reaches a little past b (no seams).
+>    // An `a` of 0 takes everything before the start; a `b` of the whole length everything after.
+>    std::vector<std::pair<size_t, Poly>> Cut(double a, double b, double grow, Box& box, double& area) const {
+>        const double eps = 1e-7;
+>        std::vector<std::pair<size_t, Poly>> pieces;
+<    double covered = 0;
+<    for (int i = 0; i < n; ++i) {
+<        double a = length * i / n, b = length * (i + 1) / n;
+<        Slice slice;
+<        Box box;
++        area = 0;
+         for (size_t j = 0; j < segs; ++j) {
+             if (at[j + 1] <= a + eps || at[j] >= b - eps) continue;
+             double a2 = std::max(a, at[j]), b2 = std::min(b, at[j + 1]);
+@@ 240|199
+             std::vector<Half> hs;
+             hs.push_back({nn.x, nn.y, np + W});
+             hs.push_back({-nn.x, -nn.y, -np + W});
+-            // start cut
+             if (a2 <= at[j] + eps) {
+                 if (j == 0) {
+                     hs.push_back({-d.x, -d.y, -(d.x * p.x + d.y * p.y) + W + 2});
+@@ 249|209
+                 }
+             } else {
+                 Pt q{p.x + d.x * (a2 - at[j]), p.y + d.y * (a2 - at[j])};
+>                Pt m = CutNormal(d, a2);
+<                hs.push_back({-d.x, -d.y, -(d.x * q.x + d.y * q.y)});
++                hs.push_back({-m.x, -m.y, -(m.x * q.x + m.y * q.y)});
+             }
+>            double g = (b2 >= b - eps) ? grow : 0.0;
+<            // end cut
+-            double grow = (b2 >= b - eps && i < n - 1) ? overlap : 0.0;
+             if (b2 >= at[j + 1] - eps) {
+                 const Pt& e = path[j + 1];
+                 if (j + 1 == segs) {
+                     hs.push_back({d.x, d.y, d.x * e.x + d.y * e.y + W + 2});
+                 } else {
+>                    hs.push_back({m.x, m.y, m.x * e.x + m.y * e.y + g});
+<                    Pt m = bisector(j + 1);
+-                    hs.push_back({m.x, m.y, m.x * e.x + m.y * e.y + grow});
+                 }
+             } else {
+                 Pt q{p.x + d.x * (b2 - at[j]), p.y + d.y * (b2 - at[j])};
+>                Pt m = CutNormal(d, b2);
+<                hs.push_back({d.x, d.y, d.x * q.x + d.y * q.y + grow});
++                hs.push_back({m.x, m.y, m.x * q.x + m.y * q.y + g});
+             }
+             for (size_t r = 0; r < polys.size(); ++r) {
+                 if (polys[r].size() < 3) continue;
+@@ 273|233
+                     if (piece.size() < 3) break;
+                 }
+                 if (piece.size() < 3) continue;
+>                double pa = std::fabs(PolyArea(piece));
+>                if (pa < 0.01) continue;
+>                area += pa;
+<                double area = std::fabs(PolyArea(piece));
+<                if (area < 0.01) continue;
+<                covered += area;
+                 for (const Pt& q : piece) box.Add(q.x, q.y);
+>                pieces.push_back({r, std::move(piece)});
+<                slice.pieces.push_back({r, std::move(piece)});
+             }
+         }
++        return pieces;
++    }
++};
+ }  // namespace
+ 
++bool SliceAlongPath(const std::vector<const Shape*>& regions, const Shape& pathShape, std::vector<Slice>& out,
++                    double& length, std::wstring& note) {
++    FZ_TRACE();
+     out.clear();
+     length = 0;
+     Slicer sl;
++    if (!sl.Setup(regions, pathShape, note)) return false;
++    length = sl.length;
++    int n = static_cast<int>(std::lround(length / 10.0));
++    n = length < 48 ? std::max(2, static_cast<int>(std::lround(length / 2.0))) : std::max(24, std::min(64, n));
++    const double overlap = 0.75;   // each slice reaches a little into the next, so no seam shows
++    double covered = 0;
++    for (int i = 0; i < n; ++i) {
++        double a = length * i / n, b = length * (i + 1) / n;
++        Slice slice;
++        Box box;
++        double area = 0;
++        slice.pieces = sl.Cut(a, b, i < n - 1 ? overlap : 0.0, box, area);
++        covered += area;
+         if (slice.pieces.empty()) continue;
+         slice.x0 = static_cast<int>(std::floor(box.x0)) - 1;
+         slice.y0 = static_cast<int>(std::floor(box.y0)) - 1;
+@@ 312|253
+         // The way this slice fills: the line's direction at the middle of the slice.
+         double mid = (a + b) / 2;
+         size_t j = 0;
+>        while (j + 1 < sl.segs && sl.at[j + 1] < mid) ++j;
+>        const Pt d = sl.dir[j];
+<        while (j + 1 < segs && at[j + 1] < mid) ++j;
+<        const Pt d = dir[j];
+         if (std::fabs(d.x) >= std::fabs(d.y)) slice.dir = d.x >= 0 ? L"RIGHT" : L"LEFT";
+         else slice.dir = d.y >= 0 ? L"DOWN" : L"UP";   // design y grows downwards
+         slice.f0 = double(i) / n;   // where on the line this slice sits (0..1)
+@@ 324|265
+         note = L"no part of its region lies along its Pathing line";
+         return false;
+     }
+>    if (covered < sl.regionArea * 0.95) {
+>        note = L"its slices cover only " + std::to_wstring(static_cast<int>(covered / sl.regionArea * 100)) +
+<    if (covered < regionArea * 0.95) {
+<        note = L"its slices cover only " + std::to_wstring(static_cast<int>(covered / regionArea * 100)) +
+                L"% of its region (is the Pathing line far outside the shape?)";
+     }
+     return true;
+ }
+ 
++bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& pathShape, double fraction, std::vector<Poly>& out) {
++    FZ_TRACE();
+     out.clear();
+     Slicer sl;
++    std::wstring note;
++    if (!sl.Setup(regions, pathShape, note)) return false;
++    fraction = std::clamp(fraction, 0.0, 1.0);
++    if (fraction <= 0) return true;
++    Box box;
++    double area = 0;
++    const double b = fraction >= 1 ? sl.length : sl.length * fraction;
++    for (auto& pc : sl.Cut(0, b, 0.0, box, area)) out.push_back(std::move(pc.second));
++    return true;
++}
++
++double FillLean(const std::vector<const Shape*>& regions, const Shape& pathShape, bool atEnd) {
++    FZ_TRACE();
++    Slicer sl;
++    std::wstring note;
++    if (!sl.Setup(regions, pathShape, note)) return 0;
++    return atEnd ? sl.lean1 : sl.lean0;
++}
++
++    std::wstring note;
++    if (!sl.Setup(regions, pathShape, note)) return 0;
+ }  // namespace sx
+@file Designer/Export/Layout/Model.h|changed|11|0
+@@ 108|108
+ struct ControlInfo {
+     std::wstring kind, bind, part, page;                          // empty kind: only `page` (shown on that page)
+     std::vector<std::pair<std::wstring, std::wstring>> options;   // dropdown: value -> label
++    std::wstring def;      // control.default: the design's starting value (empty = Formalize's own)
++    bool locked = false;   // control.locked: fixed in game ("Locked by the designer")
+     bool Any() const { return !kind.empty() || !page.empty(); }
+ };
+ 
+@@ 229|227
+     // 2.3.0 (sUIte 0.5.0)
+     int stack = 0;                      // stack.level: 1 = on top of everything, 2 under it, ...; 0 = automatic
+     std::wstring showWhen;              // show.when: target, combat or group (empty = always)
++    std::vector<std::pair<std::wstring, std::wstring>> startValues;   // settings.start: key -> starting value
++    std::vector<std::wstring> fixed;    // settings.fixed: keys players can't change in game
+     std::wstring stretch;               // fit or scroll (empty = none); windows default to fit
+     // Formalize 1.9: anchors (anchor.point / anchor.to / anchor.x / anchor.y) and "Movable in game"
+     std::wstring anchorPoint;           // CENTER, TOPLEFT, ... (empty = no anchor: placed by its top left)
+@@ 334|330
+ namespace sx {
+ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error);
+ }  // namespace sx
++namespace fz { struct Shape; struct Vec2; }
+ namespace sx {
++Shape ShapeFromDesigner(const fz::Shape& f);   // a Designer shape as the exporter's
++Shape PathFromDesigner(const std::vector<fz::Vec2>& barPath);   // a bar's Pathing line as the exporter's
+ 
+ // ---------------------------------------------------------------- Collect.cpp (old hosts: no snapshot)
+ 
+@@ 348|341
+ // Cuts the region shapes of a bar into slices along its Pathing line.
+ bool SliceAlongPath(const std::vector<const Shape*>& regions, const Shape& path, std::vector<Slice>& out,
+                     double& length, std::wstring& note);
++// The filled part of a bar at `fraction` (0..1), cut exactly as the slices are (the canvas preview).
++bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& path, double fraction, std::vector<Poly>& out);
++// The fill front's lean (radians from straight across the line) at the start or the end.
++double FillLean(const std::vector<const Shape*>& regions, const Shape& path, bool atEnd);
+ 
+ // ---------------------------------------------------------------- Build.cpp
+ // disableHidden: parents and layers whose eye is closed get disabled = true; otherwise they are exported as normal.
+@file Designer/Export/Layout/Writer.cpp|changed|29|0
+@@ 135|135
+         }
+     }
+     return o + L"\"";
++}
++
++// A setting value the designer typed: on/off/true/false as a boolean, a number as a number,
++// anything else as a string.
++std::wstring LuaValue(const std::wstring& raw) {
++    FZ_TRACE();
++    size_t a = raw.find_first_not_of(L" \t"), e = raw.find_last_not_of(L" \t");
++    std::wstring v = a == std::wstring::npos ? L"" : raw.substr(a, e - a + 1), l = v;
++    for (auto& ch : l) ch = (wchar_t)towlower(ch);
++    if (l == L"true" || l == L"on" || l == L"yes") return L"true";
++    if (l == L"false" || l == L"off" || l == L"no") return L"false";
++    if (!v.empty()) {
++        wchar_t* end = nullptr;
++        wcstod(v.c_str(), &end);
++        if (end && *end == 0) return v;
++    }
++    return LuaString(v);
+ }
+ 
+ namespace {
+@@ 432|415
+         f.push_back(o + L" }");
+     }
+     if (!c.page.empty()) f.push_back(L"page = " + LuaString(c.page));
++    if (!c.def.empty()) f.push_back(L"default = " + LuaValue(c.def));
++    if (c.locked) f.push_back(L"locked = true");
+     std::wstring s = L"control = {";
+     for (size_t i = 0; i < f.size(); ++i) s += (i ? L", " : L" ") + f[i];
+     return s + L" }";
+@@ 676|657
+         if (p.offscreen) s += L"            offscreen = true,   -- outside the page: hidden until opened, then centred\n";
+         if (p.stack > 0) s += L"            stack = " + I(p.stack) + L",   -- 0 = the bottom; higher is on top\n";
+         if (!p.showWhen.empty()) s += L"            showWhen = " + LuaString(p.showWhen) + L",\n";
++        if (!p.startValues.empty()) {
++            s += L"            startValues = {";
++            for (auto& kv : p.startValues) s += L" [" + LuaString(kv.first) + L"] = " + LuaValue(kv.second) + L",";
++            s += L" },\n";
++        }
++        if (!p.fixed.empty()) {
++            s += L"            fixed = {";
++            for (auto& k : p.fixed) s += L" " + LuaString(k) + L",";
++            s += L" },\n";
++        }
+         if (!p.stretch.empty()) s += L"            stretch = " + LuaString(p.stretch) + L",\n";
+         if (!p.movable) s += L"            movable = false,\n";
+         if (!p.anchorPoint.empty()) {
+@file Designer/SelfTest.cpp|changed|1|0
+@@ 10|10
+ #include "Render/ImageOut.h"
+ #include "Ui/MainWindow.h"
+ #include "Ui/GoToId.h"
++#include "Ui/Dialogs.h"
+ #include <cmath>
+ #include <cstring>
+ #include <stdexcept>
+@file Designer/SelfTestAddition.cpp|changed|84|0
+@@ 9|9
+ #include "Core/Trace.h"
+ #include "Data/UploadRules.h"
+ #include "Export/AddonPlugins.h"
++#include "Export/Export.h"
++#include "Export/Layout/Model.h"
++#include "App.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/GameReports.h"
+ #include "Doc/Document.h"
+ #include "Store/Batch.h"
+ #include "Store/Package.h"
+@@ 317|312
+               Narrow(r1) + " unpacked=" + std::to_string(unpacked) + " listed=" + std::to_string(listed) + " again=" + std::to_string(changed2) +
+               " removed=" + std::to_string(removed));
+     });
++
++    // Import from game (0.7): the addon's reports in the game's saved settings (any account) are
++    // read, new ones logged once, and the element a report names is selected and outlined in red.
++    st.push_back([] {
++        namespace fsys = std::filesystem;
++        std::error_code ec;
++        const std::wstring wow = paths::Join(S.folder, L"FakeWow");
++        fsys::remove_all(wow, ec);
++        App& a = app();
++        Node* target = a.doc.Create(Level::Component, nullptr, -1, "Broken Bar");
++        Shape sh;
++        for (Vec2 p : { Vec2{ 100, 100 }, Vec2{ 160, 100 }, Vec2{ 160, 120 } }) { PathPoint q; q.p = p; sh.points.push_back(q); }
++        target->shape = std::make_unique<Shape>(sh);
++        const std::string id = target->id;
++        const std::wstring sv1 = paths::Join(wow, L"WTF\\Account\\ONE\\SavedVariables"), sv2 = paths::Join(wow, L"WTF\\Account\\TWO\\SavedVariables");
++        paths::EnsureDir(sv1);
++        paths::EnsureDir(sv2);
++        const std::string r1 = "[3] Error in R.Build at 10:00, 22 Dec 2026   (3-Ab12Cd34)\\nbad \\\"value\\\"\\nDesign element: My UI > Broken Bar (" + id + ")";
++        const std::string r2 = "[3] Missing in B.Value at 10:01, 22 Dec 2026   (3-Zz99Yy88)\\nUnitFoo doesn't exist.";
++        paths::WriteFileAtomic(paths::Join(sv1, L"Formalize_Addon.lua"),
++            "\nFormalizeDB = {\n[\"kills\"] = {\n[2007] = 2,\n},\n[\"reports\"] = {\n\"" + r1 + "\", -- [1]\n\"" + r2 + "\", -- [2]\n},\n[\"other\"] = \"x\",\n}\n");
++        paths::WriteFileAtomic(paths::Join(sv2, L"Formalize_Addon.lua"), "FormalizeDB = {\n[\"reports\"] = {\n\"" + r2 + "\",\n},\n}\n");
++        auto got = gamereports::Read(wow);
++        const bool parsed = got.size() == 2 && got[0].code == "3-Ab12Cd34" && got[0].elementId == id && got[0].elementPath == "My UI > Broken Bar" &&
++                            got[0].text.find("bad \"value\"\n") != std::string::npos && got[1].elementId.empty();
++        DeleteFileW(paths::Support(L"Logs\\game_reports.log").c_str());
++        const int first = gamereports::Log(got), second = gamereports::Log(got);
++        const bool shown = gamereports::Show(got[0]) && a.canvas && a.canvas->problemId == id && a.Selection().size() == 1 && a.Selection()[0] == target;
++        const bool noElement = !gamereports::Show(got[1]) && a.canvas->problemId.empty();
++        a.selected.clear();
++        a.doc.Remove(target);
++        fsys::remove_all(wow, ec);
++        Check(parsed && first == 2 && second == 0 && shown && noElement,
++              "Import from game: the addon's reports are read from every account's saved settings, logged once, and the failing element is selected and outlined",
++              "parsed=" + std::to_string(parsed) + " (" + std::to_string(got.size()) + ") logged " + std::to_string(first) + "/" + std::to_string(second) +
++              " shown=" + std::to_string(shown) + " none=" + std::to_string(noElement));
++    });
++
++    // Starting values and locks (0.8): a Settings Window control's starting value and "Fixed in
++    // game", and a Widget's starting / fixed settings, are carried into the addon.
++    st.push_back([] {
++        Document d;
++        Node* w = d.Create(Level::Widget, nullptr, -1, "Panel");
++        w->frameType = "Custom Element";
++        w->PutProp("settings.start", "names.class=1; xp.segments=off; chat.font=Arial");
++        w->PutProp("settings.fixed", "xp.segments; names.class");
++        Part(d, w, "Panel Art", "", {}, false, 300, 300);
++        Node* sw = d.Create(Level::Widget, nullptr, -1, "Settings");
++        sw->frameType = "Settings Window";
++        Node* t = Part(d, sw, "Fade toggle", "control", { { "control.kind", "toggle" }, { "control.setting", "chat.fade" },
++                                                         { "control.default", "false" }, { "control.locked", "1" } });
++        (void)t;
++        Part(d, sw, "Art", "", {}, false, 0, 0);
++        std::string lua;
++        {
++            namespace fsys = std::filesystem;
++            std::error_code ec;
++            const std::wstring addon = paths::Join(S.folder, L"LockAddon");
++            fsys::remove_all(addon, ec);
++            paths::EnsureDir(addon);
++            sx::Doc sd;
++            std::wstring err, rep;
++            if (sx::FromDocument(d, sd, err)) {
++                sx::Design des = sx::BuildDesign(sd, L"LockTest");
++                sx::WriteDesign(des, addon, rep);
++            }
++            for (auto& e : fsys::recursive_directory_iterator(addon, ec))
++                if (e.path().extension() == ".lua") { std::string t; paths::ReadFile(e.path().wstring(), t); lua += t; }
++            if (lua.empty()) lua = "(nothing written: " + Narrow(err) + " / " + Narrow(rep).substr(0, 300) + ")";
++            fsys::remove_all(addon, ec);
++        }
++        const bool start = lua.find("startValues = { [\"names.class\"] = 1, [\"xp.segments\"] = false, [\"chat.font\"] = \"Arial\", }") != std::string::npos;
++        const bool fixed = lua.find("fixed = { \"xp.segments\", \"names.class\", }") != std::string::npos;
++        const bool ctl = lua.find("bind = \"chat.fade\"") != std::string::npos && lua.find("default = false, locked = true") != std::string::npos;
++        std::string around;
++        if (!ctl || !start) { size_t c = lua.find("startValues"); around = c == std::string::npos ? lua.substr(0, 400) : lua.substr(c, 200); }
++        Check(start && fixed && ctl, "Starting values and fixed settings: a control's starting value and lock, and a Widget's starting and fixed settings, go into the addon",
++              "start=" + std::to_string(start) + " fixed=" + std::to_string(fixed) + " control=" + std::to_string(ctl) + " " + around);
++    });
+ }
+ 
+ } // namespace fz::selftest::kit
+@file Designer/SelfTestKit.h|changed|5|0
+@@ 49|49
+ 
+ namespace selftest::kit {
+ 
++// The real time now (+ seconds), as the store's batches read it ("2026-12-22T12:00:00Z"): the
++// requests the tests sign carry the PC's clock, so the batch's "now" must too.
++inline std::string TestNow(long long addSeconds = 0) {
++    std::time_t t = std::time(nullptr) + (std::time_t)addSeconds;
++    std::tm g{};
+     gmtime_s(&g, &t);
+     char b[32];
+     std::strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", &g);
+@file Designer/SelfTestPathing.cpp|changed|90|0
+@@ 5|5
+ #include "Tools/BarPath.h"
+ #include "Tools/ToolHelpers.h"
+ #include "Ui/CanvasPanel.h"
++#include "Export/Layout/Model.h"
+ #include "Core/Json.h"
+ #include "Core/Paths.h"
+ #include "Ui/Presets.h"
+@@ 66|65
+ 
+     std::vector<Vec2> top, bottom;
+     s.closed = true;
++    std::vector<Vec2> c;
+ struct PathScore { bool inside = true; double offCentre = 0, jump = 0; size_t n = 0; Vec2 worst{}; };
+ 
+ PathScore Score(const std::vector<Vec2>& centre, double width) {
+@@ 201|199
+         app().opt = keep;
+     });
+ 
++    // The fill along the centre line (user, 2026-12-22): the line stays straight (no curl at the
++    // ends of a slanted, stepped bar like Shaped skew's), the front turns with the line and leans
++    // from the start edge's angle into the end edge's, never flipping side, and a Circle Straight
++    // XP bar (arc, S-bend, straight) fills evenly along its whole length.
+     st.push_back([] {
++        auto poly = [](std::initializer_list<Vec2> pts) {
++            Shape s;
+             s.closed = true;
++            for (Vec2 p : pts) { PathPoint q; q.p = p; s.points.push_back(q); }
++            return s;
++        };
++        auto front = [](const Shape& sh, const std::vector<Vec2>& line, double f, double yTop, double yBottom) {
++            // where the fill's front meets the top and the bottom edge: its x there
++            sx::Shape region = sx::ShapeFromDesigner(sh), path = sx::PathFromDesigner(line);
++            std::vector<sx::Poly> polys;
++            sx::FillAlongPath({ &region }, path, f, polys);
++            double xt = -1e9, xb = -1e9;
++            for (auto& pl : polys) for (auto& q : pl) {
++                if (std::fabs(q.y - yTop) < 0.6) xt = std::max(xt, q.x);
++                if (std::fabs(q.y - yBottom) < 0.6) xb = std::max(xb, q.x);
++            }
++            return xt - xb;   // > 0: leaning "/", < 0: leaning "\"
++        };
+         std::string trail;
++        // 1. Shaped skew's stepped bar: both ends lean "/"; the line runs straight along each step.
++        Shape skew = poly({ { 645, 430 }, { 850, 428 }, { 856, 406 }, { 1462, 406 }, { 1452, 442 }, { 900, 442 }, { 894, 466 }, { 634, 466 } });
++        auto sp = MakeBarPath(skew, { 7, 0.5 }, { 3, 0.5 });
++        bool straightEnds = sp.size() > 10;
++        double worst = 0;
++        for (size_t k = 1; k < sp.size() / 8; ++k) worst = std::max(worst, std::fabs(sp[k].y - sp[1].y));
++        for (size_t k = sp.size() - sp.size() / 8; k + 1 < sp.size(); ++k) worst = std::max(worst, std::fabs(sp[k].y - sp[sp.size() - 2].y));
++        straightEnds = straightEnds && worst < 2.5;
++        sx::Shape skR = sx::ShapeFromDesigner(skew), skP = sx::PathFromDesigner(sp);
++        const double l0 = sx::FillLean({ &skR }, skP, false), l1 = sx::FillLean({ &skR }, skP, true);
++        const bool sameWay = std::fabs(l0) > 0.15 && std::fabs(l1) > 0.15 && (l0 > 0) == (l1 > 0);
++        trail += "skew: ends off " + std::to_string(worst) + " leans " + std::to_string(l0) + "/" + std::to_string(l1) + "; ";
++        // 2. Left end "/", right end "\": leaning "/" at first, straight in the middle, "\" at the end.
++        Shape trap = poly({ { 100, 100 }, { 400, 100 }, { 410, 130 }, { 90, 130 } });
++        auto tp = MakeBarPath(trap, { 3, 0.5 }, { 1, 0.5 });
++        const double d1 = front(trap, tp, 0.1, 100, 130), d5 = front(trap, tp, 0.5, 100, 130), d9 = front(trap, tp, 0.9, 100, 130);
++        const bool blends = d1 > 3 && std::fabs(d5) < 2 && d9 < -3;
++        trail += "lean at 10/50/90%: " + std::to_string(d1) + " " + std::to_string(d5) + " " + std::to_string(d9) + "; ";
++        std::vector<Vec2> outline;
++        for (auto& q : xp.points) outline.push_back(q.p);
++        bool inside = xpPath.size() > 10;
++        for (size_t k = 1; k + 1 < xpPath.size(); ++k) if (!Inside(outline, xpPath[k])) inside = false;
++        double offC = 0;
++        for (size_t k = 2; k + 2 < xpPath.size(); ++k) offC = std::max(offC, DistToLine(c, xpPath[k]));
++        sx::Shape xR = sx::ShapeFromDesigner(xp), xP = sx::PathFromDesigner(xpPath);
++        auto areaAt = [&](double f) {
++            std::vector<sx::Poly> polys;
++            sx::FillAlongPath({ &xR }, xP, f, polys);
++            double a = 0;
++            for (auto& pl : polys) a += std::fabs(sx::PolyArea(pl));
++            return a;
++        };
++        const double a25 = areaAt(0.25), a50 = areaAt(0.5), a75 = areaAt(0.75), a100 = areaAt(1.0);
++        const bool even = a25 < a50 && a50 < a75 && a75 < a100 && a50 / a100 > 0.4 && a50 / a100 < 0.6;
++        trail += "xp: inside=" + std::to_string(inside) + " off centre " + std::to_string(offC) + " fill 25/50/75 = " +
++                 std::to_string(a25 / a100) + " " + std::to_string(a50 / a100) + " " + std::to_string(a75 / a100);
++            App& ap = app();
++            const Json keep = ap.doc.ToJson();
++                ap.doc = Document();
++                bar->action = true;
++                Shape sh = ex;
++                sh.strokeOn = false;
++                bar->shape = std::make_unique<Shape>(sh);
+             std::string why;
++            ap.doc.FromJson(keep, why);
++        }
++        // a picture to look at: the three bars at 30, 60 and 90 % (Build\Test\selftest\bar_fill_*.png)
++        {
++            App& ap = app();
++            const Json keep = ap.doc.ToJson();
++            for (int pct : { 30, 60, 90 }) {
++                ap.doc = Document();
++                Node* w = ap.doc.Create(Level::Widget, nullptr, -1, "Bars");
++                auto add = [&](const char* name, Shape sh, OutlinePos a0, OutlinePos b0, uint32_t rgb) {
++                    Node* bar = ap.doc.Create(Level::Component, w, -1, name);
++                    bar->action = true;
++                    sh.fill = Color::Rgb(rgb);
++                    sh.strokeOn = false;
++                    sh.pathStart = a0; sh.pathEnd = b0;
++                    sh.barPath = MakeBarPath(sh, a0, b0);
++                    bar->shape = std::make_unique<Shape>(sh);
++                    bar->PutProp("bar.preview", std::to_string(pct));
++                };
++                presets::WriteThumbnail(paths::Join(S.folder, L"bar_fill_" + std::to_wstring(pct) + L".png"), 1920, 1080);
++            }
+             std::string why;
++            ap.doc.FromJson(keep, why);
++        }
++              "Bar fill: a straight centre line (no curl at a stepped, slanted bar's ends), a front that turns with it and leans from the start edge's angle into the end's, and an XP bar round a circle and an S-bend that fills evenly", trail);
+     });
+ }
+ 
+@file Designer/SelfTestRoles.cpp|changed|3|2
+@@ 42|42
+         if (part == "action") { n.action = true; continue; }
+         if (part == "xpbar") { n.action = true; n.props.push_back({ "bar.source", "uf.player.xp" }); continue; }
+         if (part.rfind("prop:", 0) == 0) {
+>            const std::string first = part.substr(0, part.find('|'));   // one of the alternatives is enough
+>            size_t eq = first.find('=');
+<            size_t eq = part.find('=');
+<            if (eq != std::string::npos) n.props.push_back({ part.substr(5, eq - 5), part.substr(eq + 1) });
++            if (eq != std::string::npos) n.props.push_back({ first.substr(5, eq - 5), first.substr(eq + 1) });
+             continue;
+         }
+         for (const std::string& alt : Split(part, '|'))
+@file Designer/SelfTestStore.cpp|changed|7|0
+@@ 287|287
+         const std::string formatted = report::StoreFormat("Bug report", bugMsg.Get("name").Str(), bugMsg.Get("entry").Str(), bugMsg.Get("from").Str(),
+                                                           bugMsg.Get("time").Str(), bugMsg.Get("text").Str(), bugMsg.Get("element").Str(),
+                                                           bugMsg.Get("element_id").Str(), bugMsg.Get("attached").Str());
++        // (the time is the batch's: now)
++        const std::string when = report::StoreFormat("Bug report", "x", "e", "b", bugMsg.Get("time").Str(), "", "", "", "");
++        const size_t at0 = when.find(" at "), at1 = when.find("   (");
++        const std::string stamp = at0 != std::string::npos && at1 != std::string::npos ? when.substr(at0 + 4, at1 - at0 - 4) : "?";
++        const bool sameFormat = formatted.rfind("[4] Bug report on Blade UI from bob at " + stamp + "   (4-e1)\nthe cast bar is missing\n"
+                                                 "Design element: Blade UI > Cast Bar (k3Hq9ZpA)\nAttached report: [1] Error in Paint", 0) == 0 &&
++                                stamp.find(" UTC") != std::string::npos && stamp.find(":") == 2 &&
+                                 formatted.find("\nLines: Paint 40") != std::string::npos;
+         if (!sameFormat) { ok = false; trail += "report format: " + formatted + "; "; }
+         bool userFiles = ua.Get("inbox").size() == 1 && ua.Get("inbox")[0].Get("text").Str() == "the cast bar is missing" && ua.Get("mentions").size() == 1 &&
+@@ 447|441
+             is.packageBase64 = store::Base64(package);
+             return is;
+         };
++        const std::string now = TestNow();
+         auto o = store::RunBatch({ issue(goodPlugin, "Good"), issue(badPlugin, "Bad"), issue(native, "Native") }, storeDir, adminDir, *pol, now).outcomes;
+         std::string trail;
+         auto at = [&](size_t i) { return i < o.size() ? o[i].label + ": " + o[i].comment : std::string("missing"); };
+@file Designer/Tools/BarPath.cpp|changed|25|8
+@@ 68|68
+     return false;
+ }
+ 
++    double best = 1e300;
+ } // namespace
+ 
+ double NearestOnOutline(const Shape& s, Vec2 p, OutlinePos& out) {
+@@ 140|139
+     for (auto it = fwd.rbegin(); it != fwd.rend(); ++it) if (between(it->key, k1, k0)) B.push_back(it->p);
+     B.push_back(E);
+     if (Dist(S, E) < 1e-9) return path;
+>    // The start and end edges (the caps the green and red points sit on) belong to neither side:
+>    // the sides are paired from the cap's corners on, so a slanted or longer cap doesn't pull the
+<    // Built finely, then spread evenly along its own length (below), so a small change to the
+<    // shape only moves the path a little and the fill moves at an even speed in game.
++    // line into a curl at the start or the end, and it runs as straight as the shape allows.
++    const bool capS = start.t > 1e-6 && start.t < 1 - 1e-6, capE = end.t > 1e-6 && end.t < 1 - 1e-6;
++    auto trim = [&](std::vector<Vec2>& chain, Vec2 cornerS, Vec2 cornerE) {
++        size_t a0 = 0, a1 = chain.size() - 1;
++        if (capS) for (size_t k = 1; k < chain.size(); ++k) if (Dist(chain[k], cornerS) < 1e-6) { a0 = k; break; }
++        if (capE) for (size_t k = chain.size() - 1; k-- > a0;) if (Dist(chain[k], cornerE) < 1e-6) { a1 = k; break; }
++        if (a1 > a0 + 1) chain = std::vector<Vec2>(chain.begin() + (long)a0, chain.begin() + (long)a1 + 1);
++    };
++    {
++        const int segsN = s.SegmentCount();
++        // forward chain A leaves S towards the start segment's end, B towards its beginning
++        Vec2 sFwd = s.SegmentPoint((start.segment + 1) % segsN, 0), sBack = s.SegmentPoint(start.segment, 0);
++        Vec2 eFwd = s.SegmentPoint(end.segment, 0), eBack = s.SegmentPoint((end.segment + 1) % segsN, 0);
++        trim(A, sFwd, eFwd);
++        trim(B, sBack, eBack);
++    }
+     const int fine = samples * 4;
+     auto ra = Resample(A, fine), rb = Resample(B, fine);
+     std::vector<Vec2> poly;
+     for (auto& o : outline) poly.push_back(o.p);
+>            const double d = Dist(ra[i], rb[j]);
+>            double best = 1e300; unsigned char how = 0;
+>    std::vector<Vec2> mids;
+>    std::reverse(mids.begin(), mids.end());
+<    for (int i = 0; i < fine; ++i) {
+<        Vec2 m = (ra[(size_t)i] + rb[(size_t)i]) * 0.5;
+<        // Locked inside the region: a midpoint that falls outside is pulled to the inner chain.
+<        if (i > 0 && i < fine - 1 && !InsideOrOn(poly, m, 0.01)) {
+-            Vec2 alt = Lerp(ra[(size_t)i], rb[(size_t)i], 0.25);
+-            m = InsidePoly(poly, alt) ? alt : Lerp(ra[(size_t)i], rb[(size_t)i], 0.75);
+         }
+         path.push_back(m);
+     }
+@@ 179|164
+ }
+ } // namespace
+ 
++    std::vector<Vec2> poly;
++    for (auto& o : outline) poly.push_back(o.p);
+ 
+ } // namespace fz
+@file Designer/Ui/Bars.cpp|changed|1|113
+@@ 1|1
++#include "Ui/GameReports.h"
+ #include "Ui/Bars.h"
+ #include "Core/Trace.h"
+ #include "App.h"
+@@ 18|17
+ 
+ namespace fz {
+ 
+-namespace {
+-const double kBtn = 34, kGap = 4, kDivider = 14;
+-struct Btn { const char* icon; const wchar_t* name; const wchar_t* tip; };
+-} // namespace
+ 
+ // ------------------------------------------------------------------ top bar
+ 
+@@ 51|54
+     toolbarR = sb.l - 10;
+ }
+ 
+-// ------------------------------------------------------------------ toolbar
+-
+-ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { showHeader_ = false; }
+-
+-double ToolbarPanel::NeededWidth() const { return 8 * (kBtn + kGap) + 10 * (kBtn + kGap) + 3 * (kBtn + kGap) + 2 * kDivider + 40; }
+-
+-void ToolbarPanel::ShowLoadMenu(const Rect& anchor) {
+-    FZ_TRACE();
+-    std::vector<MenuItem> items;
+-    MenuItem latest; latest.label = L"Load Latest"; latest.value = "#latest"; latest.hint = L""; items.push_back(latest);
+-    MenuItem disk; disk.label = L"Load From Disk..."; disk.value = "#disk"; disk.hint = L"Ctrl+O"; items.push_back(disk);
+-    auto recent = settings::RecentFiles();
+-    if (!recent.empty()) {
+-        items.push_back(MenuItem::Sep());
+-        items.push_back(MenuItem::Header(L"Recent saves"));
+-        for (auto& r : recent) { MenuItem m; m.label = paths::Stem(r); m.hint = paths::Parent(r); m.value = Narrow(r); items.push_back(m); }
+-    }
+-    std::string pick;
+-    if (!ShowMenu(hwnd(), anchor, items, pick)) return;
+-    if (pick == "#latest") app().LoadLatest();
+-    else if (pick == "#disk") app().LoadDialog();
+-    else if (app().ConfirmDiscard()) app().Load(Widen(pick));
+-}
+-
+-void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
+-    FZ_TRACE();
+-    const Theme& t = T();
+-    g.FillRect(c, t.toolbar);
+-    double x = c.l + 6;
+-    double y = c.t + (c.H() - kBtn) / 2;
+-    auto button = [&](const char* icon, const wchar_t* name, const std::wstring& tip, std::function<void()> fn, bool active = false, bool enabled = true) {
+-        Rect r{ x, y, x + kBtn, y + kBtn };
+-        ui.IconButton(g, r, icon, name, std::move(fn), active, enabled, tip);
+-        x += kBtn + kGap;
+-        return r;
+-    };
+-    auto divider = [&] {
+-        x += kDivider / 2 - kGap / 2;
+-        g.Line({ x, y + 4 }, { x, y + kBtn - 4 }, t.border, 1.f);
+-        x += kDivider / 2 + kGap / 2;
+-    };
+-    App& a = app();
+-    // Tools
+-    struct T2 { ToolId id; const char* icon; const wchar_t* name; const wchar_t* tip; };
+-    const T2 tools[] = {
+-        { ToolId::Navigate, "navigate", L"Navigate", L"Pan and zoom the canvas. Middle mouse or Space pans with any tool." },
+-        { ToolId::Select, "select", L"Select", L"Select, move, resize and rotate. Drag a box to select several." },
+-        { ToolId::Draw, "draw", L"Draw", L"Pen: click for corners, drag for curves. Click the first point to close a Region." },
+-        { ToolId::Text, "text", L"Text", L"Click to place a text and type." },
+-        { ToolId::Pathing, "pathing", L"Pathing", L"Bars: click where the bar starts (green), then where it ends (red)." },
+-        { ToolId::Stretch, "stretch", L"Stretch", L"Resize shapes, and choose how each line stretches in game." },
+-    };
+-    for (auto& tl : tools) {
+-        ToolId id = tl.id;
+-        button(tl.icon, tl.name, tl.tip, [id] { app().SetTool(id); }, a.tool == id);
+-    }
+-    Rect er{ x, y, x + kBtn, y + kBtn };
+-    button("element", L"Element", L"Ready-made parts from Support Files\\Presets\\Elements.", [this, er] { elements::ShowElementMenu(hwnd(), ToScreen(er)); });
+-    Rect vr{ x, y, x + kBtn, y + kBtn };
+-    button("vfx", L"VFX", L"Adds an effect to the selected Component.", [this, vr] { elements::ShowVfxMenu(hwnd(), ToScreen(vr)); });
+-    divider();
+-    // Project
+-    button("new", L"New", L"Starts a new project (asks first when there are unsaved changes).", [] { app().New(); });
+-    button("save", L"Save", L"Saves as .fpf (Ctrl+S).", [] { app().Save(); });
+-    button("save_as", L"Save As", L"Picks a folder and makes it this project's default (Ctrl+Shift+S).", [] { app().SaveAs(); });
+-    Rect lr{ x, y, x + kBtn, y + kBtn };
+-    button("load", L"Load", L"Load Latest, Load From Disk, or a recent save (Ctrl+O).", [this, lr] { ShowLoadMenu(ToScreen(lr)); });
+-    {   // greyed out while the design has a problem that stops the export (the tip names it)
+-        std::wstring blocker;
+-        for (auto& f : CheckDesign(a.doc)) if (f.severity == Finding::Blocker) { blocker = Widen(f.text); break; }
+-        button("export", L"Export", blocker.empty() ? std::wstring(L"Exports the design into WoW Forever's AddOns folder.")
+-                                                    : L"Can't export yet: " + blocker,
+-               [this] { dialogs::RunExport(hwnd()); }, false, blocker.empty());
+-    }
+-    Rect pr{ x, y, x + kBtn, y + kBtn };
+-    button("presets", L"Presets", L"Downloaded presets and your own shared packages.", [this, pr] { presets::ShowPresetsMenu(hwnd(), ToScreen(pr)); });
+-    button("share", L"Share", L"Packs the project to share. Every UI needs a Pack first.", [this] { presets::Share(hwnd()); });
+-    button("undo", L"Undo", L"Undo (Ctrl+Z).", [] { app().Undo(); }, false, a.hist.CanUndo());
+-    button("redo", L"Redo", L"Redo (Ctrl+Y).", [] { app().Redo(); }, false, a.hist.CanRedo());
+-    divider();
+-    // Utilities
+-    button("copy", L"Copy", L"Copies the selection (Ctrl+C).", [] { app().Copy(); }, false, !a.selected.empty());
+-    button("paste", L"Paste", L"Pastes below the original (Ctrl+V pastes at the pointer).", [] { app().Paste(false); }, false, a.CanPaste());
+-    button("check", L"Check design", L"Runs the layout checks (bars, overlaps, texts, names, style parts, setting keys, packs), then tests the addon as last exported to WoW.", [this] {
+-        auto f = CheckDesign(app().doc);
+-        std::wstring text;
+-        int shown = 0;
+-        for (auto& x2 : f) {
+-            if (++shown > 40) { text += L"...\n"; break; }
+-            text += (x2.severity == Finding::Blocker ? L"\u26D4 " : x2.severity == Finding::Problem ? L"\u26A0 " : L"\u2022 ") + Widen(x2.text) + L"\n";
+-        }
+-        // Then the addon itself, as last exported to WoW, in the addon tester (1.15).
+-        std::wstring wow = Widen(settings::Str("export.wowFolder")), addons;
+-        if (!wow.empty() && exporter::FindAddOns(wow, addons)) {
+-            std::wstring addon = addons + L"\\Formalize_Addon";
+-            std::string out;
+-            int rc = addontest::Run(addon, L"", out);
+-            text += std::wstring(L"\nAddon test (the addon as installed in WoW, with stand-in game functions):\n") +
+-                    (rc == 2 ? L"The tester could not run: " : L"") + Widen(out);
+-        }
+-        if (f.empty()) text = L"No layout problems found.\n" + text;
+-        dialogs::Info(hwnd(), L"Check design", text);
+-    });
+-    // Undock / dock icon in the toolbar's own title area (its right end).
+-    Rect dr{ c.r - 28, c.t + (c.H() - 22) / 2, c.r - 6, c.t + (c.H() + 22) / 2 };
+-    ui.IconButton(g, dr, floating ? "dock" : "undock", floating ? L"Dock" : L"Undock", [this] { if (onToggleDock) onToggleDock(this); }, false, true,
+-                  floating ? L"Puts the toolbar back into the main window." : L"Floats the toolbar in its own window.");
+-}
+-
+ // ------------------------------------------------------------------ status bar
+ 
+ StatusPanel::StatusPanel() : Panel(L"Status", "status", false) { showHeader_ = false; }
+@file Designer/Ui/CanvasPanel.cpp|changed|55|15
+@@ 1|1
+ #include "Ui/CanvasPanel.h"
++#include "Export/Layout/Model.h"
+ #include "Ui/Theme.h"
+ #include "Ui/PopupMenu.h"
+ #include "Render/ShapeGeo.h"
+@@ 163|162
+ void CanvasPanel::MouseDown(Vec2 p, int b, int mods) {
+     FZ_TRACE();
+     lastMouse = p;
++    if (!problemId.empty()) { problemId.clear(); problemLabel.clear(); Invalidate(); }
+     if (b == 2 || (b == 0 && (app().tool == ToolId::Navigate || spacePan_) && !app().ActiveTool()->Busy())) {
+         panning_ = true;
+         panStart_ = p;
+@@ 401|399
+                 bool showBg = n->PropBool("bar.bg", true);
+                 if (showBg) { bg.fill = bg.fill.Mix(Color::Rgb(0x000000), 0.65f); bg.gradient.type = GradientType::None; DrawShape(g, bg, a); }
+                 double fill = std::clamp(n->PropNum("bar.preview", 70) / 100.0, 0.0, 1.0);   // the row is in %
+-                Rect b = n->shape->Bounds();
+-                Rect clip = b;
+-                if (n->shape->barPath.size() >= 2) {
+-                    Vec2 s0 = n->shape->barPath.front(), s1 = n->shape->barPath.back();
+-                    if (std::fabs(s1.x - s0.x) >= std::fabs(s1.y - s0.y)) {
+-                        double x = s0.x + (s1.x - s0.x) * fill;
+-                        if (s1.x >= s0.x) clip.r = x; else clip.l = x;
+-                    } else {
+-                        double y = s0.y + (s1.y - s0.y) * fill;
+-                        if (s1.y >= s0.y) clip.b = y; else clip.t = y;
+-                    }
+-                } else clip.r = b.l + b.W() * fill;
+                 Shape fg = *n->shape;
+                 if (showBg) fg.strokeOn = false;
+>                // The fill as the game cuts it (Export/Layout/Geometry.cpp): along the centre line,
+>                // its front turning with the line and leaning from the start edge's angle to the end's.
+>                std::vector<sx::Poly> polys;
+<                g.PushClip(clip);
+<                DrawShape(g, fg, a);
+<                g.PopClip();
++                bool cut = false;
++                if (n->shape->barPath.size() >= 2) {
++                    sx::Shape region = sx::ShapeFromDesigner(*n->shape), line = sx::PathFromDesigner(n->shape->barPath);
++                    cut = sx::FillAlongPath({ &region }, line, fill, polys);
++                }
++                if (cut) {
++                    ID2D1PathGeometry* geo = nullptr;
++                    if (!polys.empty() && SUCCEEDED(gfx::Factory()->CreatePathGeometry(&geo))) {
++                        ID2D1GeometrySink* sink = nullptr;
++                        if (SUCCEEDED(geo->Open(&sink))) {
++                            sink->SetFillMode(D2D1_FILL_MODE_WINDING);
++                            for (auto& poly : polys) {
++                                if (poly.size() < 3) continue;
++                                sink->BeginFigure(D2D1::Point2F((float)poly[0].x, (float)poly[0].y), D2D1_FIGURE_BEGIN_FILLED);
++                                for (size_t k = 1; k < poly.size(); ++k) sink->AddLine(D2D1::Point2F((float)poly[k].x, (float)poly[k].y));
++                                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
++                            }
++                            sink->Close();
++                            sink->Release();
++                        }
++                        ID2D1Layer* layer = nullptr;
++                        if (SUCCEEDED(g.rt()->CreateLayer(&layer))) {
++                            g.rt()->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
++                            DrawShape(g, fg, a);
++                            g.rt()->PopLayer();
++                            layer->Release();
++                        }
++                        geo->Release();
++                    }
++                } else {
++                    Rect b = n->shape->Bounds(), clip = b;
++                    clip.r = b.l + b.W() * fill;
++                    g.PushClip(clip);
++                    DrawShape(g, fg, a);
++                    g.PopClip();
++                }
+             } else {
+                 DrawShapeWithLook(g, *n->shape, a, look::Read([n](const std::string& k) { return n->Prop(k); }));
+             }
+@@ 493|467
+     DrawDesign(g);
+     DrawPathGuides(g);
+     DrawSelection(g);
++    if (!problemId.empty())
++        if (Node* n = app().doc.Find(problemId)) {
++            Rect b = NodeBounds(n);
++            Vec2 a = ToScreen({ b.l, b.t }), e = ToScreen({ b.r, b.b });
++            Rect r{ a.x - 6, a.y - 6, e.x + 6, e.y + 6 };
++            g.DrawRound(r, 4, t.danger, 2.5f);
++            g.DrawRound({ r.l - 4, r.t - 4, r.r + 4, r.b + 4 }, 6, t.danger.WithAlpha(0.35f), 2.f);
++            if (!problemLabel.empty()) {
++                float w = std::min(520.f, g.TextWidth(problemLabel, 11.f) + 14);
++                Rect lr{ r.l, r.t - 24, r.l + w, r.t - 4 };
++                g.FillRound(lr, 3, t.danger.WithAlpha(0.92f));
++                g.Text(problemLabel, lr, 11.f, Color::Rgb(0xFFFFFF), Align::Center);
++            }
++        }
+     app().ActiveTool()->DrawOverlay(*this, g);
+     if (!pointerLabel.empty() && c.Contains(lastMouse)) {
+         float w = g.TextWidth(pointerLabel, 11.f) + 12;
+@file Designer/Ui/CanvasPanel.h|changed|4|0
+@@ 42|42
+     Vec2 lastMouse{};          // canvas DIPs
+     std::wstring pointerLabel;
+     bool playing = false;      // animation preview
++    // The element a report from the game names ("Import from game"): outlined in red with the
++    // report's first line until the next click on the canvas.
++    std::string problemId;
++    std::wstring problemLabel;
+ 
+ protected:
+     void Paint(Gfx& g, const Rect& content) override;
+@file Designer/Ui/GameReports.cpp|new|210|0
+@@ 1|1
++// "Import from game" (see GameReports.h).
++#include "Ui/GameReports.h"
++#include "App.h"
++#include "Core/Paths.h"
++#include "Core/Settings.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include "Doc/Document.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/Dialogs.h"
++#include <functional>
++#include <set>
++
++namespace fz::gamereports {
++
++namespace {
++// One Lua string literal at text[i] ('"' or '\''), decoded; i moves past it.
++bool LuaString(const std::string& t, size_t& i, std::string& out) {
++    FZ_TRACE();
++    const char q = t[i++];
++    out.clear();
++    while (i < t.size()) {
++        char c = t[i++];
++        if (c == q) return true;
++        if (c != '\\') { out += c; continue; }
++        if (i >= t.size()) return false;
++        char e = t[i++];
++        switch (e) {
++        case 'n': out += '\n'; break;
++        case 't': out += '\t'; break;
++        case 'r': out += '\r'; break;
++        case '\n': out += '\n'; break;
++        default:
++            if (e >= '0' && e <= '9') {
++                int v = e - '0';
++                for (int k = 0; k < 2 && i < t.size() && t[i] >= '0' && t[i] <= '9'; ++k) v = v * 10 + (t[i++] - '0');
++                out += (char)v;
++            } else out += e;
++        }
++    }
++    return false;
++}
++
++GameReport Make(const std::string& text) {
++    FZ_TRACE();
++    GameReport r;
++    r.text = text;
++    r.title = text.substr(0, text.find('\n'));
++    size_t c = text.find("(3-");
++    if (c != std::string::npos && c + 11 < text.size() + 1) r.code = text.substr(c + 1, 10);
++    size_t d = text.find("Design element: ");
++    if (d != std::string::npos) {
++        std::string line = text.substr(d + 16, text.find('\n', d) == std::string::npos ? std::string::npos : text.find('\n', d) - d - 16);
++        line = Trim(line);
++        size_t open = line.rfind(" (");
++        if (open != std::string::npos && line.back() == ')') {
++            r.elementId = line.substr(open + 2, line.size() - open - 3);
++            r.elementPath = line.substr(0, open);
++        } else r.elementPath = line;
++    }
++    return r;
++}
++} // namespace
++
++std::vector<GameReport> Parse(const std::string& sv) {
++    FZ_TRACE();
++    std::vector<GameReport> out;
++    size_t at = sv.find("[\"reports\"]");
++    if (at == std::string::npos) return out;
++    size_t i = sv.find('{', at);
++    if (i == std::string::npos) return out;
++    ++i;
++    int level = 1;
++    while (i < sv.size() && level > 0) {
++        char c = sv[i];
++        if (c == '"' || c == '\'') {
++            std::string s;
++            if (!LuaString(sv, i, s)) break;
++            if (level == 1) out.push_back(Make(s));
++            continue;
++        }
++        if (c == '-' && i + 1 < sv.size() && sv[i + 1] == '-') { i = sv.find('\n', i); if (i == std::string::npos) break; continue; }
++        if (c == '{') ++level;
++        else if (c == '}') --level;
++        ++i;
++    }
++    return out;
++}
++
++std::vector<GameReport> Read(const std::wstring& wowRoot) {
++    FZ_TRACE();
++    std::vector<GameReport> out;
++    std::set<std::string> seen;
++    std::function<void(const std::wstring&, int)> walk = [&](const std::wstring& dir, int depth) {
++        if (depth > 6) return;
++        WIN32_FIND_DATAW fd;
++        HANDLE h = FindFirstFileW(paths::Join(dir, L"*").c_str(), &fd);
++        if (h == INVALID_HANDLE_VALUE) return;
++        do {
++            std::wstring n = fd.cFileName;
++            if (n == L"." || n == L"..") continue;
++            std::wstring p = paths::Join(dir, n);
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
++                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) walk(p, depth + 1);
++            } else if (_wcsicmp(n.c_str(), L"Formalize_Addon.lua") == 0) {
++                std::string text;
++                if (!paths::ReadFile(p, text)) continue;
++                for (auto& r : Parse(text)) if (seen.insert(r.text).second) out.push_back(r);
++            }
++        } while (FindNextFileW(h, &fd));
++        FindClose(h);
++    };
++    const std::wstring wtf = paths::Join(wowRoot, L"WTF");
++    if (paths::IsDir(wtf)) walk(wtf, 0);
++    return out;
++}
++
++int Log(const std::vector<GameReport>& reports) {
++    FZ_TRACE();
++    const std::wstring file = paths::Support(L"Logs\\game_reports.log");
++    paths::EnsureDir(paths::Support(L"Logs"));
++    std::string have;
++    paths::ReadFile(file, have);
++    std::string add;
++    int n = 0;
++    for (auto& r : reports) {
++        if (have.find(r.text) != std::string::npos) continue;
++        add += r.text + "\n\n";
++        ++n;
++    }
++    if (n) paths::WriteFileAtomic(file, have + add);
++    return n;
++}
++
++        while (i < sv.size() && level > 0) {
++                if (!LuaString(sv, i, s)) break;
++    std::function<void(const std::wstring&, int)> walk = [&](const std::wstring& dir, int depth) {
++        if (depth > 6) return;
++        WIN32_FIND_DATAW fd;
++        HANDLE h = FindFirstFileW(paths::Join(dir, L"*").c_str(), &fd);
++        if (h == INVALID_HANDLE_VALUE) return;
++        do {
++            std::wstring n = fd.cFileName;
++            if (n == L"." || n == L"..") continue;
++            std::wstring p = paths::Join(dir, n);
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
++                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) walk(p, depth + 1);
++            } else if (_wcsicmp(n.c_str(), L"Formalize_Addon.lua") == 0) {
++                std::string text;
++        } while (FindNextFileW(h, &fd));
++        FindClose(h);
++    };
++    const std::wstring wtf = paths::Join(wowRoot, L"WTF");
++    if (paths::IsDir(wtf)) walk(wtf, 0);
++    return best;
++}
++
++        size_t eq = part.find('=');
++} // namespace
++
++bool Show(const GameReport& r) {
++    FZ_TRACE();
++    App& a = app();
++    Node* n = r.elementId.empty() ? nullptr : a.doc.Find(r.elementId);
++    if (!a.canvas) return false;
++    if (!n) { a.canvas->problemId.clear(); a.canvas->Invalidate(); return false; }
++    a.Select(n);
++    a.canvas->CenterOn(a.canvas->NodeBounds(n));
++    a.canvas->problemId = r.elementId;
++    a.canvas->problemLabel = Widen(r.title.size() > 90 ? r.title.substr(0, 90) + "..." : r.title);
++    a.canvas->Invalidate();
++    return true;
++}
++
++void Run(HWND owner) {
++    FZ_TRACE();
++    const std::wstring wow = Widen(settings::Str("export.wowFolder"));
++    if (wow.empty() || !paths::IsDir(wow)) {
++        dialogs::Info(owner, L"Import from game", L"Export once first, so the Designer knows where WoW Forever is.");
++        return;
++    }
++    std::vector<GameReport> all = Read(wow);
++    const int fresh = Log(all);
++    if (all.empty()) {
++        dialogs::Info(owner, L"Import from game", L"The game has no reports from Formalize. (They are saved when you log out or /reload.)");
++        return;
++    }
++    // newest first; the ones about this project first of all
++    std::vector<GameReport> mine, other;
++    for (size_t i = all.size(); i-- > 0;) (app().doc.Find(all[i].elementId) ? mine : other).push_back(all[i]);
++    std::vector<GameReport> list = mine;
++    list.insert(list.end(), other.begin(), other.end());
++    for (size_t i = 0; i < list.size(); ++i) {
++        const GameReport& r = list[i];
++        const bool here = Show(r);
++        std::wstring text = L"Report " + std::to_wstring(i + 1) + L" of " + std::to_wstring(list.size()) +
++                            (fresh ? L"  (" + std::to_wstring(fresh) + L" new, added to Support Files\\Logs\\game_reports.log)" : L"") + L"\n\n" +
++                            Widen(r.text) + L"\n\n" +
++                            (here ? L"The element is outlined in red on the canvas."
++                                  : r.elementId.empty() ? L"This report names no design element."
++                                                        : L"The element " + Widen(r.elementId) + L" isn't in the open project.");
++        std::vector<std::wstring> buttons;
++        if (i + 1 < list.size()) buttons.push_back(L"Next");
++        buttons.push_back(L"Close");
++        int pick = dialogs::Choose(owner, L"Import from game", text, buttons);
++        if (pick < 0 || buttons[pick] == L"Close") break;
++    }
++}
++
++} // namespace fz::gamereports
+@file Designer/Ui/GameReports.h|new|31|0
+@@ 1|1
++// "Import from game" (checklist 0.7): brings the addon's reports (FormalizeDB.reports in the game's
++// saved settings, WTF\Account\...\SavedVariables\Formalize_Addon.lua) into the Designer, adds new
++// ones to Support Files\Logs\game_reports.log, and shows each one: the element it names is
++// selected, centred and outlined in red on the canvas.
++#pragma once
++#include <string>
++#include <vector>
++#include <windows.h>
++
++namespace fz::gamereports {
++
++struct GameReport {
++    std::string text;        // the whole report, as the addon wrote it
++    std::string title;       // its first line
++    std::string code;        // "3-Ab12Cd34" (the function's ID)
++    std::string elementId;   // the design element it names ("Design element: ... (ID)"), or ""
++    std::string elementPath;
++};
++
++// The strings of the ["reports"] list in one saved-variables file's text.
++std::vector<GameReport> Parse(const std::string& savedVariables);
++// Every report in every account's saved settings under the WoW folder, oldest first, no repeats.
++std::vector<GameReport> Read(const std::wstring& wowRoot);
++// Adds the ones the log hasn't got yet; returns how many were new.
++int Log(const std::vector<GameReport>& reports);
++// Marks the element of a report on the canvas (true when the open project has it).
++bool Show(const GameReport& r);
++// The toolbar button / menu entry.
++void Run(HWND owner);
++
++} // namespace fz::gamereports
+@file Designer/Ui/PropRows.cpp|changed|9|1
+@@ 14|14
+            "meter=Meter,cooldowns=Cooldowns,bagitems=Bag window: items,bagsearch=Bag window: search box,"
+            "bagmoney=Bag window: money,bagcurrency=Bag window: currencies,bagbar=Bag window: bag slots row,"
+            "bagtools=Bag window: toolbar area,custom=Custom Element (code),style=Style part,control=Control (works in game),"
++           "plugin=Addon plugin part,pvpicon=PvP icon (supplied by Formalize),restedicon=Rested icon zZz (supplied by Formalize),"
+            "fps=FPS counter,status=Combat / rested / PvP status,mail=Mail icon,addonbox=Addon box,pethappy=Pet happiness icon,"
+            "ammo=Ammo count,leaveflight=Leave flight / vehicle button,threatmeter=Threat meter,floattext=Floating combat text,"
+            "nameplate=Name plate,procoverlay=Proc overlay,combopips=Combo point pips,totems=Totem bar,durability=Durability bars,"
+@@ 35|34
+         { RowKind::Heading, "", L"Item", "", "", L"" },
+         { RowKind::Text, "@name", L"Name", "", "", L"Names are unique within what holds them." },
+         { RowKind::Check, "@visible", L"Shown", "", "", L"Hidden items are not drawn and not exported as shown." },
+>        { RowKind::Number, "@stack", L"Stack level", "0;1000000000;1;0;", "", L"0 is the bottom; higher is drawn on top. Same level: the last used is on top." },
+<        { RowKind::Number, "@stack", L"Stack level", "0;99;1;0;", "", L"0 is the bottom; higher is drawn on top. Same level: the last used is on top." },
+         { RowKind::Number, "opacity", L"Opacity", "0;100;1;100;%", "", L"Multiplied down the whole chain." },
+         { RowKind::Check, "opacity.break", L"Limit Break", "", "level=component;prop:parentOpacityBelow100=1", L"Ignores the opacity of what holds this Component." },
+ 
+@@ 48|47
+         { RowKind::Heading, "", L"In game", "", "container", L"" },
+         { RowKind::Check, "blizzard.inactivate", L"Inactivate Blizzard's frame of this type", "1", "container;!level=ui", L"Blizzard's own frame is inactivated (never removed) while this one is used." },
+         { RowKind::Choice, "shown", L"Shown", "always=Always,target=With a target,combat=In combat,group=In a group", "container", L"" },
++        { RowKind::Text, "settings.start", L"Starting settings", "", "container",
++          L"Setting keys and their starting values, as key=value; key=value (for example names.class=1; xp.segments=0). Players can change them in game." },
++        { RowKind::Text, "settings.fixed", L"Fixed settings", "", "container",
+         { RowKind::Check, "movable", L"Movable in game", "1", "level=window|level=widget", L"Every Window and Widget can be moved in game; never locked to another." },
+         { RowKind::Choice, "anchor.point", L"Anchor point", "CENTER=Centre,TOPLEFT=Top left,TOP=Top,TOPRIGHT=Top right,RIGHT=Right,BOTTOMRIGHT=Bottom right,BOTTOM=Bottom,BOTTOMLEFT=Bottom left,LEFT=Left", "level=window|level=widget", L"So UI scale grows and shrinks things from the right place." },
+         { RowKind::Special, "anchor.to", L"Anchor to", "anchorto", "level=window|level=widget", L"Another Window or Widget, or the screen." },
+@@ 157|153
+         { RowKind::Choice, "control.part", L"Part", "box=Box,on=On,off=Off,track=Track,fill=Fill,knob=Knob,text=Text,selected=Selected,arrow=Arrow,row=Row", "role=control", L"" },
+         { RowKind::Text, "control.choices", L"Choices", "", "role=control;prop:control.kind=dropdown", L"value=Label, separated by commas." },
+         { RowKind::Text, "control.shownon", L"Shown on page", "", "role=control", L"" },
++        { RowKind::Text, "control.default", L"Starting value", "", "role=control;prop:control.kind=toggle|prop:control.kind=slider|prop:control.kind=dropdown",
++          L"The value this setting starts at with this design (empty: Formalize's own). Players can change it in game unless it is fixed." },
++        { RowKind::Check, "control.locked", L"Fixed in game", "", "role=control;prop:control.kind=toggle|prop:control.kind=slider|prop:control.kind=dropdown",
++          L"For a look that only works one way: shown greyed out in game with a lock and \"Locked by the designer\"." },
+         // Collapse
+         { RowKind::Choice, "collapse", L"Left out", "none=None,nostance=No stance,nopet=No pet,empty=Empty", "level=component", L"When left out, the Widget shrinks and the Components below move up." },
+ 
+@file Designer/Ui/Toolbar.cpp|changed|6|0
+@@ 1|1
++#include "Ui/GameReports.h"
++#include "Ui/Bars.h"
+ #include "Core/Trace.h"
+ #include "App.h"
+ #include "Ui/Theme.h"
+@@ 96|94
+     // Utilities
+     button("copy", L"Copy", L"Copies the selection (Ctrl+C).", [] { app().Copy(); }, false, !a.selected.empty());
+     button("paste", L"Paste", L"Pastes below the original (Ctrl+V pastes at the pointer).", [] { app().Paste(false); }, false, a.CanPaste());
++    button("import_game", L"Import from game", L"Brings the addon's reports from WoW Forever's saved settings and outlines the failing element on the canvas.",
++           [this] { gamereports::Run(hwnd()); });
++    button("check", L"Check design", L"Runs the layout checks (bars, overlaps, texts, names, style parts, setting keys, packs), then tests the addon as last exported to WoW.", [this] {
++        auto f = CheckDesign(app().doc);
+         std::wstring text;
+         int shown = 0;
+         for (auto& x2 : f) {
+@file Designer/Upload/json.cpp|changed|57|0
+@@ 181|181
+                 case '/': out += '/'; break;
+                 case 'b': out += '\b'; break;
+                 case 'f': out += '\f'; break;
++                case 'n': out += '\n'; break;
++                case 'r': out += '\r'; break;
++                case 't': out += '\t'; break;
++                case 'u': {
++                    uint32_t cp;
++                    if (!Hex4(cp)) return false;
++                    if (cp >= 0xD800 && cp <= 0xDBFF) {
++                        uint32_t lo;
++                        if (i_ + 2 > s_.size() || s_[i_] != '\\' || s_[i_ + 1] != 'u') return Fail("lone surrogate");
++                        i_ += 2;
++                        if (!Hex4(lo) || lo < 0xDC00 || lo > 0xDFFF) return Fail("lone surrogate");
++                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
++                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
++                        return Fail("lone surrogate");
++                    }
++                    AppendUtf8(out, cp);
++                    break;
++                }
++                default: return Fail("bad escape");
++            }
++        }
++        return Fail("unterminated string");
++    }
++
++    bool NumberValue(Json& v) {
++        size_t start = i_;
++        if (i_ < s_.size() && s_[i_] == '-') ++i_;
++        if (i_ >= s_.size()) return Fail("bad number");
++        if (s_[i_] == '0') {
++            ++i_;
++        } else if (s_[i_] >= '1' && s_[i_] <= '9') {
++            while (i_ < s_.size() && s_[i_] >= '0' && s_[i_] <= '9') ++i_;
++        } else {
++            return Fail("unexpected character");
++        }
++        if (i_ < s_.size() && s_[i_] == '.') {
++            ++i_;
++            if (i_ >= s_.size() || s_[i_] < '0' || s_[i_] > '9') return Fail("bad number");
++            while (i_ < s_.size() && s_[i_] >= '0' && s_[i_] <= '9') ++i_;
++        }
++        if (i_ < s_.size() && (s_[i_] == 'e' || s_[i_] == 'E')) {
++            ++i_;
++            if (i_ < s_.size() && (s_[i_] == '+' || s_[i_] == '-')) ++i_;
++            if (i_ >= s_.size() || s_[i_] < '0' || s_[i_] > '9') return Fail("bad number");
++            while (i_ < s_.size() && s_[i_] >= '0' && s_[i_] <= '9') ++i_;
++        }
++        if (i_ - start > 64) return Fail("number too long");
++        v.type = Json::Number;
++        v.num = std::strtod(s_.substr(start, i_ - start).c_str(), nullptr);
++        return true;
++    }
++
++    const std::string& s_;
++    size_t i_ = 0;
++    std::string err_;
++};
++
+ }  // namespace
+ 
+ bool ParseJson(const std::string& text, Json& out, std::string& error) {

@@ -1,0 +1,1804 @@
+@file Designer/App.cpp|changed|2|1
+@@ 42|42
+     snapLink = settings::Bool("snap.link", true);
+     snapTolerance = (int)settings::Num("snap.tolerance", 3);
+     solo = settings::Bool("solo", false);
+>    codeMode = true;   // editing is always the start: Preview is chosen, never remembered
+<    codeMode = settings::Bool("codeMode", false);
+     help = settings::Bool("help", true);
+     profiling = settings::Bool("profiling", false);
+     trace::SetProfiling(profiling);
+@@ 192|192
+     selected.clear();
+     selPoints.clear();
+     hist.Reset();
++    opt.codeMode = true;   // an empty page is there to be drawn on
+     status = L"New project";
+     if (onTitle) onTitle();
+     Refresh();
+@file Designer/Doc/Document.cpp|changed|4|1
+@@ 48|48
+ 
+ Node* Document::Find(const std::string& id) const {
+     FZ_TRACE();
+-    Node* found = nullptr;
+     if (id.empty()) return nullptr;
+     struct F {
++        static Node* In(Node* n, const std::string& id) {
++            if (n->id == id) return n;
++            for (auto& c : n->children) if (Node* f = In(c.get(), id)) return f;
+             return nullptr;
+         }
+     };
++    for (auto& r : roots) if (Node* f = F::In(r.get(), id)) return f;
+     return nullptr;
+ }
+ 
+@file Designer/Export/Layout/Build.cpp|changed|1|0
+@@ 124|124
+             int def = p.group == L"party" ? 4 : p.group == L"raid" ? 20 : p.group == L"boss" ? 5 : 3;
+             int hi = p.group == L"party" ? 4 : p.group == L"raid" ? 40 : p.group == L"boss" ? 8 : 5;
+             p.groupCount = std::max(1, std::min(hi, static_cast<int>(ToNumber(pt.Prop(L"group.count"), def))));
++            p.groupColumn = std::clamp(static_cast<int>(ToNumber(pt.Prop(L"group.column"), 5)), 1, 40);
+         }
+         std::wstring lt = Lower(p.type);
+         p.settingsWindow = lt.find(L"settings") != std::wstring::npos && lt != L"game settings";   // Game Settings is a window skin
+@file Designer/Export/Layout/Model.h|changed|1|0
+@@ 222|222
+     std::wstring id, name, type, unit;
+     std::wstring group;                 // party, raid, boss, arena or empty
+     int groupCount = 0;
++    int groupColumn = 5;   // raid: members under each other
+     bool settingsWindow = false;
+     std::vector<std::wstring> links, sections;
+     int actionbarButtons = 12;          // the parent's "Buttons per bar": default for its action bar layers
+@file Designer/Export/Layout/Parts/Skins.cpp|changed|63|0
+@@ 53|53
+     {L"Gear Score", L"FormalizeGearScore"},
+     {L"In-game Tests", L"FormalizeTestChecklist"},
+     {L"Design Chooser", L"FormalizeDesignChooser"},
++    {L"Prompts", L"FormalizeAsk;StaticPopup1"},
++    // the rest of the game's windows, so a UI can replace every one of them
++    {L"Legacy Window", L"LegacySystemFrame"},
++    {L"Guild Bank", L"GuildBankFrame"},
++    {L"Open Mail", L"OpenMailFrame"},
++    {L"Book", L"ItemTextFrame"},
++    {L"Flight Map", L"TaxiFrame;FlightMapFrame"},
++    {L"Tabard Designer", L"TabardFrame"},
++    {L"Petition", L"PetitionFrame"},
++    {L"Ready Check", L"ReadyCheckFrame"},
++    {L"Dungeon Ready", L"LFGDungeonReadyDialog"},
++    {L"Colour Picker", L"ColorPickerFrame"},
++    {L"AddOn List", L"AddonList"},
++    {L"Chat Settings", L"ChatConfigFrame"},
++    {L"Edit Mode", L"EditModeManagerFrame"},
++    {L"Edit Mode Settings", L"EditModeSystemSettingsDialog"},
++    {L"Raid Info", L"RaidInfoFrame"},
++    {L"Channels", L"ChannelFrame"},
++    {L"Item Socketing", L"ItemSocketingFrame"},
++    {L"Barber Shop", L"BarberShopFrame"},
++    {L"Report Player", L"ReportFrame"},
++    {L"Quest Details", L"QuestLogPopupDetailFrame"},
++    {L"Crafting", L"CraftFrame"},
++    {L"Wardrobe", L"TransmogFrame;WardrobeFrame"},
++    {L"Stack Split", L"StackSplitFrame"},
++    {L"Stopwatch and Alarm", L"TimeManagerFrame"},
++    {L"Friend Request", L"AddFriendFrame"},
++    {L"Group Invite", L"LFGListInviteDialog;LFGInvitePopup"},
++    {L"Recipes and Materials", L"FormalizeRecipes"},
++    {L"Action Bar Setup", L"FormalizeBarLayout"},
++};
++
++// Window parents: their `stretch` defaults to "fit". Every type that skins a window is one.
++bool IsWindowType(const std::wstring& type) {
++    FZ_TRACE();
++    const std::wstring t = Lower(Trim(type));
++    if (t == L"settings window" || t == L"custom window" || t == L"bag window") return true;
++    for (const SkinDefault& s : kSkinDefaults) if (Lower(s.type) == t) return true;
+     return false;
+ }
+ 
+ std::vector<std::wstring> DefaultSkinFrames(const std::wstring& type) {
+     FZ_TRACE();
++    std::wstring t = Lower(Trim(type));
++    for (const SkinDefault& s : kSkinDefaults) {
++        if (Lower(s.type) == t) return Split(s.frames, L';');
++    }
++    return {};
++}
++
++static void AddUnique(std::vector<std::wstring>& list, std::initializer_list<const wchar_t*> names) {
++    FZ_TRACE();
++    for (const wchar_t* n : names) {
++        if (std::find(list.begin(), list.end(), std::wstring(n)) == list.end()) list.push_back(n);
++    }
++}
++
++// The Blizzard frames a parent replaces (EXPORT_FORMAT.md, "replaces"; only written when hide.others is on).
++// Every name is listed; the addon skips names that don't exist on the client.
++std::vector<std::wstring> ReplacedFrames(const OutParent& p) {
++    FZ_TRACE();
++    std::vector<std::wstring> out;
++    if (p.settingsWindow || !p.skinFrames.empty()) return out;
++    const std::wstring t = Lower(p.type);
++    auto hasRole = [&](Role r) {
++        for (const OutLayer& l : p.layers) {
++            if (l.role == r) return true;
++        }
+         return false;
+     };
+     auto hasSource = [&](const wchar_t* source) {
+@file Designer/Render/RolePreview.cpp|changed|6|1
+@@ 4|4
+ #include "Core/Trace.h"
+ #include "Doc/Node.h"
+ #include "Render/ShapeGeo.h"
++#include "Render/WindowPreview.h"
+ #include <algorithm>
+ #include <initializer_list>
+ #include <tuple>
+@@ 202|201
+     FZ_TRACE();
+     std::string role = n->Prop("role");
+     if (role == "control" && n->Prop("control.kind") == "list" && n->Prop("control.part") == "box") role = "settings." + n->Prop("control.list");
++    // the content of a window (a spell book's spells): its Content Inset, unless the design put something there itself
++    const std::string window = role.empty() && (n->Prop("ui.part") == "inset" || n->name == "Content Inset") && n->parent && n->parent->parent ? n->parent->parent->frameType : "";
++    if (!Known(role) && !windowpreview::Known(window)) return;
+     if (!shape.closed || shape.points.size() < 3) return;
+     const Rect b = shape.Bounds();
+     if (b.W() < 4 || b.H() < 4) return;
+@@ 212|208
+     ID2D1Layer* layer = nullptr;
+     if (!geo || FAILED(g.rt()->CreateLayer(&layer))) { if (geo) geo->Release(); return; }
+     g.rt()->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
+>    if (!window.empty()) windowpreview::Draw(g, window, b, a);
+<    if (role == "portrait") Portrait(g, b, a);
++    else if (role == "portrait") Portrait(g, b, a);
+     else if (role == "minimap" || role == "map") Map(g, b, a);
+     else if (role == "casticon") { g.FillRect(b, Tint(1, a)); g.FillCircle(b.Center(), (float)(std::min(b.W(), b.H()) * 0.25), Color::Rgb(0xFFFFFF, 0.3f * a)); }
+     else if (role == "actionbar") {
+@file Designer/Render/WindowPreview.cpp|changed|304|0
+@@ 1|1
++#include "Render/WindowPreview.h"
+ #include "Core/Trace.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <map>
+ #include <vector>
+ 
++namespace fz::windowpreview {
++
++namespace {
++
++// How a window's content is laid out.
++enum class Kind { Buttons, Doll, Icons, Tree, Split, List, Grid, Page, Map, Month, Options, Ask };
++struct Look {
++    Kind kind;
++    std::vector<const wchar_t*> left;    // the buttons, tabs, list entries or lines
++    std::vector<const wchar_t*> right;   // what stands beside them, or the buttons at the bottom
++};
++
++const std::map<std::string, Look>& Looks() {
++    using K = Kind;
++    static const std::map<std::string, Look> k = {
++        { "Game Menu", { K::Buttons, { L"Options", L"Macros", L"AddOns", L"Help", L"Edit Mode", L"Log Out", L"Exit Game", L"Return to Game" }, {} } },
++        { "Character Window", { K::Doll, { L"Strength  42", L"Agility  61", L"Stamina  88", L"Armor  1240" }, { L"Attack  214", L"Crit  8.4%", L"Dodge  6.1%", L"Hit  3%" } } },
++        { "Inspect", { K::Doll, { L"Strength  120", L"Stamina  164" }, { L"Armor  4210", L"Item level  63" } } },
++        { "Dressing Room", { K::Doll, {}, { L"Reset", L"Close" } } },
++        { "Tabard Designer", { K::Doll, {}, { L"Icon", L"Border", L"Background" } } },
++        { "Stable", { K::Doll, { L"Cat  60", L"Loyalty 6" }, { L"Boar  58", L"Empty" } } },
++        { "Barber Shop", { K::Doll, {}, { L"Hair style", L"Hair colour", L"Apply" } } },
++        { "Gear Profiles", { K::List, { L"Healing", L"Tanking", L"Fire resistance", L"PvP" }, { L"Equip", L"Save", L"New" } } },
++        { "Spellbook", { K::Icons, { L"Healing Touch", L"Rejuvenation", L"Regrowth", L"Wrath", L"Moonfire", L"Entangling Roots", L"Mark of the Wild", L"Thorns", L"Bear Form", L"Cat Form", L"Travel Form", L"Barkskin" }, { L"Rank 11", L"Rank 7", L"Passive" } } },
++        { "Trainer", { K::Icons, { L"Moonfire", L"Wrath", L"Regrowth", L"Thorns", L"Bash", L"Swipe" }, { L"2g 40s", L"4g", L"5g 10s" } } },
++        { "Merchant", { K::Icons, { L"Healing Potion", L"Mana Potion", L"Arrows", L"Thread", L"Spring Water", L"Bread", L"Lockbox", L"Salt", L"Bandage", L"Vial" }, { L"5s", L"12s", L"1g 20s" } } },
++        { "Talents", { K::Tree, { L"Balance  0", L"Feral  14", L"Restoration  37" }, {} } },
++        { "Legacy Window", { K::Split, { L"Overview", L"Levels", L"Dungeons", L"Raids", L"Professions", L"Reputations" }, { L"Progress so far", L"Level 60", L"14 of 20 dungeons", L"3 of 7 raids", L"Two professions at 300" } } },
++        { "Quest Log", { K::Split, { L"Teldrassil", L"  Webwood Venom", L"  Tumors", L"Darkshore", L"  Cats and Boars", L"  The Lost Pages", L"Dungeons", L"  Into the Depths" }, { L"Webwood Venom", L"Bring 10 venom sacs", L"to the alchemist.", L"", L"Venom Sacs: 6/10", L"", L"Reward: 1g 20s" } } },
++        { "Quest Details", { K::Page, { L"Webwood Venom", L"", L"Bring ten venom sacs to the alchemist", L"in the village before nightfall.", L"", L"Venom Sacs: 6/10", L"", L"You receive: 1g 20s and 840 XP" }, { L"Close" } } },
++        { "Quest Dialog", { K::Page, { L"Webwood Venom", L"", L"The spiders grow bolder. Bring me", L"their venom and I can brew a cure.", L"", L"You will be able to choose one of these:" }, { L"Accept", L"Decline" } } },
++        { "Gossip", { K::Page, { L"Welcome, traveller. What can I do", L"for you today?", L"", L"  I want to browse your goods.", L"  Make this inn your home.", L"  Where is the bank?" }, { L"Goodbye" } } },
++        { "Book", { K::Page, { L"The Long Road North", L"", L"We set out before dawn, with bread", L"for three days and little else.", L"The pass was clear, the river was not.", L"", L"Page 1 of 6" }, { L"Back", L"Next" } } },
++        { "Petition", { K::Page, { L"Guild charter: Moonsong", L"", L"1. Aileena Falanaar", L"2. Thaelis Dawnwhisper", L"3. Brakka Stonefist", L"4. Not yet signed", L"5. Not yet signed" }, { L"Ask for a signature", L"Close" } } },
++        { "Open Mail", { K::Page, { L"From: Thaelis Dawnwhisper", L"Subject: The potions you asked for", L"", L"Here they are. See you on Sunday!", L"", L"Attachments:" }, { L"Reply", L"Delete" } } },
++        { "Help", { K::Split, { L"Knowledge base", L"My character is stuck", L"Report a bug", L"Send a suggestion" }, { L"How can we help?", L"Choose a topic on the left." } } },
++        { "Social Window", { K::List, { L"Thaelis Dawnwhisper  \u2022  60 Paladin", L"Brakka Stonefist  \u2022  60 Warrior", L"Ilyra Moonvale  \u2022  58 Priest", L"Durn Ironbeard  \u2022  41 Hunter", L"Kael Emberfall  \u2022  offline", L"Mirelle Ashford  \u2022  offline" }, { L"Add Friend", L"Send Message" } } },
++        { "Guild Window", { K::Split, { L"Moonsong", L"# general", L"# raids", L"# trades", L"Roster", L"News" }, { L"Thaelis Dawnwhisper: Raid on Sunday, 19:30", L"Brakka Stonefist: I bring the flasks", L"Ilyra Moonvale: Count me in", L"Durn Ironbeard: Running late" } } },
++        { "Channels", { K::Split, { L"General", L"Trade", L"Local Defense", L"Looking for Group", L"World" }, { L"1. General", L"124 members" } } },
++        { "Group Finder", { K::Split, { L"Dungeon Finder", L"Raid Finder", L"Premade Groups" }, { L"Random dungeon", L"Tank   Healer   Damage", L"", L"Reward: 19g 80s", L"Average wait: 6 min" } } },
++        { "PvP Window", { K::Split, { L"Quick Match", L"Rated", L"Honor" }, { L"Warsong Gulch", L"Arathi Basin", L"Alterac Valley", L"", L"Honor this week: 12 400" } } },
++        { "Collections", { K::Split, { L"Striped Nightsaber", L"Grey Wolf", L"Brown Horse", L"Swift Palomino", L"White Ram", L"Kodo" }, { L"Striped Nightsaber", L"A land mount", L"Speed 60%" } } },
++        { "Wardrobe", { K::Grid, { L"Head", L"Shoulder", L"Chest", L"Hands", L"Legs", L"Feet" }, {} } },
++        { "Achievements", { K::Split, { L"Summary", L"General", L"Quests", L"Exploration", L"Player vs. Player", L"Dungeons & Raids", L"Professions" }, { L"Level 60", L"Explore Teldrassil", L"100 quests done", L"Journeyman cook", L"Master of the wilds" } } },
++        { "Calendar", { K::Month, {}, {} } },
++        { "Bank", { K::Grid, {}, { L"Buy a slot: 10g" } } },
++        { "Guild Bank", { K::Grid, { L"Raids", L"Potions", L"Trade goods" }, { L"Deposit", L"Withdraw" } } },
++        { "Mail", { K::List, { L"The potions you asked for  \u2022  Thaelis Dawnwhisper", L"Auction won: Iron Bar  \u2022  Auction House", L"Auction sold: Silk Cloth  \u2022  Auction House", L"Sunday  \u2022  Brakka Stonefist" }, { L"Open all", L"Send Mail" } } },
++        { "Auction House", { K::Split, { L"Weapons", L"Armor", L"Containers", L"Consumables", L"Trade Goods", L"Recipes", L"Miscellaneous" }, { L"Iron Bar  x20        4g 20s", L"Silk Cloth  x20        1g 80s", L"Healing Potion  x5        62s", L"Rough Arrow  x200        12s", L"Travel Pack        3g 10s" } } },
++        { "Trade", { K::Icons, { L"Iron Bar", L"Healing Potion", L"Empty", L"Silk Cloth", L"Empty", L"Empty" }, { L"x20", L"x5", L"" } } },
++        { "Loot Window", { K::Icons, { L"Linen Cloth", L"Healing Potion", L"Worn Dagger" }, { L"x3", L"", L"" } } },
++        { "Loot Roll", { K::Ask, { L"Staff of the Grove" }, { L"Need", L"Greed", L"Pass" } } },
++        { "Loot History", { K::List, { L"Staff of the Grove  \u2022  Aileena Falanaar 94", L"Worn Dagger  \u2022  Durn Ironbeard 61", L"Iron Bar  \u2022  Brakka Stonefist 38" }, {} } },
++        { "Professions", { K::Split, { L"Healing Potion", L"Mana Potion", L"Elixir of Agility", L"Swiftness Potion", L"Flask" }, { L"Healing Potion", L"Needs:", L"1 Vial", L"2 Herbs", L"", L"Create   Create all" } } },
++        { "Crafting", { K::Split, { L"Rod", L"Enchant Boots", L"Enchant Cloak", L"Enchant Weapon" }, { L"Enchant Cloak", L"Needs:", L"3 Dust", L"1 Essence" } } },
++        { "Recipes and Materials", { K::Split, { L"Alchemy", L"Healing Potion", L"Mana Potion", L"Flask", L"Cooking", L"Stew" }, { L"Healing Potion", L"You have enough for 7", L"1 Vial  (12)", L"2 Herbs  (14)" } } },
++        { "Shopping List", { K::List, { L"Vial  \u2022  8 of 20", L"Herbs  \u2022  14 of 40", L"Iron Bar  \u2022  20 of 20", L"Silk Cloth  \u2022  0 of 10" }, { L"Clear", L"Search" } } },
++        { "Macros", { K::Grid, { L"General", L"Aileena Falanaar" }, { L"New", L"Delete", L"Save" } } },
++        { "Game Settings", { K::Options, { L"Controls", L"Interface", L"Action Bars", L"Combat", L"Nameplates", L"Graphics", L"Audio", L"Language" }, { L"Auto loot", L"Interact key", L"Camera speed", L"UI scale", L"Resolution", L"Show names" } } },
++        { "Chat Settings", { K::Options, { L"General", L"Guild", L"Combat log", L"Channels" }, { L"Say", L"Yell", L"Party", L"Guild", L"Font size", L"Fade" } } },
++        { "Edit Mode Settings", { K::Options, {}, { L"Size", L"Opacity", L"Columns", L"Snap" } } },
++        { "Edit Mode", { K::Options, {}, { L"Layout", L"Show grid", L"Grid spacing", L"Snap", L"Unit frames", L"Bars" } } },
++        { "Gear Score", { K::Split, { L"Head  61", L"Neck  58", L"Shoulders  63", L"Chest  63", L"Hands  60", L"Weapon  65" }, { L"Your gear", L"Average item level  61.4", L"3 pieces to improve", L"Best next: Head" } } },
++        { "In-game Tests", { K::List, { L"Passed  \u2022  Player Frame shows your health", L"Passed  \u2022  Action bars fire in combat", L"Passed  \u2022  Mini map turns", L"Waiting  \u2022  Join a group for the party test" }, { L"Run all", L"Copy the report" } } },
++        { "Forever Bugs", { K::List, { L"No errors in this session", L"Earlier  \u2022  2 warnings" }, { L"Copy", L"Clear" } } },
++        { "Design Chooser", { K::List, { L"Halo Animated", L"Plume Static", L"Healer Animated", L"Minimal Static" }, { L"Use this design" } } },
++        { "Alt Overview", { K::List, { L"Aileena Falanaar  \u2022  60 Druid  \u2022  1 284g", L"Nightpaw  \u2022  42 Hunter  \u2022  96g", L"Mirelle Ashford  \u2022  18 Mage  \u2022  4g" }, {} } },
++        { "AddOn List", { K::Options, {}, { L"Formalize Addon", L"All characters", L"Load out of date AddOns" } } },
++        { "Key Bindings", { K::List, { L"Move forward  \u2022  W", L"Jump  \u2022  Space", L"Action Button 1  \u2022  1", L"Action Button 2  \u2022  2", L"Open all bags  \u2022  B", L"World map  \u2022  M" }, { L"Unbind", L"Default", L"Okay" } } },
++        { "Dungeon Journal", { K::Split, { L"Molten Core", L"Onyxia's Lair", L"Blackwing Lair", L"Zul'Gurub", L"Scholomance", L"Stratholme" }, { L"Molten Core", L"Ten bosses, 40 players", L"", L"Abilities", L"Loot" } } },
++        { "Raid Info", { K::List, { L"Molten Core  \u2022  3d 4h", L"Onyxia's Lair  \u2022  1d 9h", L"Zul'Gurub  \u2022  9h" }, { L"Close" } } },
++        { "Raid and Group Tools", { K::Buttons, { L"Ready check", L"Pull in 10", L"Role check", L"Markers" }, {} } },
++        { "Flight Map", { K::Map, {}, {} } },
++        { "Item Socketing", { K::Ask, { L"Choose the gems for this item" }, { L"Apply" } } },
++        { "Ready Check", { K::Ask, { L"Brakka Stonefist asks: are you ready?" }, { L"Ready", L"Not ready" } } },
++        { "Dungeon Ready", { K::Ask, { L"Your dungeon is ready", L"The Deadmines", L"Your role: Healer" }, { L"Enter", L"Leave the queue" } } },
++        { "Group Invite", { K::Ask, { L"Thaelis Dawnwhisper invites you to a group.", L"Your role: Healer" }, { L"Accept", L"Decline" } } },
++        { "Friend Request", { K::Ask, { L"Add a friend", L"Name: Thaelis Dawnwhisper" }, { L"Add", L"Cancel" } } },
++        { "Report Player", { K::Ask, { L"What is the problem?", L"Spam", L"Cheating", L"Language" }, { L"Send", L"Cancel" } } },
++        { "Prompts", { K::Ask, { L"Reload to use the new layout?" }, { L"Reload", L"Later" } } },
++        { "Stack Split", { K::Ask, { L"\u2039   7   \u203A" }, { L"Okay", L"Cancel" } } },
++        { "Stopwatch and Alarm", { K::Ask, { L"21:37", L"Alarm: 22:30", L"0:12:46" }, { L"Start", L"Reset" } } },
++        { "Colour Picker", { K::Options, {}, { L"Red", L"Green", L"Blue", L"Opacity" } } },
++        { "Action Bar Setup", { K::Options, {}, { L"Buttons", L"Rows", L"Show numbers" } } },
++    };
++    return k;
++}
++
++struct Painter {
++    Gfx& g;
++    float a;
++    Color white, soft, gold, line, raised, accent;
++    Painter(Gfx& gfx, float alpha) : g(gfx), a(alpha), white(Color::Rgb(0xF0F0F0, a)), soft(Color::Rgb(0xA8B0B8, a)), gold(Color::Rgb(0xFFD24A, a)),
++        line(Color::Rgb(0x343A42, a)), raised(Color::Rgb(0x262B32, a)), accent(Color::Rgb(0x4A90C8, a)) {}
++
++    void Text(const std::wstring& s, const Rect& r, const Color& c, Align al = Align::Left, double size = 12) {
++        if (r.W() > 8 && r.H() > 6) g.Text(s, r, (float)std::min(size, r.H() * 0.8), c, al);
++    }
++    void Icon(const Rect& r, int i) {
++        static const int k[] = { 0x8C4A3A, 0x3A6E8C, 0x5E8C3A, 0x7A4A8C, 0x8C7A3A, 0x3A8C78, 0x8C3A5E, 0x4A5A8C };
++        g.FillRect(r, Color::Rgb(k[(i * 5 + i / 8) % 8], a));
++        g.FillCircle(r.Center(), (float)(r.W() * 0.24), Color::Rgb(0xFFFFFF, 0.28f * a));
++        g.DrawRect(r, Color::Rgb(0x000000, 0.9f * a), 1.f);
++    }
++    void Button(const Rect& r, const std::wstring& s) {
++        g.FillRect(r, raised);
++        g.DrawRect(r, line, 1.f);
++        Text(s, { r.l + 3, r.t, r.r - 3, r.b }, white, Align::Center);
++    }
++    // Buttons side by side at the bottom; returns what is left above them.
++    Rect Bottom(const Rect& b, const std::vector<const wchar_t*>& names) {
++        if (names.empty()) return b;
++        const double gap = 6, h = std::min(24.0, b.H() * 0.34), w = std::min(130.0, (b.W() - gap * (double)(names.size() - 1)) / (double)names.size());
++        double x = b.r - w * (double)names.size() - gap * (double)(names.size() - 1);
++        for (auto* n : names) { Button({ x, b.b - h, x + w, b.b }, n); x += w + gap; }
++        return { b.l, b.t, b.r, b.b - h - 8 };
++    }
++    // Rows one below the other, the first or the picked one lit.
++    void Entries(const Rect& b, const std::vector<const wchar_t*>& names, double step, int picked) {
+         double y = b.t;
+         int i = 0;
++        for (auto* n : names) {
++            if (y + step > b.b + 0.5) break;
++            const Rect r{ b.l, y, b.r, y + step - 3 };
++            g.FillRect(r, i == picked ? accent.WithAlpha(0.55f * a) : i % 2 ? raised.WithAlpha(0.45f * a) : raised.WithAlpha(0.75f * a));
++            Text(n, { r.l + 8, r.t, r.r - 6, r.b }, i == picked ? white : soft);
++            y += step;
++            ++i;
++        }
++    }
++    void Scroll(const Rect& b) {
++        g.FillRect({ b.r - 6, b.t, b.r, b.b }, raised);
++        g.FillRect({ b.r - 6, b.t, b.r, b.t + b.H() * 0.4 }, Color::Rgb(0x5A6470, a));
++    }
++    void Slots(const Rect& b, double cell, int most = 1000) {
++        const int cols = std::max(1, (int)(b.W() / cell)), rows = std::max(1, (int)(b.H() / cell));
++        const double x0 = b.l + (b.W() - cols * cell) / 2;
++        for (int i = 0; i < std::min(most, cols * rows); ++i) {
++            const Rect r{ x0 + (i % cols) * cell + 2, b.t + (i / cols) * cell + 2, x0 + (i % cols + 1) * cell - 2, b.t + (i / cols + 1) * cell - 2 };
++            if (i % 5 == 3 || i > cols * rows * 3 / 4) { g.FillRect(r, Color::Rgb(0x0A0C0E, a)); g.DrawRect(r, line, 1.f); }
++            else Icon(r, i);
++        }
++    }
++    Rect Tabs(const Rect& b, const std::vector<const wchar_t*>& names) {
++        if (names.empty()) return b;
++        const double w = std::min(130.0, b.W() / (double)names.size());
++        double x = b.l;
++        for (size_t i = 0; i < names.size(); ++i, x += w) {
++            const Rect r{ x, b.t, x + w - 4, b.t + 22 };
++            g.FillRect(r, i ? raised : accent.WithAlpha(0.55f * a));
++            Text(names[i], r, i ? soft : white, Align::Center, 11);
++        }
++        return { b.l, b.t + 30, b.r, b.b };
++    }
++};
++
++void Body(Painter& p, const Look& k, Rect b) {
++    Gfx& g = p.g;
++    switch (k.kind) {
++    case Kind::Buttons: {
++        const double step = std::min(32.0, b.H() / (double)k.left.size());
++        double y = b.t + (b.H() - step * (double)k.left.size()) / 2;
++        for (auto* s : k.left) { p.Button({ b.l + 6, y + 2, b.r - 6, y + step - 3 }, s); y += step; }
++        break;
++    }
++    case Kind::Doll: {
++        const double cell = std::min(38.0, b.H() / 9.4), stats = k.left.empty() ? 30 : std::min(78.0, b.H() * 0.24);
++        for (int i = 0; i < 16; ++i) {
++            const double x = i < 8 ? b.l : b.r - cell, y = b.t + (i % 8) * cell;
++            if (y + cell > b.b - (i % 8 > 5 ? 0 : 0)) continue;
++            p.Icon({ x + 2, y + 2, x + cell - 2, y + cell - 2 }, i + 3);
++        }
++        const Rect m{ b.l + cell + 8, b.t + 2, b.r - cell - 8, b.b - stats - 6 };
++        g.FillRect(m, Color::Rgb(0x161A20, p.a));
++        const double u = std::min(m.W() * 0.9, m.H() * 0.55), cx = m.Center().x;
++        g.PushClip(m);
++        g.FillCircle({ cx, m.b + u * 0.12 }, (float)(u * 0.62), Color::Rgb(0x366E91, p.a));
++        g.FillCircle({ cx, m.b - u * 0.72 }, (float)(u * 0.26), Color::Rgb(0xEBC0C8, p.a));
+         g.PopClip();
++        if (k.left.empty()) { p.Bottom({ m.l, m.b, m.r, b.b }, k.right); break; }
++        const double step = std::min(18.0, stats / (double)std::max(k.left.size(), k.right.size()));
++        for (size_t i = 0; i < k.left.size(); ++i) p.Text(k.left[i], { m.l + 2, m.b + 6 + step * i, cx - 4, m.b + 6 + step * (i + 1) }, p.soft, Align::Left, 11);
++        for (size_t i = 0; i < k.right.size(); ++i) p.Text(k.right[i], { cx + 4, m.b + 6 + step * i, m.r, m.b + 6 + step * (i + 1) }, p.soft, Align::Left, 11);
++        break;
++    }
++    case Kind::Icons: {
++        const int cols = b.W() > 230 ? 2 : 1, rows = ((int)k.left.size() + cols - 1) / cols;
++        const double cw = b.W() / cols, step = std::min(56.0, b.H() / std::max(1, rows)), s = std::min(38.0, step - 8);
++        for (int i = 0; i < (int)k.left.size(); ++i) {
++            const double x = b.l + (i % cols) * cw, y = b.t + (i / cols) * step;
++            const Rect ic{ x + 2, y + 4, x + 2 + s, y + 4 + s };
++            if (std::wstring(k.left[i]) == L"Empty") { g.FillRect(ic, Color::Rgb(0x0A0C0E, p.a)); g.DrawRect(ic, p.line, 1.f); continue; }
++            p.Icon(ic, i);
++            p.Text(k.left[i], { ic.r + 7, ic.t, x + cw - 4, ic.Center().y + 1 }, p.white);
++            p.Text(k.right[(size_t)i % k.right.size()], { ic.r + 7, ic.Center().y + 1, x + cw - 4, ic.b }, p.gold, Align::Left, 11);
++        }
++        break;
++    }
++    case Kind::Tree: {
++        const Rect r = p.Tabs(b, k.left);
++        const double cw = r.W() / 4, rh = r.H() / 7, s = std::min({ cw, rh, 40.0 }) * 0.78;
++        static const char* kTree[] = { ".xx.", "xx.x", ".xx.", "x.xx", ".x..", "xx.x", ".x.." };
++        auto at = [&](int c, int y) { return Vec2{ r.l + cw * (c + 0.5), r.t + rh * (y + 0.5) }; };
++        for (int y = 0; y < 6; ++y) for (int c = 0; c < 4; ++c) if (kTree[y][c] == 'x' && kTree[y + 1][c] == 'x') g.Line(at(c, y), at(c, y + 1), y < 4 ? p.gold : p.line, 2.f);
++        for (int y = 0, i = 0; y < 7; ++y) for (int c = 0; c < 4; ++c, ++i) if (kTree[y][c] == 'x') {
++            const Vec2 m = at(c, y);
++            const Rect ic{ m.x - s / 2, m.y - s / 2, m.x + s / 2, m.y + s / 2 };
++            p.Icon(ic, i);
++            if (y > 4) g.FillRect(ic, Color::Rgb(0x000000, 0.55f * p.a)); else g.DrawRect(ic, p.gold, 1.5f);
++        }
++        break;
++    }
++    case Kind::Split: {
++        const double e = b.l + std::clamp(b.W() * 0.36, 90.0, 230.0);
++        int picked = 0;
++        while (picked + 1 < (int)k.left.size() && k.left[(size_t)picked + 1][0] == L' ' && k.left[(size_t)picked][0] != L' ') ++picked;
++        p.Entries({ b.l, b.t, e, b.b }, k.left, 27, picked);
++        const Rect r{ e + 10, b.t, b.r, b.b };
++        g.FillRect(r, Color::Rgb(0x161A20, p.a));
++        double y = r.t + 8;
++        for (size_t i = 0; i < k.right.size() && y + 20 < r.b; ++i) { p.Text(k.right[i], { r.l + 12, y, r.r - 10, y + (i ? 20 : 24) }, i ? p.soft : p.white, Align::Left, i ? 12 : 15); y += i ? 24 : 32; }
++        if (r.b - y > 60) p.Slots({ r.l + 10, y + 8, r.r - 10, y + 8 + std::min(88.0, r.b - y - 16) }, 42, (int)((r.W() - 20) / 42));
++        break;
++    }
++    case Kind::List: {
++        const Rect r = p.Bottom(b, k.right);
++        p.Entries({ r.l, r.t, r.r - 12, r.b }, k.left, 30, 0);
++        p.Scroll(r);
++        break;
++    }
++    case Kind::Grid: {
++        const Rect r = p.Bottom(p.Tabs(b, k.left), k.right);
++        p.Slots(r, std::max(40.0, r.W() / 14));
++        break;
++    }
++    case Kind::Page: {
++        const Rect r = p.Bottom(b, k.right);
++        double y = r.t + 6;
++        for (size_t i = 0; i < k.left.size() && y + 18 < r.b; ++i) { p.Text(k.left[i], { r.l + 10, y, r.r - 10, y + (i ? 19 : 22) }, i ? p.soft : p.gold, Align::Left, i ? 12 : 14); y += i ? 21 : 26; }
++        if (r.b - y > 48) p.Slots({ r.l + 10, y + 6, r.r - 10, y + 48 }, 42, 3);
++        break;
++    }
++    case Kind::Map: {
++        g.FillRect(b, Color::Rgb(0x2E4A5C, p.a));
++        const std::vector<Vec2> at = { { 0.2, 0.22 }, { 0.38, 0.4 }, { 0.3, 0.68 }, { 0.56, 0.3 }, { 0.62, 0.62 }, { 0.8, 0.46 } };
++        auto q = [&](const Vec2& v) { return Vec2{ b.l + b.W() * v.x, b.t + b.H() * v.y }; };
++        g.PushClip(b);
++        g.FillCircle(q({ 0.32, 0.46 }), (float)(b.H() * 0.4), Color::Rgb(0x486E4C, p.a));
++        g.FillCircle(q({ 0.7, 0.5 }), (float)(b.H() * 0.36), Color::Rgb(0x5C6A3E, p.a));
+         g.PopClip();
++        for (auto [i, j] : { std::pair<int, int>{ 0, 1 }, { 1, 2 }, { 1, 3 }, { 3, 4 }, { 3, 5 }, { 4, 5 } }) g.Line(q(at[(size_t)i]), q(at[(size_t)j]), p.gold.WithAlpha(0.7f * p.a), 1.5f);
++        for (size_t i = 0; i < at.size(); ++i) { g.FillCircle(q(at[i]), 7, Color::Rgb(0x101010, p.a)); g.FillCircle(q(at[i]), 5, i == 1 ? Color::Rgb(0x4DFF82, p.a) : p.gold); }
++        break;
++    }
++    case Kind::Month: {
++        p.Text(L"December", { b.l, b.t, b.r, b.t + 24 }, p.white, Align::Center, 15);
++        static const wchar_t* kDay[] = { L"Mon", L"Tue", L"Wed", L"Thu", L"Fri", L"Sat", L"Sun" };
++        const double cw = b.W() / 7, top = b.t + 48, rh = (b.b - top) / 5;
++        for (int i = 0; i < 7; ++i) p.Text(kDay[i], { b.l + i * cw, b.t + 26, b.l + (i + 1) * cw, top - 2 }, p.soft, Align::Center, 11);
++        for (int i = 0; i < 35; ++i) {
++            const Rect r{ b.l + (i % 7) * cw + 2, top + (i / 7) * rh + 2, b.l + (i % 7 + 1) * cw - 2, top + (i / 7 + 1) * rh - 2 };
++            const bool in = i >= 1 && i <= 31;
++            g.FillRect(r, in ? p.raised : p.raised.WithAlpha(0.35f * p.a));
++            if (in) p.Text(std::to_wstring(i), { r.l + 5, r.t + 2, r.r, r.t + 18 }, p.soft, Align::Left, 11);
++            if (in && i % 7 == 6 && r.H() > 40) { g.FillRect({ r.l + 3, r.b - 18, r.r - 3, r.b - 3 }, p.accent.WithAlpha(0.6f * p.a)); p.Text(L"Raid 19:30", { r.l + 6, r.b - 18, r.r - 3, r.b - 3 }, p.white, Align::Left, 10); }
++            if (i == 23) g.DrawRect(r, p.gold, 1.5f);
++        }
++        break;
++    }
++    case Kind::Options: {
++        double l = b.l;
++        if (!k.left.empty()) { l = b.l + std::clamp(b.W() * 0.28, 90.0, 200.0); p.Entries({ b.l, b.t, l, b.b }, k.left, 27, 0); l += 14; }
++        const double mid = l + (b.r - l) * 0.45, step = std::min(34.0, b.H() / (double)std::max<size_t>(1, k.right.size()));
+         double y = b.t;
++        for (size_t i = 0; i < k.right.size(); ++i, y += step) {
++            const double cy = y + step / 2;
++            p.Text(k.right[i], { l + 2, cy - 10, mid - 4, cy + 10 }, p.soft);
++            if (i % 3 == 0 && k.right[0] != std::wstring(L"Red")) { g.FillRect({ mid, cy - 8, mid + 16, cy + 8 }, p.raised); g.FillRect({ mid + 4, cy - 4, mid + 12, cy + 4 }, p.accent); }
++            else if (i % 3 == 1 && k.right[0] != std::wstring(L"Red")) { g.FillRect({ mid, cy - 10, b.r - 4, cy + 10 }, p.raised); p.Text(L"On", { mid + 8, cy - 10, b.r - 24, cy + 10 }, p.white); p.Text(L"\u25BE", { b.r - 24, cy - 10, b.r - 6, cy + 10 }, p.white, Align::Center); }
++            else { const double x1 = b.r - 10, x = mid + (x1 - mid) * 0.62; g.FillRect({ mid, cy - 2, x1, cy + 2 }, p.raised); g.FillRect({ mid, cy - 2, x, cy + 2 }, p.accent); g.FillCircle({ x, cy }, 6, p.white); }
++        }
++        break;
++    }
++    case Kind::Ask: {
++        const Rect r = p.Bottom(b, k.right);
++        const double step = std::min(26.0, r.H() / (double)k.left.size());
++        double y = r.t + (r.H() - step * (double)k.left.size()) / 2;
++        for (size_t i = 0; i < k.left.size(); ++i, y += step) p.Text(k.left[i], { r.l + 4, y, r.r - 4, y + step }, i ? p.soft : p.white, Align::Center, i ? 12 : 14);
++        break;
++    }
++    }
++}
++
+ } // namespace
++
++bool Known(const std::string& type) { return Looks().count(type) > 0; }
++
++void Draw(Gfx& g, const std::string& type, const Rect& box, float alpha) {
++    FZ_TRACE();
++    const auto it = Looks().find(type);
++    if (it == Looks().end()) return;
++    const double m = std::clamp(std::min(box.W(), box.H()) * 0.04, 4.0, 14.0);
++    const Rect b{ box.l + m, box.t + m, box.r - m, box.b - m };
++    if (b.W() < 20 || b.H() < 14) return;
++    Painter p(g, alpha);
++    Body(p, it->second, b);
++}
++
++} // namespace fz::windowpreview
+@file Designer/Render/WindowPreview.h|changed|9|0
+@@ 1|1
+ #pragma once
++// Preview mode: what a Blizzard or Formalize window shows inside its Content Inset (a spell book's spells,
++// a merchant's wares). Stand-ins only: in game the window's own content is there, in the design's look.
+ #include "Render/Gfx.h"
+ #include <string>
++
++namespace fz::windowpreview {
++
++bool Known(const std::string& type);   // a window type of the "Window Widget" list
++void Draw(Gfx& g, const std::string& type, const Rect& box, float alpha);
++
++} // namespace fz::windowpreview
+@file Designer/SelfTest.cpp|changed|12|0
+@@ 525|525
+     });
+     // A dialog the steps didn't answer gets its first button, clicked in the Formalize window (never a wait).
+     dialogs::g_testDialog = [](Panel& p) { AnswerDialog(p); };
++    // FZ_TEST_ONLY=shipped,live,canvas,timeline,effects: only those groups (for trying a change; the full run proves it).
++    if (const char* only = std::getenv("FZ_TEST_ONLY")) {
++        const std::string which = only;
++        st.clear();
++        if (which.find("shipped") != std::string::npos) AddShippedSteps();
++        if (which.find("live") != std::string::npos) AddLiveSteps();
++        if (which.find("canvas") != std::string::npos) AddCanvasSteps();
++        if (which.find("timeline") != std::string::npos) AddTimelineSteps();
++        st.push_back([&] { Finish(); });
++        return;
++    }
+     AddToolSteps();      // SelfTestTools.cpp
+     AddWalkSteps();      // SelfTestWalk.cpp
+     AddPathingSteps();   // SelfTestPathing.cpp
+@@ 556|545
+     AddAdditionSteps();  // SelfTestAddition.cpp
+     AddProofSteps();     // SelfTestProof.cpp
+     AddLogicSteps();     // SelfTestLogic.cpp
++    AddShippedSteps();   // SelfTestShipped.cpp
+     AddFxGameSteps();    // SelfTestFxGame.cpp
+     AddAddonCheckSteps(); // SelfTestLevels.cpp
+     // Save and load back
+@file Designer/SelfTestKit.h|changed|2|0
+@@ 26|26
+     static std::vector<std::string>& Clip(App& a) { return a.clipboard_; }
+     static HCURSOR CursorAt(Panel& p, Vec2 dip) { return p.Cursor(dip); }   // what WM_SETCURSOR would show there
+     static size_t RowCount(StructurePanel& t) { t.BuildRows(); return t.rows_.size(); }
++    static Rect Page(const CanvasPanel& c) { return c.PageOnScreen(); }
+     static double TreeScroll(StructurePanel& t) { return t.scroll_; }
+     static double& PropsScroll(PropertiesPanel& p) { return p.scroll_; }
+     static Rect TreeList(StructurePanel& t) { return t.ListRect(); }
+@@ 120|119
+ void AddAdditionSteps();  // SelfTestAddition.cpp
+ void AddProofSteps();     // SelfTestProof.cpp
+ void AddFxGameSteps();    // SelfTestFxGame.cpp
++void AddShippedSteps();   // SelfTestShipped.cpp
+ void AddLogicSteps();     // SelfTestLogic.cpp
+ void AddLiveSteps();      // SelfTestLive.cpp
+ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& report);
+@file Designer/SelfTestLevels.cpp|changed|3|3
+@@ 205|205
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_controls", L"check_sources", L"check_fxplay", L"check_logic", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_gearscore", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup", L"check_idle", L"check_minimapload" }) {
+<        for (const wchar_t* t : { L"check_controls", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
+             if (std::wstring(t) == L"check_settingkeys") args += L" \"" + paths::Support(L"Data\\setting_keys.txt") + L"\"";
+             if (std::wstring(t) == L"check_windowskin") {   // the Designer's window table and frame types
+>                args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\Skins.cpp") +
+<                args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp") +
+                         L"\" \"" + paths::Support(L"Data\\frame_types.txt") + L"\"";
+             }
+             if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim" || std::wstring(t) == L"check_hpdanger" || std::wstring(t) == L"check_unitclick" || std::wstring(t) == L"check_unittip" || std::wstring(t) == L"check_quartz" || std::wstring(t) == L"check_frameauras" || std::wstring(t) == L"check_nativegroup") {
+@@ 246|246
+         Check(erc == 0 && paths::Exists(exported), "Whole UI: Halo Animated exports with no reason it can't (no control that does nothing)");
+         if (!paths::Exists(exported)) return;
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+>        const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\ButtonActions.cpp");
+<        const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+         for (const wchar_t* t : { L"check_render", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+@file Designer/SelfTestLive.cpp|changed|1|0
+@@ 109|109
+         a.SetTool(ToolId::Select);
+         bool button = false;
+         for (auto& h : c.ui.Hits()) button |= h.id == "mode:live";
++        Check(on && off && button, "Live: a button beside Code and Preview; picking a tool goes back to Code", std::string(on ? "" : "not on; ") + (off ? "" : "not off again; ") + (button ? "" : "no button"));
+         if (Json::Parse(kept, j)) a.doc.FromJson(j, err);
+         a.hist.Reset();
+         a.Refresh();
+@file Designer/SelfTestShipped.cpp|changed|189|0
+@@ 1|1
++// Self-test steps (--selftest) for what a complete UI has to be, and for how the canvas, Structure and the
++// timeline show one: every window replaced and drawn beside the page (Code, Preview and Live), nothing round
++// the middle of the screen, only the player's health bar ever flashing, frames of a sensible size, segments
++// and keyframes in the timeline, a click on empty space deselecting everywhere.
+ #include "SelfTestKit.h"
+ #include "Anim/Keyframes.h"
+ #include "Core/Paths.h"
++#include "Core/Settings.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
++#include "Render/WindowPreview.h"
+ #include "Tools/Layouts.h"
+ #include "Tools/Transform.h"
+ #include "Ui/Theme.h"
+@@ 20|14
+ 
+ namespace {
+ 
++bool Near(COLORREF c, const Color& t, int d = 14) {
++    return std::abs(GetRValue(c) - (int)std::lround(t.r * 255)) <= d && std::abs(GetGValue(c) - (int)std::lround(t.g * 255)) <= d &&
++           std::abs(GetBValue(c) - (int)std::lround(t.b * 255)) <= d;
++}
++void Draw(Panel& p) { RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW); }
++
++// The box round the character that stays free, on a page of this size.
++Rect Middle(double w, double h) {
++    if (w < h) return { w / 2 - 170, h * 0.42, w / 2 + 170, h * 0.62 };
++    const double k = h / 1080;
++    return { w / 2 - 250 * k, h * 0.27, w / 2 + 250 * k, h * 0.62 };
++}
++
++std::string CheckUi(const Document& d, bool animated) {
+     std::string out;
++    std::set<std::string> types;
++    int keyed = 0;
++    d.Walk([&](Node* n) {
++        types.insert(n->frameType);
++        if (anim::HasOwnKeys(n)) ++keyed;
++        const Node* bar = n->level == Level::Effect ? n->parent : n;
++        if (!bar || bar->Prop("bar.source").find(".health") == std::string::npos || bar->Prop("bar.source") == "uf.player.health") return;
++        if (n->level == Level::Effect && n->Prop("effect.kind") == "flash") out += bar->Prop("bar.source") + " flashes; ";
++        if (n == bar && !n->Prop("anim.opacity").empty()) out += bar->Prop("bar.source") + " blinks; ";
++    });
+     std::string text, err;
+     Json rules;
++    if (!paths::ReadFile(paths::Support(L"Data\\upload_requirements.json"), text) || !Json::Parse(text, rules)) return "no requirements";
++    for (auto& w : rules.Get("widgets").Items())
++        if (w.Get("name").AsString() == "Window Widget") for (auto& q : w.Get("types").Items()) {
++            const std::string& t = q.AsString();
++            if (t == "Session Stats") continue;   // (a part of the Meter)
++            if (!types.count(t)) out += "no " + t + "; ";
++            if (t != "Settings Window" && t != "Bag Window" && !windowpreview::Known(t)) out += "nothing shown in " + t + "; ";
++        }
++    if (animated && keyed < 12) out += "only " + std::to_string(keyed) + " items with keyframes; ";
++    Node* ui = d.roots.empty() ? nullptr : d.roots[0].get();
++    if (!ui) return "empty";
++    Rect mid = Middle(d.screen.width, d.screen.height);
++    for (auto& e : layouts::Of(ui)) for (Node* w : layouts::Widgets(d, ui)) {
++        layouts::Place p, now;
+         layouts::PlaceOf(ui, w, e.id, p);
++        layouts::PlaceOf(ui, w, layouts::Active(ui), now);
++        if (!p.shown) continue;
+         const Rect b = transform::Box(w);
++        const double k = p.scale / std::max(0.01, now.scale), bh = b.H() * k;
++        const Rect all = layouts::Whole(w, { p.x, p.y, p.x + b.W() * k, p.y + bh }, p.scale);
++        if (all.Intersects(mid)) out += e.name + ": " + w->name + " stands in the middle; ";
++        if ((w->name == "Player Frame" || w->name == "Target Frame") && bh > 122 && !curved) out += e.name + ": " + w->name + " is " + FormatNumber(bh, 0) + " high; ";
++    }
++    return out;
++}
++
+ std::string g_kept;
++void Keep() { g_kept = app().doc.ToJson().Dump(false); }
++void Back() {
++    Json j;
+     std::string err;
++    S.win->canvas.SetLive(false);
+     app().opt.codeMode = true;
+     if (Json::Parse(g_kept, j)) app().doc.FromJson(j, err);
+     app().SelectNone();
+     app().hist.Reset();
+     app().Refresh();
++    S.win->canvas.ResetView();
++}
++bool Open(const wchar_t* name) {
+     std::string text, err;
+     Json j;
++    if (!paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store"), std::wstring(name) + L"\\design.fpf"), text) || !Json::Parse(text, j) || !app().doc.FromJson(j, err)) return false;
+     app().SelectNone();
+     app().hist.Reset();
+     app().Refresh();
++    S.win->canvas.OpeningView();
++    return true;
++}
++
+ } // namespace
+ 
++void AddShippedSteps() {
++    FZ_TRACE();
++    // Every complete UI, by its file.
+     S.steps.push_back([] {
+         std::string bad;
+         int seen = 0;
+         std::error_code ec;
++        for (auto& f : std::filesystem::directory_iterator(paths::Support(L"Presets\\Store"), ec)) {
+             std::string text, err;
+             Json j;
+             Document d;
++            if (!f.is_directory()) continue;
++            const std::string name = Narrow(f.path().filename().wstring());
++            if (!paths::ReadFile((f.path() / L"design.fpf").wstring(), text) || !Json::Parse(text, j) || !d.FromJson(j, err)) { bad += name + " can't be read\n"; continue; }
++            ++seen;
++            if (const std::string s = CheckUi(d, name.find("Animated") != std::string::npos); !s.empty()) bad += name + ": " + s + "\n";
++        }
++        Check(seen == 38 && bad.empty(), "Complete UIs: every window replaced, the middle of the screen free in every layout, only your own health flashes, small unit frames, keyframes in the animated ones",
++              std::to_string(seen) + " UIs\n" + bad.substr(0, 1500));
++    });
++    // The Designer starts in Code, whatever was on when it was closed.
+     S.steps.push_back([] {
++        const bool was = settings::Bool("mode.code", true);
++        settings::Set("mode.code", Json(false));
++        Options o;
++        o.Load();
++        settings::Set("mode.code", Json(was));
++        Check(o.codeMode, "Canvas: the Designer always opens in Code");
++    });
++    // Grid, page colour and label on an empty project, in Code and in Preview.
+     S.steps.push_back([] {
+         Keep();
+         CanvasPanel& c = S.win->canvas;
++        app().doc.Clear();
+         app().SelectNone();
++        c.ResetView();
+         std::string bad;
+         const Theme& t = T();
++        for (const bool code : { true, false }) {
+             app().opt.codeMode = code;
+             app().Refresh();
+             Draw(c);
+             const Rect r = SelfTestAccess::Page(c);
++            int page = 0, grid = 0, outside = 0;
++            for (int i = 0; i < 24; ++i) {
++                const COLORREF q = PixelAt(c, { r.l + 60 + i * 1.0, r.t + 61.0 });
++                if (Near(PixelAt(c, { r.l - 12 - (i % 8), r.t + 61.0 + i }), t.canvasBg, 5)) ++outside;
++            }
++            int label = 0;
++            for (int i = 0; i < 90; ++i) if (!Near(PixelAt(c, { r.Center().x - 90 + i * 2.0, r.b + 17.0 }), t.canvasBg, 40)) ++label;
++            if (page < 6) bad += "page colour; ";
++            if (grid < 1) bad += "grid; ";
++            if (outside < 10) bad += "outside colour; ";
++            if (label < 8) bad += "label; ";
++            if (!bad.empty()) { bad += code ? "(Code)" : "(Preview)"; break; }
++            Shot(code ? "empty_code" : "empty_preview", c.hwnd());
++        }
++        const double diff = std::fabs(t.page.r - t.canvasBg.r) + std::fabs(t.page.g - t.canvasBg.g) + std::fabs(t.page.b - t.canvasBg.b);
++        Check(bad.empty() && diff > 0.12, "Canvas: grid, a page of its own colour and its label, in Code and in Preview", bad);
++        Back();
++    });
++    // The windows beside the page: there in Code, Preview and Live, however often the UI is changed.
+     S.steps.push_back([] {
+         Keep();
+         CanvasPanel& c = S.win->canvas;
+         std::string bad;
++        for (const wchar_t* name : { L"Healer Animated", L"Plume Static", L"Tank Animated", L"Healer Animated" }) for (int mode = 0; mode < 3; ++mode) {
++            if (!Open(name)) { bad += "can't open; "; continue; }
++            app().opt.codeMode = mode == 0;
+             app().Refresh();
++            if (mode == 2) c.SetLive(true);
++            Draw(c);
++            Node* win = nullptr;
++            app().doc.Walk([&](Node* n) { if (!win && n->level == Level::Window && n->frameType == "Settings Window") win = n; });
++            const Rect b = win ? transform::Box(win) : Rect{};
++            const Vec2 at = W(b.l + 30, b.t + b.H() * 0.5);
++            const Vec2 page = W(app().doc.screen.width, 0);
++            if (!win || b.l < app().doc.screen.width || at.x < page.x || at.x > c.Content().r) bad += Narrow(name) + ": its windows are out of view; ";
++            else if (Near(PixelAt(c, at), T().canvasBg, 6)) bad += Narrow(name) + (mode == 0 ? " (Code)" : mode == 1 ? " (Preview)" : " (Live)") + ": no window; ";
++            if (name[0] == L'H') Shot("windows_beside_" + std::to_string(mode), c.hwnd());
++            c.SetLive(false);
++        }
++        Check(bad.empty(), "Canvas: a UI's windows stand beside the page in Code, Preview and Live, also after changing UIs", bad);
++        Back();
++    });
++    // A click on nothing deselects: canvas (Code and Preview), Structure, toolbar, title bar.
+     S.steps.push_back([] {
+         Keep();
+         MainWindow& w = *S.win;
+         std::string bad;
+         app().SetTool(ToolId::Select);
++        w.canvas.ResetView();
++        auto pick = [] { Node* n = ByName("Health Bar"); app().Select(n); Draw(S.win->tree); return n != nullptr; };
++        const Rect page = SelfTestAccess::Page(w.canvas);
++        for (const bool code : { true, false }) {
+             app().opt.codeMode = code;
++            if (!pick()) bad += "no Health Bar; ";
++            Click(w.canvas, { page.l - 14, page.b + 8 });
++            if (!app().selected.empty()) bad += code ? "canvas (Code); " : "canvas (Preview); ";
++        }
+         app().opt.codeMode = true;
+         app().SetTool(ToolId::Select);
++        while (app().doc.roots.size() > 1) app().doc.roots.pop_back();   // (room under the last row)
++        const Rect list = SelfTestAccess::TreeList(w.tree);
++        if (pick()) { Click(w.tree, { list.l + list.W() / 2, list.b - 3 }); if (!app().selected.empty()) bad += "Structure; "; }
++        for (auto& q : { std::pair<Panel*, const char*>{ &w.toolbar, "toolbar" }, { &w.top, "title bar" } }) {
++            Draw(*q.first);
++            const Rect r = q.first->Content();
++            Vec2 at{ -1, 0 };
++            for (double x = r.l + 3; x < r.r && at.x < 0; x += 4) {
++                bool hit = false;
++                for (auto& h : q.first->ui.Hits()) hit |= h.r.Contains({ x, r.Center().y });
++                if (!hit) at = { x, r.Center().y };
++            }
++            if (at.x < 0 || !pick()) continue;
++            Click(*q.first, at);
++            if (!app().selected.empty()) bad += std::string(q.second) + "; ";
++        }
++        Check(bad.empty(), "Select: a click on an empty spot of the canvas, Structure or the toolbar deselects", bad);
++        Back();
++    });
++    // The timeline shows what plays: a row for each, its segment and its keyframes; a segment can be dragged.
+     S.steps.push_back([] {
+         Keep();
+         MainWindow& w = *S.win;
+         std::string bad;
++        if (!Open(L"Plume Animated")) bad += "can't open; ";
++        Draw(w.timeline);
++        int segments = 0, withKeys = 0;
++        std::string glint;
++        for (auto& r : w.timeline.Rows()) {
++            TimelinePanel::Segment s;
++            if (r.segNode.empty() || !w.timeline.SegmentOf(r, s)) continue;
++            ++segments;
++            if (!r.segChannels.empty()) ++withKeys;
++            if (Node* n = app().doc.Find(r.segNode); n && n->name == "Glint" && glint.empty()) glint = r.segNode;
++        }
++        if (segments < 20 || withKeys < 12) bad += std::to_string(segments) + " segments, " + std::to_string(withKeys) + " with keyframes; ";
++        Node* n = app().doc.Find(glint);
++        if (!n) bad += "no Glint row; ";
++        else {
+             app().Select(n);
++            Draw(w.timeline);
++            std::string row;
++            for (auto& r : w.timeline.Rows()) if (r.segNode == glint && row.empty()) row = r.id;
++            const Rect at = w.timeline.SegmentRect(row);
++            const auto before = anim::Read(n, "x");
++            const Vec2 from{ at.l + at.W() * 0.6, at.Center().y };
++            Drag(w.timeline, from, { from.x + 60, from.y });
++            n = app().doc.Find(glint);
++            const auto after = n ? anim::Read(n, "x") : before;
++            if (before.empty() || after.size() != before.size() || after[0].ms <= before[0].ms) bad += "its segment does not move; ";
++            Shot("timeline_segments", w.timeline.hwnd());
++        }
++        Check(bad.empty(), "Timeline: everything that plays has its segment and keyframes, and a segment can be dragged", bad);
++        Back();
++    });
++}
++
+ } // namespace fz::selftest::kit
+@file Designer/Support/Files/Data/presets/Catalogues/Types.lua|changed|41|0
+@@ 49|49
+     { "Windows/Gear Score", "Gear Score" },
+     { "Windows/In-game Tests", "In-game Tests" },
+     { "Windows/Design Chooser", "Design Chooser" },
++    { "Windows/Prompts", "Prompts" },
++    { "Windows/Guild Bank", "Guild Bank" },
++    { "Windows/Open Mail", "Open Mail" },
++    { "Windows/Book", "Book" },
++    { "Windows/Flight Map", "Flight Map" },
++    { "Windows/Tabard Designer", "Tabard Designer" },
++    { "Windows/Petition", "Petition" },
++    { "Windows/Ready Check", "Ready Check" },
++    { "Windows/Dungeon Ready", "Dungeon Ready" },
++    { "Windows/Colour Picker", "Colour Picker" },
++    { "Windows/AddOn List", "AddOn List" },
++    { "Windows/Chat Settings", "Chat Settings" },
++    { "Windows/Edit Mode", "Edit Mode" },
++    { "Windows/Edit Mode Settings", "Edit Mode Settings" },
++    { "Windows/Raid Info", "Raid Info" },
++    { "Windows/Channels", "Channels" },
++    { "Windows/Item Socketing", "Item Socketing" },
++    { "Windows/Barber Shop", "Barber Shop" },
++    { "Windows/Report Player", "Report Player" },
++    { "Windows/Quest Details", "Quest Details" },
++    { "Windows/Crafting", "Crafting" },
++    { "Windows/Wardrobe", "Wardrobe" },
++    { "Windows/Stack Split", "Stack Split" },
++    { "Windows/Stopwatch and Alarm", "Stopwatch and Alarm" },
++    { "Windows/Friend Request", "Friend Request" },
++    { "Windows/Group Invite", "Group Invite" },
++    { "Windows/Recipes and Materials", "Recipes and Materials" },
++    { "Windows/Action Bar Setup", "Action Bar Setup" },
++}
++
++function cat_setting_sample(spec)
++    local parts = {}
++    for p in (spec .. ";"):gmatch("([^;]*);") do parts[#parts + 1] = p end
++    local kind, default = parts[1], parts[2] or ""
++    if kind == "bool" then return default == "true" and "On" or "Off" end
++    if kind == "choice" then
++        for pair in (parts[3] or ""):gmatch("[^,]+") do
++            local v, label = pair:match("^([^=]*)=(.*)$")
++            if v == default then return label end
++        end
++    end
+     return default
+ end
+ function cat_slug(s)
+@file Designer/Support/Files/Data/presets/Frames/Facet.lua|changed|2|0
+@@ 12|12
+         L[#L + 1] = label("Health Percent", x(b1, 22) - 46, 16, x(b1, 28) - 3, 29, tok(unit, "health.percent"), 10, "RIGHT")
+     else
+         header(L, unit, x, b0, b1, 4, o)
++        local list = bar_list()
++        local top = 34
+         local lane = (H - 3 - top) / #list
+         local values = { health = { tok(unit, "health.percent"), (health_texts(unit)), HEALTH }, power = { tok(unit, "power.percent"), (power_texts(unit)), MANA },
+             cast = { tok(unit, "cast.time"), tok(unit, "cast"), CAST } }
+@file Designer/Support/Files/Data/presets/Frames/Finish.lua|changed|31|0
+@@ 1|1
+ ---------------------------------------------------------------------- the finish every unit frame gets
++-- keyframes that play again and again (while `event` is on, when there is one): { channel = "ms:value:easing;..." }
++function keys(q, trigger, event, channels)
++    q.props["anim.mode"] = "loop"
++    if trigger then q.props["anim.trigger"], q.props["anim.event"] = trigger, event end
++    for c, v in pairs(channels) do q.props["anim." .. c] = v end
++    return q
++end
++-- What moves in an Animated UI besides the unit frames: looping keyframes on the timeline, light on purpose. The map's
++-- star turns, the sliders on its button slide; the coloured lines glow one after the other, like a wave.
++local WAVE = { ["Chat"] = 0, ["Micro Menu"] = 500, ["Info Strip"] = 1000, ["Bag Bar"] = 1500, ["Threat"] = 2000, ["Meter"] = 2500, ["Quest Tracker"] = 3000 }
++local GLOWS = { ["Backdrop Line"] = true, ["Backdrop Mark"] = true, ["Plate Line"] = true, ["Plate Mark"] = true }
++function move_ui(P)
+     for _, p in ipairs(P) do
++        local at = WAVE[p[1]]
++        for _, q in ipairs(p[4]) do
++            if at and GLOWS[q.name] then
++                keys(q, nil, nil, { opacity = ("0:100:0;%d:100:3;%d:35:3;%d:100:0;6000:100:0"):format(at + 100, at + 700, at + 1300) })
++            elseif p[1] == "Mini Map" and q.name == "Map Orbit" then keys(q, nil, nil, { rotation = "0:0;24000:360" })
++            elseif p[1] == "Mini Map" and q.name:find("^Map Ring") then keys(q, nil, nil, { opacity = "0:100:3;2000:55:3;4000:100:3" })
++            elseif p[1] == "Mini Map" and q.name:find("^Slider Knob") then
++                local far = tonumber(q.name:match("%d")) == 2 and -3 or 3
++                keys(q, nil, nil, { x = ("0:0:3;1500:%d:3;3000:0:3;6000:0:4"):format(far) })
++            end
++        end
++    end
++end
+ function finish(S, L, unit, o)
+     local out = {}
+     for _, q in ipairs(L) do
+@@ 44|19
+             if rim and not o.small then
+                 does(q, "accent")
+                 fx(q, "Glow", "glow", { ["fx.radius"] = "9", ["fx.intensity"] = "0.8" })
++                if S.animated and unit == "player" then keys(q, "during", "combat", { opacity = "0:100:3;600:40:3;1200:100:3" }) end
++            end
++            if S.animated and q.name == "Elite Icon" then keys(q, nil, nil, { rotation = "0:0;6000:72" }) end
++            if S.animated and (q.name == "Accent Line" or q.name == "Backdrop Mark") then keys(q, nil, nil, { opacity = "0:100:3;1700:40:3;3400:100:3" }) end
+             out[#out + 1] = q
+         end
+     end
+     if S.animated and unit == "player" and not o.small and S.base ~= "Thin" and not S.bowed then   -- a glint that runs along the top edge
+         local x0, y0, x1 = box_of(out[1].obj.nodes)
++        local a, b = x0 + (x1 - x0) * 0.4, x1 - 58
++        local g = beam("Glint", a, a + 40, y0 + 1.5, 2.5, lighter(S.accent, 0.6), 0.95)
+         g.props["anim.mode"] = "loop"
+         g.props["anim.x"] = ("0:0:3;2200:%d:0;6000:%d:0"):format(floor(b - a - 10), floor(b - a - 10))
+         g.props["anim.opacity"] = "0:0:0;400:100:0;1700:100:0;2200:0:0;6000:0:0"
+@file Designer/Support/Files/Data/presets/Frames/Frame.lua|changed|3|0
+@@ 4|4
+     o = o or {}
+     local L = FRAME[self.bowed and "Crescent" or self.base](self, unit, W, H, o)
+     if o.xp then
++        if self.base == "Halo" or self.base == "Plume" then xp_strip(self, L, H + 4, H - 19, W, H - 2)   -- beside the rings
++        else xp_strip(self, L, 0, H + 2, W, H + 19) end
++    end
+     if o.small and o.cast then
+         append(L, { glass(self, "Cast Plate", self:box(0, H + 2, W, H + 18), 0.96), self:tbar("Cast Bar", 4, H + 5, W - 4, H + 15, ("uf.%s.cast"):format(unit), CAST, CAST_PROPS),
+             label("Cast Name Text", 10, H + 3, W - 44, H + 17, tok(unit, "cast"), 9, "LEFT"), label("Cast Time Text", W - 42, H + 3, W - 9, H + 17, tok(unit, "cast.time"), 9, "RIGHT") })
+@file Designer/Support/Files/Data/presets/Frames/Halo.lua|changed|20|0
+@@ 16|16
+         if o.elite then L[#L + 1] = rank_icon("Elite Icon", R * 0.32, R * 0.32, 7, unit) end
+         return L
+     end
++    -- the rings stand at the left, open at the bottom; who it is and the numbers stand in the panel beside them
++    local R, arm = H / 2, 77
+     local cx, cy = R, R
++    local j1, j2 = arc_point(cx, cy, R, 326), arc_point(cx, cy, R, 392)
++    L[1] = flat("Backdrop", newPath():arc(cx, cy, R, R, 32, 326):curve({ j1[1] + 6, j1[2] - 12 }, { j1[1] + 12, 2 }, { j1[1] + 24, 2 }):arc(W - 14, 16, 14, 14, 270, 360)
++        :arc(W - 14, arm - 14, 14, 14, 0, 90):curve({ j2[1] + 12, arm }, { j2[1] + 5, arm }, j2):nodes(), BG, nil, EDGE, 0.96)
+     if S.animated then
+         L[#L + 1] = does(param("Orbit", "star", cx - R + 0.5, cy - R + 0.5, cx + R - 0.5, cy + R - 0.5, S.accent, S.accent, 0, nil, see(S.accent, 0.38), 40, 0.965), "decor")
+         keys(L[#L], nil, nil, { rotation = "0:0;24000:360" })
+@@ 30|25
+         local n, s, e = arc_band(cx, cy, R * ri, R * ro, 128, 412, "round", "round")
+         L[#L + 1] = ubar(what, unit, n, s, e)
+     end
++    ring("cast", 0.965, 0.885)
++    ring("health", 0.855, 0.65)
+     ring("power", 0.62, 0.50)
++    local pr = R * 0.47
+     L[#L + 1] = pic(make_shape("circle", cx - pr, cy - pr, cx + pr, cy + pr), unit, "circle")
++    L[#L + 1] = label("Health Percent", cx - 24, cy + R * 0.58, cx + 24, cy + R * 0.58 + 15, tok(unit, "health.percent"), 12, "CENTER", HEALTH)
++    local x0, x1 = H + 8, W - 11
++    header(L, unit, straight, x0, x1, 5, o)
++    L[#L + 1] = label("Health Text", x0, 35, x0 + 100, 50, (health_texts(unit)), 12, "LEFT", HEALTH)
++    L[#L + 1] = label("Resource Text", x0 + 92, 35, x1 - 36, 50, (power_texts(unit)), 10, "RIGHT", MANA)
++    L[#L + 1] = label("Resource Percent", x1 - 34, 35, x1, 50, tok(unit, "power.percent"), 10, "RIGHT", MANA)
++    L[#L + 1] = spell_icon(x0, 55, 14, unit)
++    L[#L + 1] = label("Cast Name Text", x0 + 19, 55, x1 - 42, 69, tok(unit, "cast"), 10, "LEFT", CAST)
++    L[#L + 1] = label("Cast Time Text", x1 - 40, 55, x1, 69, tok(unit, "cast.time"), 10, "RIGHT", CAST)
++    if o.elite then L[#L + 1] = rank_icon("Elite Icon", cx - R * 0.72, cy - R * 0.72, 9, unit) end
++    return L
++end
+@file Designer/Support/Files/Data/presets/Frames/Plume.lua|changed|23|0
+@@ 21|21
+         L[#L + 1] = label("Name Text", cx + R + 2, 27, W - 34, H - 3, tok(unit, "name"), 10, "LEFT")
+         L[#L + 1] = label("Level Text", W - 34, 27, W - 9, H - 3, tok(unit, "level"), 10, "RIGHT", LEVEL)
+     else
++        run("cast", 0.97, 0.885, 38, W - 40, 3, 7.5)
++        run("health", 0.855, 0.63, 33, W - 5, 10, 23)
++        run("power", 0.60, 0.46, 27, W - 20, 26, 35)
++        local pr = R * 0.43
+         L[#L + 1] = pic(half_square(cx, cy, pr), unit)
++        L[#L + 1] = label("Health Percent", cx + 4, 10, cx + 46, 23, tok(unit, "health.percent"), 11, "CENTER")
++        L[#L + 1] = label("Resource Percent", cx + 4, 25, cx + 46, 36, tok(unit, "power.percent"), 9, "CENTER")
++        L[#L + 1] = label("Health Text", W * 0.45, 10, W - 12, 23, (health_texts(unit)), 11, "RIGHT")
++        L[#L + 1] = label("Resource Text", W * 0.45, 25, W - 27, 36, (power_texts(unit)), 9, "RIGHT")
++        local x0, x1 = cx + R + 3, W - 12
++        L[#L + 1] = label("Name Text", x0, 37, x1 - 66, 51, tok(unit, "name"), 12, "LEFT")
++        L[#L + 1] = pvp_icon(x1 - 64, 37, 14, unit)
++        if unit == "player" then L[#L + 1] = rested_icon(x1 - 47, 37, 14) end
++        L[#L + 1] = label("Level Text", x1 - 30, 37, x1, 51, tok(unit, "level"), 12, "RIGHT", LEVEL)
++        local xm = (x0 + x1) / 2
++        L[#L + 1] = does(label("Guild Text", x0, 51, xm, 63, tok(unit, "guild"), 9, "LEFT", SUB), "details")
++        L[#L + 1] = does(label(unit == "player" and "Place Text" or "Class Text", xm, 51, x1, 63, unit == "player" and "{map.zone}" or tok(unit, "class"), 9, "RIGHT", SUB), "details")
++        L[#L + 1] = spell_icon(x0, 64, 11, unit)
++        L[#L + 1] = label("Cast Name Text", x0 + 15, 63, x1 - 40, 76, tok(unit, "cast"), 9, "LEFT", CAST)
++        L[#L + 1] = label("Cast Time Text", x1 - 40, 63, x1, 76, tok(unit, "cast.time"), 9, "RIGHT", CAST)
++    end
++    if o.elite then L[#L + 1] = rank_icon("Elite Icon", cx - R * 0.68, cy - R * 0.68, small and 7 or 9, unit) end
++    return L
++end
+@file Designer/Support/Files/Data/presets/Frames/Rift.lua|changed|3|0
+@@ 6|6
+     L[#L].obj.grad = grad_v(S.accent, darker(S.accent, 0.75), m - R, m + R, R)
+     L[#L + 1] = pic(hexagon(R + 2, m, R - 3), unit)
+     for i = 0, 2 do   -- slashes on the point
++        local x = W - 48 + i * 8
++        L[#L + 1] = does(flat("Slash " .. (i + 1), poly({ x, 0 }, { x + 5, 0 }, { x + 7, 5 }, { x + 2, 5 }), i == 0 and S.accent or mix(S.accent, BG, 0.3 * i)), "accent")
++    end
+     local b0 = 2 * R + 12
+     local top = header(L, unit, straight, b0, W - 26, 6, o)
+     lanes(L, S, unit, o, top + 1, H - 6, 11, function(y0, y1)
+@file Designer/Support/Files/Data/presets/Frames/Shared.lua|changed|11|0
+@@ 21|21
+     if what == "health" then return "Health Text", (health_texts(unit)) elseif what == "power" then return "Resource Text", (power_texts(unit)) end
+     if what == "xp" then return "XP Text", "{uf.player.xp} {uf.player.xp.rested}" end
+     return "Cast Name Text", tok(unit, "cast")
++end
++function bar_list() return { "health", "power", "cast" } end
++-- the player's experience: a slim plate of its own under the frame
++function xp_strip(S, L, x0, y0, x1, y1)
++    if S.base ~= "Thin" then L[#L + 1] = glass(S, "XP Plate", S:box(x0, y0, x1, y1), 0.95) end
++    local n, a, e = S:run(x0 + 7, y0 + 3, x1 - 46, y1 - 3)
++    if S.base == "Thin" then n, a, e = rect(x0 + 6, y1 - 4, x1 - 6, y1 - 1), { x0 + 6, y1 - 2.5 }, { x1 - 6, y1 - 2.5 } end
++    L[#L + 1] = ubar("xp", "player", n, a, e)
++    local ty1 = S.base == "Thin" and y1 - 4 or y1
++    L[#L + 1] = label("XP Text", x0 + 12, y0, x1 - 50, ty1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
++    L[#L + 1] = label("XP Percent", x1 - 45, y0, x1 - 7, ty1, tok("player", "xp.percent"), 9, "RIGHT", XP)
+ end
+ -- bars under each other, the numbers in them, the percentage at their end, the spell's icon before the cast bar.
+ -- make(y0, y1) -> x0, x1 of the lane; draw(x0, y0, x1, y1) -> nodes, start, end
+@file Designer/Support/Files/Data/presets/Frames/Thin.lua|changed|2|0
+@@ 12|12
+     end
+     local L = { flat("Backdrop", rect(0, 0, W, H), BG, nil, nil, 0.01) }
+     local top = header(L, unit, straight, 6, W - 6, 1, o, 14)
++    local y = top + 16
++    local rows = { health = { 8, 12 }, power = { 4, 10 }, cast = { 4, 10 } }
+     for _, what in ipairs(bar_list(o)) do
+         local h, fs = rows[what][1], rows[what][2]
+         local nm, v = bar_text(what, unit)
+@file Designer/Support/Files/Data/presets/UIs/Parents.lua|changed|9|0
+@@ 46|46
+     local byName = {}
+     for _, p in ipairs(P) do byName[p[1]] = p end
+     local function at(n, ...) at_place(assert(byName[n], n), ...) end
++    -- (nothing ever stands round the middle of the screen: that is where the character is)
+     elseif U.tank then
+         byName["Threat List"] = put("Threat List", "Threat Meter", {}, { glass(S, "Threat List Plate", S:box(830, 610, 1090, 740), 0.92), label("Threat List Title", 842, 614, 1078, 630, "Threat", 12, "LEFT", S.accent),
+             flat("Threat List", rect(838, 632, 1082, 734), WELL, { role = "threatmeter", ["threatmeter.mode"] = "global", ["threatmeter.rows"] = "5" }, nil, 0.4) })
+         at("Threat List", "*", 1420, 568, 84); at("Cooldown Tracker", "*", 785, 746, 110); at("Name Plates", "*", 855, 222, 140)
++        at("Floating Text", "*", 708, 80, 60); at("Procs", "*", 1114, 100, 34)
+     elseif U.pvp then
+         at("Arena Frames", "*", 1376, 290, 122); at("Diminishing Returns", "*", 1376, 560, 128); at("Target Cast Bar", "*", 772, 750, 74)
++        at("Floating Text", "*", 708, 80, 60); at("Procs", "*", 1114, 100, 34)
+     elseif U.context then
+         at("Meter", "World", nil, nil, nil, false); at("Threat", "World", nil, nil, nil, false)
++        at("Arena Frames", "PvP", 1376, 290, 122); at("Quest Tracker", "PvP", nil, nil, nil, false); at("Quest Tracker", "Raid", nil, nil, nil, false)
+     elseif U.places == "vertical" then places_vertical(at) elseif U.places == "small" then places_small(at) end
+     -- outside the page: the Settings Window, the Bag Window, the World Map and every window skin, shelf-packed
+     local off = { { "Settings Window", "Settings Window", SETTINGS_W, SETTINGS_H }, { "Bag Window", "Bag Window", BAG_W, BAG_H }, { "World Map", "Map", 1002, 668 } }
+@@ 76|72
+         elseif t == "Map" then put(n, t, { ["stack.level"] = "3" }, world_map(S, x, y, w, h))
+         else put(n, t, { ["stack.level"] = "3", stretch = "fit" }, chrome(S, x, y, w, h, o[5], h < 320 and 22 or 26, false)) end
+     end
++    if S.animated then move_ui(P) end
++    return P
++end
++
++UI_PACKS = {
+     { "UF Pack", "uf", { "Player Frame", "Target Frame", "Target of Target", "Focus Frame", "Focus Target", "Pet Frame", "Party Frames", "Raid Frames", "Boss Frames", "Arena Frames", "Threat", "Threat List", "Target Cast Bar", "Name Plates", "Combo Points", "Diminishing Returns" } },
+     { "Action Bar Pack", "ab", { "Action Bar 1", "Action Bar 2", "Action Bar 3", "Action Bar 4", "Action Bar 5", "Action Bar 6", "Action Bar 7", "Action Bar 8", "Pet Bar", "Stance Bar", "Totem Bar" } },
+     { "Widget Pack", "widget", { "Buffs", "Debuffs", "Quest Tracker", "Meter", "Procs", "Micro Menu", "Bag Bar", "Reputation Bar", "Info Strip", "Durability", "Cooldown Tracker", "Swing Timer", "Raid Cooldowns", "Raid Tools",
+@file Designer/Support/Files/Data/presets/UIs/Places.lua|changed|10|0
+@@ 18|18
+         local bars = two and { { 36, 1632 }, { 544, 1632 }, { 36, 1576 }, { 544, 1576 } } or { { 290, 1632 }, { 290, 1576 }, { 290, 1520 }, { 290, 1464 } }
+         for i, q in ipairs(bars) do at("Action Bar " .. i, l, q[1], q[2], 100) end
+         local top = l == "Blizzard"
++        at("Player Frame", l, 8, top and 8 or 1290, 100); at("Target Frame", l, top and 330 or 772, top and 8 or 1290, 100)
++        at("Pet Frame", l, 8, top and 131 or 1242, 100); at("Target of Target", l, top and 440 or 882, top and 112 or 1242, 100)
++        at("Party Frames", l, 8, top and 181 or 2, 100); at("Raid Frames", l, 120, top and 440 or 290, top and 78 or 88)
+         at("Buffs", l, top and 590 or 590, top and 270 or 8, top and 85 or 100); at("Debuffs", l, 356, top and 270 or 8, top and 85 or 100)
+         at("Stance Bar", l, 8, two and 1530 or 1470, 80); at("Pet Bar", l, 8, two and 1494 or 1512, 80)
+         at("Threat", l, two and 380 or 798, two and 1534 or 1470, 85); at("Reputation Bar", l, 300, two and 1476 or 1444, 95)
+@@ 28|25
+     at("Chat", "*", 2, 1692, 100); at("Meter", "*", 704, 1692, 100); at("Micro Menu", "*", 380, 1866, 97); at("Bag Bar", "*", 380, 1808, 97)
+     at("Mini Map", "*", 824, 6, 100); at("Quest Tracker", "*", 806, 290, 100)
+     for i, x in pairs({ [5] = 1023, [6] = 967, [7] = 3, [8] = 59 }) do at("Action Bar " .. i, "*", x, i > 6 and 480 or 290, 100) end
++    at("Focus Frame", "*", 8, 1160, 100); at("Focus Target", "*", 8, 1110, 100)
++    at("Boss Frames", "*", 584, 504, 100); at("Arena Frames", "*", 584, 504, 100)
+     at("Info Strip", "*", 380, 1760, 72); at("Durability", "*", 380, 1696, 75); at("Cooldown Tracker", "*", 381, 1734, 60)
+     at("Totem Bar", "*", 540, 1696, 80); at("Combo Points", "*", 440, 1390, 100); at("Swing Timer", "*", 430, 1418, 100)
++    at("Raid Cooldowns", "*", 8, 985, 85); at("Diminishing Returns", "*", 440, 1316, 100); at("Raid Tools", "*", 390, 1240, 100)
++    at("Procs", "*", 950, 1040, 60); at("Floating Text", "*", 836, 1040, 70); at("Flight Progress", "*", 390, 1280, 100); at("Crafting Progress", "*", 390, 1296, 100); at("Name Plates", "*", 430, 620, 100)
++end
+ function places_small(at)
+     local function set(l, t) for n, q in pairs(t) do at(n, l, q[1], q[2], q[3], q[4]) end end
+     set("*", { ["Action Bar 5"] = { 1230, 200, 80, false }, ["Action Bar 6"] = { 1180, 200, 80, false }, ["Action Bar 7"] = { 4, 200, 80, false }, ["Action Bar 8"] = { 50, 200, 80, false },
+@@ 53|45
+         ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 88, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 128, 80 }, ["Focus Target"] = { 444, 128, 80 },
+         ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 444, 168, 45 },
+         ["Info Strip"] = { 616, 176, 26, false }, ["Raid Cooldowns"] = { 616, 4, 48, false }, ["Raid Tools"] = { 616, 76, 38 }, Durability = { 616, 92, 58 }, ["Diminishing Returns"] = { 616, 120, 58 },
++        ["Name Plates"] = { 740, 173, 100 }, ["Flight Progress"] = { 738, 151, 54 }, ["Crafting Progress"] = { 738, 161, 54 } })
++end
+@file Designer/Support/Files/Data/presets/Windows/Chrome.lua|changed|41|0
+@@ 28|28
+     { "Professions", "Professions", 384, 512 }, { "Macros", "Macros", 338, 424 }, { "Game Settings", "Options", 1000, 700 },
+     { "Dungeon Journal", "Dungeon Journal", 800, 496 }, { "Dressing Room", "Dressing Room", 338, 424 }, { "Inspect", "Inspect", 338, 424 },
+     { "Help", "Help", 640, 512 }, { "Stable", "Stable", 338, 424 }, { "Trainer", "Trainer", 338, 424 },
++    -- what the game and Formalize open besides those
++    { "Loot Roll", "Loot Roll", 277, 84 },
++    { "Loot History", "Loot History", 300, 360 },
++    { "Key Bindings", "Key Bindings", 460, 520 },
++    { "Alt Overview", "Characters", 560, 420 },
++    { "Shopping List", "Shopping List", 420, 420 },
++    { "Raid and Group Tools", "Group Tools", 330, 210 },
++    { "Forever Bugs", "Forever Bugs", 560, 420 },
++    { "Gear Profiles", "Gear Profiles", 340, 330 },
++    { "Gear Score", "Gear Score", 700, 636 },
++    { "In-game Tests", "In-game Tests", 640, 520 },
++    { "Design Chooser", "Choose your design", 620, 460 },
++    { "Prompts", "Formalize", 340, 140 },
++    { "Guild Bank", "Guild Bank", 750, 428 },
++    { "Open Mail", "Open Mail", 338, 424 },
++    { "Book", "Book", 338, 424 },
++    { "Flight Map", "Flight Map", 605, 440 },
++    { "Tabard Designer", "Tabard Designer", 338, 424 },
++    { "Petition", "Petition", 338, 424 },
++    { "Ready Check", "Ready Check", 323, 97 },
++    { "Dungeon Ready", "Dungeon Ready", 306, 286 },
++    { "Colour Picker", "Colour Picker", 388, 210 },
++    { "AddOn List", "AddOns", 500, 478 },
++    { "Chat Settings", "Chat Settings", 640, 480 },
++    { "Edit Mode", "Edit Mode", 424, 400 },
++    { "Edit Mode Settings", "Edit Mode Settings", 383, 420 },
++    { "Raid Info", "Raid Information", 345, 350 },
++    { "Channels", "Chat Channels", 402, 440 },
++    { "Item Socketing", "Item Socketing", 338, 424 },
++    { "Barber Shop", "Barber Shop", 300, 400 },
++    { "Report Player", "Report Player", 320, 300 },
++    { "Quest Details", "Quest Details", 338, 496 },
++    { "Crafting", "Crafting", 384, 512 },
++    { "Wardrobe", "Wardrobe", 965, 606 },
++    { "Stack Split", "Split Stack", 180, 120 },
++    { "Stopwatch and Alarm", "Clock", 200, 240 },
++    { "Friend Request", "Add Friend", 330, 260 },
++    { "Group Invite", "Group Invite", 306, 240 },
++    { "Recipes and Materials", "Recipes and Materials", 620, 520 },
++    { "Action Bar Setup", "Action Bar Setup", 420, 214 },
++}
+@file Designer/Support/Files/Data/upload_requirements.json|changed|32|0
+@@ 1196|1196
+         "Shopping List",
+         "Raid and Group Tools",
+         "Key Bindings",
++        "Forever Bugs",
++        "Loot Roll",
++        "Gear Profiles",
+         "Gear Score",
+         "In-game Tests",
++        "Design Chooser",
++        "Prompts",
++        "Guild Bank",
++        "Open Mail",
++        "Book",
++        "Flight Map",
++        "Tabard Designer",
++        "Petition",
++        "Ready Check",
++        "Dungeon Ready",
++        "Colour Picker",
++        "AddOn List",
++        "Chat Settings",
++        "Edit Mode",
++        "Edit Mode Settings",
++        "Raid Info",
++        "Channels",
++        "Item Socketing",
++        "Barber Shop",
++        "Report Player",
++        "Quest Details",
++        "Crafting",
++        "Wardrobe",
++        "Stack Split",
++        "Stopwatch and Alarm",
++        "Friend Request",
++        "Group Invite",
++        "Recipes and Materials",
++        "Action Bar Setup"
+       ],
+       "requires": [
+         {
+@file Designer/Tools/Layouts.cpp|changed|21|8
+@@ 222|222
+         auto put = [&](const char* type, const char* bar, double x, double y, double w, double h) {
+             for (Slot& s : t) if (!std::string(s.type).compare(type) && !std::string(s.bar).compare(bar)) { s.x = x; s.y = y; s.w = w; s.h = h; }
+         };
+>        put("Player Frame", "", 434, 757, 300, 119); put("Target Frame", "", 1142, 757, 300, 100);
+>        put("Pet Frame", "", 434, 709, 190, 44); put("Target of Target Frame", "", 1252, 709, 190, 44);
+<        put("Player Frame", "", 375, 722, 342, 124); put("Target Frame", "", 1203, 722, 342, 124);
+<        put("Pet Frame", "", 375, 674, 190, 44); put("Target of Target Frame", "", 1355, 674, 190, 44);
++        put("Threat Meter", "", 1126, 860, 316, 30); put("Reputation Bar", "", 748, 838, 380, 16);
+         put("Action Bars", "1", 434, 1026, 500, 54); put("Action Bars", "2", 942, 1026, 500, 54);
+         put("Action Bars", "3", 434, 966, 500, 54); put("Action Bars", "4", 942, 966, 500, 54);
+         put("Action Bars", "5", 1867, 267, 50, 460); put("Action Bars", "6", 1815, 267, 50, 460);
+@@ 241|240
+         auto put = [&](const char* type, const char* bar, double x, double y, double w, double h, double ax, double ay, bool shown = true) {
+             for (Slot& s : t) if (!std::string(s.type).compare(type) && !std::string(s.bar).compare(bar)) { s.x = x; s.y = y; s.w = w; s.h = h; s.ax = ax; s.ay = ay; s.shown = shown; }
+         };
+>        put("Player Frame", "", 8, 8, 300, 119, 0, 0); put("Target Frame", "", 330, 8, 300, 100, 0, 0);
+>        put("Pet Frame", "", 8, 131, 190, 44, 0, 0); put("Target of Target Frame", "", 440, 112, 190, 44, 1, 0);
+>        put("Threat Meter", "", 330, 160, 300, 30, 0, 0);
+>        put("Focus Frame", "", 330, 194, 230, 66, 0, 0); put("Focus Target Frame", "", 566, 194, 170, 44, 0, 0);
+>        put("Party Frames", "", 8, 181, 168, 44, 0, 0); put("Raid Frames", "", 190, 290, 0, 0, 0, 0);
+<        put("Player Frame", "", 8, 8, 342, 143, 0, 0); put("Target Frame", "", 370, 8, 342, 143, 0, 0);
+<        put("Pet Frame", "", 8, 155, 190, 44, 0, 0); put("Target of Target Frame", "", 522, 155, 190, 44, 1, 0);
+<        put("Focus Frame", "", 370, 204, 230, 48, 0, 0); put("Focus Target Frame", "", 608, 204, 170, 44, 0, 0);
+<        put("Threat Meter", "", 370, 256, 316, 30, 0, 0);
+<        put("Party Frames", "", 8, 205, 168, 44, 0, 0); put("Raid Frames", "", 190, 300, 0, 0, 0, 0);
+         put("Action Bars", "1", 456, 1026, 500, 54, 0.5, 1); put("Action Bars", "2", 456, 970, 500, 54, 0.5, 1);
+         put("Action Bars", "3", 964, 970, 500, 54, 0.5, 1); put("Action Bars", "4", 456, 914, 500, 54, 0.5, 1);
+         put("Action Bars", "7", 3, 452, 43, 394, 0, 0, false); put("Action Bars", "8", 48, 452, 43, 394, 0, 0, false);   // off, as in Blizzard's
+@@ 291|290
+             const double now = w->PropNum("xf.scale", 100) / 100, bw = b.W() / now, bh = b.H() / now;   // its own size
+             const double sc = (s.fit ? std::clamp(std::min(s.w / bw, s.h / bh), 0.5, 1.5) : 1) * k;
+             const double cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+>            // (the lower half belongs together round the middle; up there and at the sides things hang on their edge)
+<            const double ex = cx < 640 ? 0 : cx > 1280 ? 1 : 0.5, ey = cy < 360 ? 0 : cy > 720 ? 1 : 0.5;
++            const double in = cy < 360 ? 640 : 360;
++            const double ex = cx < in && std::string(s.type).rfind("Focus", 0) != 0 ? 0 : cx > 1920 - in ? 1 : 0.5, ey = cy < 360 ? 0 : cy > 720 ? 1 : 0.5;
+             const double x = s.x + s.w * s.ax - bw * sc / k * s.ax, y = s.y + s.h * s.ay - bh * sc / k * s.ay;
+             Move(w, { ex * pw + (x - ex * 1920) * k, ey * ph + (y - ey * 1080) * k, sc * 100, s.shown });
+             ++placed;
+@@ 330|327
+     });
+ }
+ 
++Rect Whole(const Node* w, const Rect& first, double scale) {
++    FZ_TRACE();
++    const bool raid = w->props.count("raid.groups") > 0;
++    if (!raid && !w->props.count("group.count")) return first;
++    const int all = std::clamp(raid ? 5 * (int)w->PropNum("raid.groups", 8) : (int)w->PropNum("group.count", 1), 1, 40);
++    const int per = raid ? std::clamp((int)w->PropNum("group.column", 5), 1, 40) : all;
++    const double gap = 4 * scale / 100;
++    return { first.l, first.t, first.l + (first.W() + gap) * ((all + per - 1) / per) - gap, first.t + (first.H() + gap) * std::min(per, all) - gap };
++}
++
+ } // namespace fz::layouts
+@file Designer/Tools/Layouts.h|changed|3|0
+@@ 40|40
+ // The page got `f` times as big: so do the places kept for the other layouts.
+ void Rescale(const Document& doc, double f);
+ 
++// The room a Widget takes with every member of its group (party, raid, boss and arena frames), from its first one.
++Rect Whole(const Node* w, const Rect& first, double scale);
++
+ } // namespace fz::layouts
+@file Designer/Ui/CanvasPanel.cpp|changed|65|1
+@@ 67|67
+     Invalidate();
+ }
+ 
++void CanvasPanel::OpeningView() {
++    FZ_TRACE();
++    const Rect c = Content();
++    const double w = app().doc.screen.width, h = app().doc.screen.height;
++    Rect all{ 0, 0, w, h };
++    app().doc.Walk([&](Node* n) { if (n->shape) { const Rect b = n->shape->Bounds(); all.Add(Vec2{ b.l, b.t }); all.Add(Vec2{ b.r, b.b }); } });
++    ResetView();
++    if (all.r <= w + 1 && all.b <= h + 1 && all.l >= -1 && all.t >= -1) return;
++    // At most half a page more to either side and down, so the page itself stays readable.
++    const Rect r{ std::max(all.l, -w * 0.5), std::max(all.t, -h * 0.5), std::min(all.r, w * 1.5), std::min(all.b, h * 1.25) };
++    const double z = std::min((c.W() - 60) / r.W(), (c.H() - 80) / r.H());
++    if (z <= 0) return;
++    zoom = z;
++    offset = { c.l + (c.W() - r.W() * z) / 2 - r.l * z, c.t + (c.H() - r.H() * z) / 2 - r.t * z };
+     Invalidate();
+ }
+ 
+@@ 130|116
+         Node* n = order[i];
+         if (n->level != Level::Component || !n->shape) continue;
+         if (!includeHidden && !EffectivelyVisible(n)) continue;
++        // What can't be seen doesn't catch the click meant for the empty canvas (it is picked in the Structure).
++        if (n->Prop("role") != "text" && !n->shape->strokeOn && n->shape->gradient.type == GradientType::None && n->shape->fill.a * EffectiveOpacity(n) < 0.05 && !app().IsSelected(n)) continue;
++        w = at;
+         if (anim::HasKeys(n)) {   // where it is drawn now, not where it was made
+             const anim::Pose p = anim::PoseAt(n, ms, boundsOf);
+             const double det = p.a * p.d - p.b * p.c;
+@@ 382|365
+         }
+ }
+ 
++Rect CanvasPanel::PageOnScreen() const {
+     const ScreenSpec& s = app().doc.screen;
+     const Vec2 a = ToScreen({ 0, 0 }), b = ToScreen({ (double)s.width, (double)s.height });
++    return { a.x, a.y, b.x, b.y };
++}
++
++// The page (the in-game screen) and everything round it are two colours, whatever the mode. The grid covers
++// both while editing; in Preview it leaves a page with something on it clean.
++void CanvasPanel::DrawBackground(Gfx& g, const Rect& c) {
++    FZ_TRACE();
+     const Theme& t = T();
++    const Rect page = PageOnScreen();
++    const bool clean = Previewing() && !app().doc.roots.empty();
+     g.FillRect(c, t.canvasBg);
++    if (!clean) g.FillRect(page, t.page);
+     DrawGrid(g, c);
++    if (clean) g.FillRect(page, t.page);
+     DrawBounds(g);
+ }
+ 
+@@ 575|546
+     const double ms = ShownMs();
+     auto boundsOf = [this](const Node* q) { return NodeBounds(q); };
+     drawnLastPaint = 0;
++    const Rect page{ 0, 0, (double)d.screen.width, (double)d.screen.height };
++    std::map<const Node*, bool> onPage;   // (Live plays what is on the page itself)
+     if (Previewing()) {
++        d.Walk([&](Node* n) {
+     for (Node* n : d.DrawOrder()) {
+         if (n->level != Level::Component || !EffectivelyVisible(n)) continue;
++        if (outsideOnly_) {
++            const Node* w = n->parent ? n->parent : n;
++            auto it = onPage.find(w);
++            if (it == onPage.end()) it = onPage.emplace(w, NodeBounds(w).Intersects(page)).first;
++            if (it->second) continue;
++        }
+         if (soloWidget && n->parent == soloWidget && n != prim) continue;   // hide others while editing
+         float a = (float)EffectiveOpacity(n);
+         // Animation preview: drawn where its keyframes (and its holders') put it at the playhead.
+@@ 606|568
+         a *= (float)pose.opacity;
+         g.rt()->SetTransform(pose.moved ? D2D1::Matrix3x2F((float)pose.a, (float)pose.b, (float)pose.c, (float)pose.d, (float)pose.e, (float)pose.f) * view : view);
+         const std::vector<const Node*> fx = n->shape && n->shape->points.size() >= 2 ? fxr::Active(n) : std::vector<const Node*>{};
++        // Party, raid, boss and arena frames are drawn once and shown once per member in game: so does Preview.
++        if (const Node* w = Previewing() ? n->parent : nullptr; w && (w->props.count("group.count") || w->props.count("raid.groups"))) {
++            const bool raid = w->props.count("raid.groups") > 0;
++            const int all = std::clamp(raid ? 5 * (int)w->PropNum("raid.groups", 8) : (int)w->PropNum("group.count", 1), 1, 40);
++            const int per = raid ? std::clamp((int)w->PropNum("group.column", 5), 1, 40) : all;
++            const Rect cell = NodeBounds(w);
++            const double gap = 4 * w->PropNum("xf.scale", 100) / 100;
++            D2D1_MATRIX_3X2_F now;
++            g.rt()->GetTransform(&now);
++            for (int i = 1; i < all; ++i) {
++                g.rt()->SetTransform(D2D1::Matrix3x2F::Translation((float)((i / per) * (cell.W() + gap)), (float)((i % per) * (cell.H() + gap))) * now);
++                member_ = i;
+                 DrawPart(g, n, 0, ms, a);
+             }
++            member_ = 0;
++            g.rt()->SetTransform(now);
+         }
+         if (fx.empty()) { DrawPart(g, n, 0, ms, a); continue; }
+         // Its Effects play on it (Render/FxRender.cpp).
+@@ 638|586
+         sc.poseAt = [n, boundsOf](double at) { return anim::PoseAt(n, at, boundsOf); };
+         sc.find = [](const std::string& id) { return app().doc.Find(id); };
+         sc.drawOther = [this, ms](Gfx& pg, const Node* o) { DrawPart(pg, o, 0, ms, 1.f); };
++        D2D1_MATRIX_3X2_F now;
++        g.rt()->GetTransform(&now);
+         for (int i = 0; i < rows.count; ++i) {
++        g.rt()->SetTransform(now);
++    }
++    if (outsideOnly_) { g.rt()->SetTransform(old); return; }
+     // Unbound Flash and Fade: over the whole screen.
+     g.rt()->SetTransform(view);
+     for (Node* n : d.DrawOrder()) {
+@@ 754|697
+     QueryPerformanceCounter(&a0);
+     struct Timed { LARGE_INTEGER &f, &a, &b; double& out; ~Timed() { QueryPerformanceCounter(&b); out = (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart; } } timed{ f, a0, a1, lastPaintMs };
+     if (!Previewing() && live::On()) live::Stop();   // (a tool was picked: editing is in Code)
++    DrawBackground(g, c);
++    if (Previewing()) {   // as in game: no outlines, paths or handles; the windows beside the page show as well
+         if (live::On() && live::Latest()) {
++            outsideOnly_ = true;
+             DrawDesign(g);
++            outsideOnly_ = false;
++            const Rect page = PageOnScreen();
++            const Rect scr{ std::max(c.l, page.l), std::max(c.t, page.t), std::min(c.r, page.r), std::min(c.b - 24, page.b) };
++            if (scr.r > scr.l && scr.b > scr.t) {
+                 g.PushClip(scr);
+                 D2D1_MATRIX_3X2_F old;
+                 g.rt()->GetTransform(&old);
+@@ 829|765
+     const ScreenSpec& s = app().doc.screen;
+     zoom = std::min(w / s.width, h / s.height);
+     offset = { (w - s.width * zoom) / 2, (h - s.height * zoom) / 2 };
+>    g.FillRect({ 0, 0, w, h }, T().page);
+<    g.FillRect({ 0, 0, w, h }, T().canvasBg);
+     drawEverything = true;
+     g.PushClip({ offset.x, offset.y, w - offset.x, h - offset.y });   // the page only: not the windows beside it
+     DrawDesign(g);
+@file Designer/Ui/CanvasPanel.h|changed|4|0
+@@ 21|21
+     void ZoomIn();
+     void ZoomOut();
+     void ResetView();          // fits the screen bounds
++    void OpeningView();        // the same, and what stands beside the page (the windows) comes into view with it
+     // Animation preview: the timeline's moment (ms) while it is playing or scrubbed away from 0.
+     std::function<bool(double& ms)> previewTime;
+     // The moment the canvas shows: the timeline's playhead; in Preview mode with the timeline resting
+@@ 79|78
+     ToolInput Input(Vec2 p, int b, int mods) const;
+     void DrawGrid(Gfx& g, const Rect& view);
+     void DrawBounds(Gfx& g);
++    void DrawBackground(Gfx& g, const Rect& c);
++    Rect PageOnScreen() const;
++    bool outsideOnly_ = false;                      // DrawDesign: only what is beside the page
+     void DrawDesign(Gfx& g);
+     void DrawText(Gfx& g, const Node* n, float alpha);
+     // One Component in design px. part: 0 = all, 1 = a bar's background, 2 = its fill and line.
+@file Designer/Ui/Presets.cpp|changed|4|0
+@@ 51|51
+         } while (FindNextFileW(h, &fd));
+         FindClose(h);
+     }
++    return found;
++}
++
++namespace {
+     into.push_back(MenuItem::Header(title));
+     if (found.empty()) { MenuItem e; e.label = L"(none yet)"; e.enabled = false; into.push_back(e); }
+     for (auto& m : found) into.push_back(m);
+@file Designer/Ui/PropRows.cpp|changed|1|0
+@@ 76|76
+         { RowKind::Check, "window.hideart", L"Hide the window's own background art", "", "level=window", L"" },
+         { RowKind::Choice, "raid.when", L"Raid frames shown", "raid=Only in a raid,always=In a party and in a raid", "frame=Raid Frames", L"" },
+         { RowKind::Number, "raid.groups", L"Raid groups (5 members each)", "1;8;1;8;", "frame=Raid Frames", L"" },
++        { RowKind::Number, "group.column", L"Members per column", "5;40;5;5;", "frame=Raid Frames", L"How many members stand under each other before the next column begins." },
+         { RowKind::Number, "ab.buttons", L"Buttons per bar", "1;12;1;12;", "frame=Action Bars", L"The default for its rows." },
+         { RowKind::Text, "settings.controls", L"Controls these Windows / Widgets", "", "frame=Settings Window", L"Names separated by commas; empty = all." },
+         { RowKind::Catalog, "settings.sections", L"Setting sections", "settings_sections", "frame=Settings Window", L"" },
+@file Designer/Ui/Rows/Rows.h|changed|3|0
+@@ 25|25
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Core/Paths.h"
++#include "Core/Settings.h"
++#include "Lua/LuaCheck.h"
++#include "Platform/FileAssoc.h"
+ #include "Plugins/PluginHost.h"
+ #include <algorithm>
+ #include <shellapi.h>
+@file Designer/Ui/StructurePanel.cpp|changed|1|1
+@@ 221|221
+     double total = rows_.size() * rowH_;
+     if (b == 0 && total > L.H() && p.x >= L.r - 8 && L.Contains(p)) { scrollDrag_ = true; mouse_ = p; return; }
+     int i = RowAt(p);
+>    if (i < 0) { if (b == 0) app().SelectNone(); return; }   // any empty spot of the panel
+<    if (i < 0) { if (b == 0 && L.Contains(p)) app().SelectNone(); return; }
+     Node* n = rows_[i].node;
+     double x = rows_[i].r.l + 6 + rows_[i].depth * kIndent;
+     if (b == 0 && !n->children.empty() && p.x >= x && p.x < x + 16) { n->folded = !n->folded; Invalidate(); return; }
+@file Designer/Ui/TimelinePanel.cpp|changed|138|0
+@@ 86|86
+     return n && n->level == Level::Effect && n->parent ? n->parent : n;
+ }
+ 
++// The channels of an item that hold keyframes; points: only its points' ones, or only the others.
++static std::vector<std::string> Keyed(const Node* n, bool points) {
+     std::vector<std::string> out;
+     if (points) {
++        if (anim::HasPointKeys(n)) for (auto& p : n->shape->points) for (bool y : { false, true })
++            if (auto c = anim::PointChannel(p.id, y); !anim::Read(n, c).empty()) out.push_back(c);
++        return out;
++    }
++    for (auto& kv : n->props) if (kv.first != "anim.points" && anim::IsKeyProp(kv.first) && !kv.second.empty()) out.push_back(kv.first.substr(5));
++    return out;
++}
++
+ std::vector<TimelinePanel::Row> TimelinePanel::Rows() const {
+     FZ_TRACE();
+     std::vector<Row> out;
+@@ 109|99
+         put(r);
+         return !folded_.count(id);
+     };
++    // Everything that plays inside `top` (or in the whole project), under the Widget that holds it.
++    auto playing = [&](const Node* top) {
++        std::vector<std::pair<const Node*, std::vector<Row>>> held;
++        app().doc.Walk([&](Node* q) {
++            if (q == top || (top && !top->IsAncestorOf(q))) return;
++            const auto own = Keyed(q, false), pts = Keyed(q, true);
++            if (q->level != Level::Effect && own.empty() && pts.empty()) return;
++            const Node* w = q;
++            while (w->parent && w->level != Level::Widget) w = w->parent;
++            Row r; r.kind = Row::Kind::Item; r.id = "item:" + q->id; r.nodeId = r.segNode = q->id;
++            r.channels = own;
++            r.channels.insert(r.channels.end(), pts.begin(), pts.end());
++            r.segChannels = r.channels;
++            r.label = q == w ? L"(all of it)" : q->level == Level::Effect && q->parent ? Widen(q->parent->name) + L" \u203A " + Widen(q->name) : Widen(q->name);
++            if (held.empty() || held.back().first != w) held.push_back({ w, {} });
++            held.back().second.push_back(std::move(r));
++        });
++        for (auto& h : held)
++            if (group("in:" + h.first->id, Widen(h.first->name) + L" (" + std::to_wstring(h.second.size()) + L")", "")) for (auto& r : h.second) put(r);
++    };
++    if (!n) { playing(nullptr); return out; }
++    auto segment = [&](const Node* q, std::vector<std::string> chs) { out.back().segNode = q->id; out.back().segChannels = std::move(chs); };
+     auto channels = [&](const Node* q) {
+         for (auto& c : anim::Channels(q)) {
+             Row r; r.id = q->id + "|" + c.id; r.nodeId = q->id; r.channels = { c.id }; r.label = c.label;
+@@ 139|107
+         }
+     };
+     if (n->level != Level::Effect) {
++        const bool open = group("transform", L"Transform", "");
++        if (const auto k = Keyed(n, false); !k.empty()) segment(n, k);
++        if (open) channels(n);
+     } else channels(n);
++    if (n->IsContainer()) { playing(n); return out; }
++    for (auto& c : n->children) if (c->level == Level::Effect) {
++        const bool open = group("fx:" + c->id, L"Effect: " + Widen(c->name), c->id);
++        segment(c.get(), Keyed(c.get(), false));
++        if (open) channels(c.get());
++    }
++    if (!n->shape || n->shape->points.empty()) return out;
++    const bool open = group("points", L"Points (" + std::to_wstring(n->shape->points.size()) + L")", "");
++    if (const auto k = Keyed(n, true); !k.empty()) segment(n, k);
++    if (open) {
++        int i = 0;
+         for (auto& p : n->shape->points) {
+             ++i;
+             Row r; r.kind = Row::Kind::Point; r.nodeId = n->id; r.point = p.id; r.label = L"Point " + std::to_wstring(i);
+@@ 164|118
+         }
+     }
+     return out;
++}
++
++bool TimelinePanel::SegmentOf(const Row& r, Segment& s) const {
++    FZ_TRACE();
++    const Node* n = r.segNode.empty() ? nullptr : app().doc.Find(r.segNode);
++    if (!n) return false;
++    double lo = 1e18, hi = -1e18;
++    for (auto& c : r.segChannels) for (auto& k : anim::Read(n, c)) { lo = std::min(lo, k.ms); hi = std::max(hi, k.ms); }
++    const double a = n->PropNum("anim.start", 0), b = n->PropNum("anim.end", 0);
++    const anim::Mode m = anim::ItemMode(n);
++    const bool ends = b - a >= 1, keys = hi >= lo;
++    s.loops = m == anim::Mode::Loop || m == anim::Mode::Endless;
++    s.moves = keys || ends;
++    if (ends) { s.from = a; s.to = b; }
++    else if (keys) { s.from = std::min(a, lo); s.to = hi; }
++    else { s.from = std::max(0.0, a); s.to = s.from; s.open = true; }
++    if (n->level == Level::Effect && keys && !ends && !s.loops) s.open = true;   // an Effect goes on after its last keyframe
++    std::wstring how = anim::Describe(anim::TriggerOf(n));
++    if (how.rfind(L", ", 0) == 0) how = how.substr(2);
++    if (!how.empty()) how[0] = (wchar_t)towupper(how[0]);
++    s.label = (n->level == Level::Effect ? Widen(n->name) + L"  \u2022  " : L"") + how + (s.loops ? L", looping" : L"");
++    return true;
++}
++
++Rect TimelinePanel::SegmentRect(const std::string& id) const {
++    FZ_TRACE();
++    for (auto& r : Rows()) if (Segment s; r.id == id && SegmentOf(r, s)) {
++        const double y = Body().t + r.y - scroll_, x0 = TimeToX(s.from), x1 = s.open ? std::max(Track().r, x0) : std::max(TimeToX(s.to), x0 + 4);
++        return { x0, y + 3, x1, y + kRow - 3 };
++    }
++    return {};
+ }
+ 
+ double TimelinePanel::MaxScroll() const {
+@@ 265|188
+     SafeRelease(geo);
+ }
+ 
++// The bar of a row: when its item plays. A loop's repeats follow it, fainter; one without an end runs off the track.
++void TimelinePanel::DrawSegment(Gfx& g, const Row& r, double y) {
++    Segment s;
++    if (!SegmentOf(r, s)) return;
+     const Theme& t = T();
++    const Rect tr = Track();
++    const Node* n = app().doc.Find(r.segNode);
++    const Color col = anim::TriggerOf(n).mode == "always" ? t.accent : t.warn;
++    const double x0 = TimeToX(s.from), x1 = s.open ? std::max(tr.r + 8, x0) : std::max(TimeToX(s.to), x0 + 4);
++    const Rect bar{ std::max(x0, tr.l - 8), y + 3, std::min(x1, tr.r + 8), y + kRow - 3 };
++    if (s.loops && !s.open && x1 - x0 >= 4)
++        for (double x = x1; x < tr.r; x += x1 - x0) g.FillRound({ std::max(x + 1, tr.l - 8), bar.t + 2, std::min(x + x1 - x0, tr.r + 8), bar.b - 2 }, 3, col.WithAlpha(0.14f));
++    if (bar.r <= bar.l) return;
++    g.FillRound(bar, 3, col.WithAlpha(0.38f));
++    g.DrawRound(bar, 3, col, 1.f);
++    if (const double l = std::max(bar.l, tr.l) + 10; bar.r - l > 40) g.Text(s.label, { l, bar.t, bar.r - 6, bar.b }, 10.5f, t.text);
++}
++
+ void TimelinePanel::Paint(Gfx& g, const Rect& c) {
+     FZ_TRACE();
+     const Theme& t = T();
+@@ 310|216
+ 
+     const Rect body = Body();
+     const auto rows = Rows();
++    if (rows.empty()) {
++        g.Text(L"Nothing is animated yet. Select an item to animate it: every level has a transform, a Component also its Effects and every point of its shape. What plays shows here as bars with keyframes.",
+                body.Inset(12, 8), 12.f, t.muted, Align::Left, false, false, true);
+     } else if (body.H() > 4) {
+         g.PushClip(body);
+@@ 321|225
+             const double y = body.t + r.y - scroll_;
+             if (y + kRow < body.t || y > body.b) continue;
+             g.Line({ tr.l, y + kRow }, { tr.r, y + kRow }, t.border);
++            if (r.kind == Row::Kind::Group) g.FillRect({ tr.l, y, tr.r, y + kRow }, t.header.WithAlpha(0.5f));
++            if (!r.segNode.empty()) {
+                 g.PushClip({ tr.l, std::max(y, body.t), tr.r, std::min(y + kRow, body.b) });
++                DrawSegment(g, r, y);
+                 g.PopClip();
+             }
++            if (r.kind == Row::Kind::Group) continue;
+             const auto times = Times(r);
+             if (times.empty()) continue;
+             const Node* n = app().doc.Find(r.nodeId);
+             g.PushClip({ tr.l, std::max(y, body.t), tr.r, std::min(y + kRow, body.b) });
+             const double cy = y + kRow / 2;
++            if (r.kind != Row::Kind::Item && times.size() > 1) {
++                const Rect bar{ TimeToX(times.front()), y + 5, TimeToX(times.back()), y + kRow - 5 };
++                g.FillRound(bar, 3, t.accent.WithAlpha(0.45f));
++                g.DrawRound(bar, 3, t.accent, 1.f);
++            }
+             for (double ms : times) {
+                 anim::Interp mode = anim::Interp::Linear;
+                 for (auto& ch : r.channels) for (auto& k : anim::Read(n, ch)) if (k.ms == ms) mode = k.mode;
+@@ 394|289
+         }
+         const Node* n = app().doc.Find(r.nodeId);
+         if (!n) continue;
++        if (r.kind == Row::Kind::Item) {
++            g.Text(r.label, { row.l + 24, y, row.r - 6, row.b }, g.TextWidth(r.label, 11.5f) > row.W() - 32 ? 9.5f : 11.5f, t.text);
++            continue;
++        }
+         const double bw = r.channels.size() > 1 ? std::clamp(row.W() * 0.24, 46.0, 62.0) : std::clamp(row.W() * 0.3, 60.0, 84.0);
+         const double left = row.r - 26 - (bw + 3) * r.channels.size();
+         g.Text(r.label, { row.l + 24, y, left - 2, row.b }, g.TextWidth(r.label, 11.5f) > left - row.l - 26 ? 9.5f : 11.5f, t.text);
+@@ 482|373
+         Invalidate();
+         return;
+     }
++    if (r.kind == Row::Kind::Item) { if (Node* n = app().doc.Find(r.nodeId)) app().Select(n); app().Refresh(); return; }
+     if (!r.channels.empty()) graphRow_ = r.nodeId + "|" + r.channels[0];
+     if (r.kind == Row::Kind::Point) {
+         Node* n = app().doc.Find(r.nodeId);
+@@ 536|426
+         return;
+     }
+     selMs_ = -1;
++    // On a segment: drag it to another time (all its keyframes, its start and its end); a click selects its item.
++    if (b == 0) for (auto& r : Rows()) {
++        Segment s;
++        if (r.segNode.empty() || !SegmentRect(r.id).Contains(p) || !SegmentOf(r, s)) continue;
++        const Node* n = app().doc.Find(r.segNode);
++        segDrag_ = r.segNode; segDragChannels_ = r.segChannels; segWas_ = n->props;
++        segFrom_ = XToTime(p.x); segMin_ = s.from; dragged_ = false;
++        if (!s.moves) segDragChannels_.clear();
++        return;
++    }
+     if (b == 0) { scrubbing_ = true; playhead = XToTime(p.x); app().Refresh(); }
+ }
+ 
+@@ 559|439
+         return;
+     }
+     if (scrubbing_) { playhead = XToTime(p.x); app().Refresh(); return; }
++    if (!segDrag_.empty()) {
++        Node* n = app().doc.Find(segDrag_);
+         if (!n) return;
++        double by = XToTime(p.x) - segFrom_;
++        if (!HasMod(mods, Mods::Shift)) by = std::round(by / 10) * 10;
++        by = std::max(std::round(by), -segMin_);
++        if (!dragged_ && std::fabs(by) / msPerPx_ < 3) return;
++        n->props = segWas_;
++        for (auto& ch : segDragChannels_) {
+             auto keys = anim::Read(n, ch);
++            for (auto& k : keys) k.ms += by;
+             anim::Write(n, ch, keys);
+         }
++        if (n->PropNum("anim.end", 0) - n->PropNum("anim.start", 0) >= 1)
++            for (const char* e : { "anim.start", "anim.end" }) n->PutProp(e, FormatNumber(std::max(0.0, n->PropNum(e, 0) + by), 0));
+         dragged_ = true;
+         app().Refresh();
+         return;
+@@ 603|472
+ void TimelinePanel::MouseUp(Vec2, int, int) {
+     FZ_TRACE();
+     if (!dragRow_.empty() && dragged_) app().Changed("Move keyframe");
++    if (!segDrag_.empty()) {
++        Node* n = app().doc.Find(segDrag_);
++        const bool moved = n && dragged_ && n->props != segWas_;
++        if (moved) app().Changed("Move segment");
++        else if (n && !dragged_ && app().Primary() != n) { app().Select(n); app().Refresh(); }
++        segDrag_.clear();
++    }
+     dragRow_.clear();
+     dragged_ = scrubbing_ = barDrag_ = false;
+     Invalidate();
+@file Designer/Ui/TimelinePanel.h|changed|12|1
+@@ 26|26
+     bool GraphShown() const { return graph_; }
+ 
+     struct Row {
+>        enum class Kind { Group, Channel, Point, Item } kind = Kind::Channel;
+<        enum class Kind { Group, Channel, Point } kind = Kind::Channel;
+         std::string id;                       // unique among the rows
+         std::string nodeId;                   // whose keyframes
+         std::vector<std::string> channels;    // a point has two (x and y)
+@@ 35|35
+         double lo = 0, hi = 100, step = 1;
+         std::wstring unit;
+         double y = 0;                         // from the top of the list
++        std::string segNode;                  // whose segment the row shows ("" = none)
++        std::vector<std::string> segChannels; // the keyframes that segment spans
+     };
+     std::vector<Row> Rows() const;            // what is unfolded now
++    // When a row's item plays, as a bar on the track. open: it has no end of its own.
++    struct Segment { double from = 0, to = 0; bool open = false, loops = false, moves = false; std::wstring label; };
++    bool SegmentOf(const Row& r, Segment& s) const;
++    Rect SegmentRect(const std::string& rowId) const;   // where it is drawn (panel DIPs): the self-test drags it
+ 
+ protected:
+     void Paint(Gfx& g, const Rect& content) override;
+@@ 65|59
+     void FollowSelection();       // the picked point or Effect is unfolded and in view
+     bool Highlighted(const Row& r) const;
+     void DrawNames(Gfx& g, const std::vector<Row>& rows);
++    void DrawSegment(Gfx& g, const Row& r, double y);
+     void DrawGraph(Gfx& g, const std::vector<Row>& rows);
+     void ClickRow(const Row& r, int mods);
+     std::vector<double> Times(const Row& r) const;
+@@ 80|73
+     std::string dragRow_, selRow_;   // a keyframe being dragged / picked
+     double dragMs_ = 0, selMs_ = -1;
+     bool dragged_ = false;
++    std::string segDrag_;         // the item whose segment is being moved
++    std::vector<std::string> segDragChannels_;
++    std::map<std::string, std::string> segWas_;   // its settings before
++    double segFrom_ = 0, segMin_ = 0;
+     std::string followed_;        // the selection FollowSelection last scrolled to
+     double lastTick_ = 0;
+ };
+@file Designer/Ui/Toolbar.cpp|changed|3|0
+@@ 47|47
+     else if (pick == "#disk") app().LoadDialog();
+     else if (app().ConfirmDiscard()) app().Load(Widen(pick));
+ }
++
++// Between the buttons is empty: a click there deselects.
++void ToolbarPanel::MouseDown(Vec2, int b, int) { if (b == 0) app().SelectNone(); }
+ 
+ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
+     FZ_TRACE();
+@file Designer/Ui/TopBar.cpp|changed|6|0
+@@ 12|12
+ #include "Data/Elements.h"
+ #include "Data/CheckDesign.h"
+ #include "Core/Paths.h"
++#include "Core/Settings.h"
+ #include "Core/Text.h"
+ #include "Export/Export.h"
+ #include "Lua/AddonTester.h"
+@@ 21|20
+ 
+ TopBarPanel::TopBarPanel() : Panel(L"Top", "top", false) { showHeader_ = false; }
+ 
++// Between the buttons is empty: a click there deselects.
++void TopBarPanel::MouseDown(Vec2, int b, int) { if (b == 0) app().SelectNone(); }
++
++void TopBarPanel::Paint(Gfx& g, const Rect& c) {
++    FZ_TRACE();
+     const Theme& t = T();
+     g.FillRect(c, t.toolbar);
+     g.Line({ c.l, c.b - 0.5 }, { c.r, c.b - 0.5 }, t.border);
+@file Designer/Ui/UiMaker.cpp|changed|3|1
+@@ 323|323
+             if (!p.shown || m.free.count(w->id)) continue;
+             const Rect b = transform::Box(w);
+             const double k = p.scale / std::max(0.01, drawn.scale);
+>            const Rect r = layouts::Whole(w, { p.x, p.y, p.x + b.W() * k, p.y + b.H() * k }, p.scale);
+<            const Rect r{ p.x, p.y, p.x + b.W() * k, p.y + b.H() * k };
+             if (r.l < -1 || r.t < -1 || r.r > doc.screen.width + 1 || r.b > doc.screen.height + 1)
+                 m.Note(e.name + ": " + w->name + " leaves the page (" + FormatNumber(r.l, 0) + ", " + FormatNumber(r.t, 0) + ", " + FormatNumber(r.r, 0) + ", " + FormatNumber(r.b, 0) + ")");
++            auto either = [&](const Node* q, const char* a, const char* b) { return (w->frameType == a && q->frameType == b) || (w->frameType == b && q->frameType == a); };
+             for (auto& o : boxes)
++                if (!either(o.first, "Party Frames", "Raid Frames") && !either(o.first, "Boss Frames", "Arena Frames"))   // (never both at once)
+                 if (r.l < o.second.r - 1.5 && r.r > o.second.l + 1.5 && r.t < o.second.b - 1.5 && r.b > o.second.t + 1.5)
+                     m.Note(e.name + ": " + w->name + " lies over " + o.first->name);
+             boxes.push_back({ w, r });
+@file Designer/Upload/PolicyGen.cpp|changed|1|0
+@@ 271|271
+     Merge(props, "wave.seed", Num(0, 999, shapes));
+     Merge(props, "anchor.to", Of("idref", { "parent" }));
+     Merge(props, "group.count", Num(1, 40, { "parent" }));
++    Merge(props, "group.column", Num(1, 40, { "parent" }));
+     Merge(props, "text.source", Of("token", comp));
+     // Addition.md: the mark on Action Text and status icons whose wording or art the Designer supplies
+     Merge(props, "supplied", Of("enum", comp, { "designer" }));

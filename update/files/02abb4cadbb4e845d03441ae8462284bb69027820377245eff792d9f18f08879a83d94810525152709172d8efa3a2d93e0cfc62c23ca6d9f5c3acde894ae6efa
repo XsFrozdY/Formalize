@@ -1,0 +1,1 @@
+CLOSE_RED = rgb("#FF5A4A")

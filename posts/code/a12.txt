@@ -1,0 +1,287 @@
+@file Addon/Adjust.lua|changed|1|1
+@@ 16|16
+     size = "frame.size", alpha = "frame.alpha", stack = "frame.stack", showWhen = "frame.showWhen", font = "frame.font",
+     turn = "frame.turn", textScale = "frame.textSize", textColor = "frame.textColor", tint = "frame.color", formats = "frame.text",
+ }
+>A.SHOWN = { { "always", "Always" }, { "target", "With a target" }, { "combat", "In combat" }, { "group", "In a group" }, { "content", "When it has something to show" } }
+<A.SHOWN = { { "always", "Always" }, { "target", "With a target" }, { "combat", "In combat" }, { "group", "In a group" } }
+ A.FONTS = { { nil, "The design's font" }, { "Fonts\\FRIZQT__.TTF", "Friz Quadrata" }, { "Fonts\\ARIALN.TTF", "Arial Narrow" },
+             { "Fonts\\MORPHEUS.TTF", "Morpheus" }, { "Fonts\\SKURRI.TTF", "Skurri" } }
+ 
+@file Addon/Render.lua|changed|2|2
+@@ 1132|1132
+     local group = type(p.group) == "string" and p.group:lower() or nil
+     local count = tonumber(p.count) or 0
+     if group and count > 0 then
+>        local gap, column = 4, math.max(1, math.min(40, math.floor(tonumber(p.column) or 5)))
+<        local gap = 4
+         local holder
+         if group == "raid" then holder = GroupContainer(layout, p, "raid")
+         elseif group == "party" then holder = GroupContainer(layout, p, "party") end
+@@ 1140|1140
+             local remap, cellUnit = CellRemap(group, i)
+             if remap then
+                 local col, row = 0, i - 1
+>                if group == "raid" then col, row = math.floor((i - 1) / column), (i - 1) % column end
+<                if group == "raid" then col, row = math.floor((i - 1) / 5), (i - 1) % 5 end
+                 BuildOne(layout, p, index, cellUnit, i, col * ((p.w or 100) + gap), row * ((p.h or 100) + gap), remap, holder)
+             end
+         end
+@file Addon/Skins.lua|changed|143|0
+@@ 168|168
+         end
+         return
+     end
++    local bw, bh = t:GetWidth(), t:GetHeight()
++    if not bw or bw <= 0 or not bh or bh <= 0 then return end
++    local out = f.FormalizeOut
++    if out then bw, bh = bw + out[1] + out[3], bh + out[2] + out[4] end
+     local sx, sy = bw / math.max(1, p.w or bw), bh / math.max(1, p.h or bh)
+     local up = 0
+     if p.stretch == "scroll" then
+@@ 230|226
+ local G = {}          -- the generic reskin (part 2)
+ K.Generic = G
+ 
++-- The design's background covers the window and the room its eight border pieces (corners, sides, top,
++-- bottom) took: those pieces are never drawn again, the background reaches out over their place.
++function K.Cover(f, t)
++    local l, r, tp, b = 0, 0, 0, 0
++    if not t.FormalizeWindow and S.Style and S.Style.Outset then
++        local spec = G.SPECIAL[t.GetName and t:GetName() or ""] or {}
++        local af = spec.frame and type(rawget(t, spec.frame)) == "table" and rawget(t, spec.frame) or nil
++        l, tp, r, b = S.Style.Outset(t, G.Pieces(t, af))
++    end
++    f.FormalizeOut = { l, tp, r, b }
+     f:ClearAllPoints()
++    f:SetPoint("TOPLEFT", t, "TOPLEFT", -l, tp)
++    f:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", r, -b)
++end
++
++function K.Attach(f)
+     local t = f.FormalizeSkinTarget
+     if not f.FormalizeSkinOn or not t then return end
+     if owners[t] and owners[t] ~= f and owners[t].FormalizeSkinOn then return end
+@@ 257|238
+     local ok = pcall(function()
+         if f:GetParent() ~= t then f:SetParent(t) end
+         f:SetScale(1)
++        K.Cover(f, t)
++        f:SetFrameStrata(t:GetFrameStrata())
++        Level(f, t)
++    end)
+     f.FormalizeOn = true
+     f:Show()
+     -- a Formalize window: its plain style-kit panel steps aside for the design
+@@ 292|269
+     end)
+     t:HookScript("OnSizeChanged", function(self)
+         local owner = owners[self]
++        if owner and owner.FormalizeSkinOn and owner:GetParent() == self then
++            if not InCombatLockdown() or not owner:IsProtected() then pcall(K.Cover, owner, self) end
++            K.Layout(owner)
++        end
++    end)
++end
++
++-- The skin parent is in use (design on, not turned off in the settings).
++function K.Enable(f)
++    f.FormalizeSkinOn = true
++    local t = f.FormalizeSkinTarget or K.Target(f)
++    if not t then
++        pending[f] = true
++        return
++    end
++    pending[f] = nil
++    f.FormalizeSkinTarget = t
++    Hook(f, t)
++    if not owners[t] or not owners[t].FormalizeSkinOn then owners[t] = f end
++    if owners[t] == f and t:IsShown() then K.Attach(f) end
++end
++
++-- Not in use: back on the page, hidden, the window's art restored.
++function K.Disable(f)
++    f.FormalizeSkinOn = false
+     f.FormalizeOn = false
+     pending[f] = nil
+     local t = f.FormalizeSkinTarget
+@@ 373|325
+     -- popups inside other windows, and loot rolls
+     "CommunitiesFrame.GuildMemberDetailFrame", "GuildMemberDetailFrame", "GroupLootFrame1", "GroupLootFrame2",
+     "GroupLootFrame3", "GroupLootFrame4", "GroupLootHistoryFrame", "LootHistoryFrame", "BonusRollFrame",
++    "OpenMailFrame", "FriendsFriendsFrame", "AddFriendFrame", "GuildInfoFrame",
++    -- everything else the client can open (names a client doesn't have are skipped)
++    "LegacySystemFrame", "FlightMapFrame", "TransmogFrame", "WardrobeFrame", "StackSplitFrame", "TimeManagerFrame", "StopwatchFrame",
++    "LFGListInviteDialog", "LFGInvitePopup", "LFGListApplicationDialog", "LFGDungeonReadyStatus", "RolePollPopup", "QueueStatusFrame", "TalkingHeadFrame",
++    "GhostFrame", "TicketStatusFrame", "PlayerChoiceFrame", "WeeklyRewardsFrame", "ChallengesKeystoneFrame", "ItemUpgradeFrame",
++    "ItemInteractionFrame", "ArchaeologyFrame", "SocialUIFrame", "DelvesDifficultyPickerFrame", "DelvesCompanionConfigurationFrame",
++    "HousingDashboardFrame", "ProfessionsCustomerOrdersFrame", "ProfessionsBookFrame", "InspectRecipeFrame", "GearManagerPopupFrame",
++    "MacroPopupFrame", "CommunitiesAddDialog", "CommunitiesCreateCommunityDialog", "CommunitiesSettingsDialog", "CommunitiesGuildLogFrame",
++    "CommunitiesGuildNewsFiltersFrame", "CommunitiesAvatarPickerDialog", "ClassTalentLoadoutImportDialog", "ClassTalentLoadoutEditDialog",
++    "ClassTalentLoadoutCreateDialog", "CalendarViewHolidayFrame", "CalendarViewEventFrame", "CalendarViewRaidFrame", "CalendarCreateEventFrame",
++    "CalendarEventPickerFrame", "AuctionHouseMultisellProgressFrame", "BattleTagInviteFrame", "RecruitAFriendFrame", "SplashFrame",
++    "WorldStateScoreFrame", "PVPMatchResults", "PVPMatchScoreboard", "BattlefieldFrame", "ArenaFrame", "MinigameFrame", "GuildRegistrarFrame",
++    "GuildControlUI", "TutorialFrame", "WorldMapQuestDetailFrame", "ReputationDetailFrame", "TokenFramePopup", "KeyringFrame",
++    "EquipmentFlyoutFrame", "LootFrameTutorial", "EventTraceFrame", "UIOptionsFrame", "AudioOptionsFrame", "WhoFrameDialog" }
++G.TOOLTIPS = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefShoppingTooltip1",
++    "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "FriendsTooltip" }
++-- Per window: frame = the child holding the window's art and title/close (the map keeps its
++-- canvas: only that child is stripped), walk = false (don't reskin the content), extra = a
++-- function finishing the window (G.WorldMap).
+ -- (the flight master's window: its points and the map stay the game's; FlightMap.lua draws the map)
+ G.SPECIAL = { WorldMapFrame = { frame = "BorderFrame", walk = false, extra = "WorldMap" }, TaxiFrame = { walk = false } }
+ 
+@@ 591|524
+ -- Decoration textures of a plain container (by name; anonymous textures may be content).
+ local DECOR = { "bg", "background", "border", "frame", "corner", "edge", "divider", "streak", "inset", "shadow",
+     "trim", "ornament", "filigree", "backdrop", "tile", "header", "top", "bottom", "left", "right", "middle" }
++-- Unnamed art is known by its picture: the parts the game builds its frames from.
++local ART_FILES = { "nineslice", "ui-frame", "uiframe", "ui%-background", "framegeneral", "parchment", "questbg", "scrollframe%-border", "tooltip%-border",
++    "dialogframe", "dialogbox", "corner", "marble", "stonebackground", "woodframe", "metalframe", "tilestreak", "insetframe", "divider", "filigree",
++    "%-border", "border%-", "_border", "%-bg", "bg%-", "_bg", "backgroundtile", "%-background", "background%-", "shadow" }
++local function ArtFile(r)
++    local s = ""
+     for _, get in ipairs({ "GetAtlas", "GetTexture" }) do
++        if r[get] then
++            local ok, v = pcall(r[get], r)
++            if ok and type(v) == "string" and not (issecretvalue and issecretvalue(v)) then s = s .. " " .. v:lower() end
++        end
++    end
++    if s == "" or s:find("icon", 1, true) or s:find("portrait", 1, true) or s:find("highlight", 1, true) then return false end
++    for _, w in ipairs(ART_FILES) do if s:find(w) then return true end end
++    return false
++end
++G.ArtFile = ArtFile
++local function IsDecor(r)
++    local Y = St()
++    local last = (Y.DebugName(r):match("([^%.]+)$") or ""):lower()
++    if Y.IsIcon(r) then return false end
++    if last == "" or last:find("anon", 1, true) or last:find("^%$") or last:find("^0x") or last:find("^%x+$") then return ArtFile(r) end
++    for _, w in ipairs(DECOR) do
++        if last:find(w, 1, true) then return true end
++    end
++    return false
++end
++
+ -- Text the game wrote for its parchment (nearly black) would vanish on a dark kit: it takes the
+ -- kit's text colour, and again whenever the game sets it dark. Every other colour stays.
+ local inkHooked = setmetatable({}, weak)
+@@ 883|789
+         for i = 1, 4 do list[#list + 1] = rawget(bc, "Button" .. i) end
+     end
+     local seen = {}
++    for _, b in ipairs(list) do
++        if type(b) == "table" and b.GetObjectType and not seen[b] and not IsOurs(b) then
++            seen[b] = true
++            G.SkinWidget(b, "button", kit)
++        end
++    end
++end
++
+ ---------------------------------------------------------------------------
+ -- World map: only the kit panel and the map itself remain
+ ---------------------------------------------------------------------------
+@@ 1263|1161
+     end
+ end
+ 
++-- The extra action and zone ability buttons: the ornament behind them goes, the button takes the kit's slot.
++function G.ExtraButtons()
+     if not G.on then return end
+     local Y, kit = St(), G.Kit()
++    local list = { Resolve("ExtraActionButton1") }
++    local zone = Resolve("ZoneAbilityFrame")
++    if zone then
++        for _, k in ipairs({ "Style", "SpellButton" }) do
++            local o = rawget(zone, k)
++            if type(o) == "table" then if k == "Style" then Y.StripRegion(o, SCOPE) else list[#list + 1] = o end end
++        end
++    end
++    for _, b in ipairs(list) do
++        local style = rawget(b, "style") or rawget(b, "Style")
++        if type(style) == "table" then Y.StripRegion(style, SCOPE) end
++        if not (InCombatLockdown() and IsProtected(b)) then G.SkinWidget(b, "slot", kit) end
++    end
++end
++
++-- Hooks every window / tooltip / menu that exists now.
++function G.HookAll()
++    for _, n in ipairs(G.WINDOWS) do
++        local f = Resolve(n)
++        if f then G.Track(f) end
++    end
++    pcall(G.ScanLegacy)
++    for _, n in ipairs(G.TOOLTIPS) do
++        local t = Resolve(n)
+         if t then pcall(G.Tooltip, t) end
+     end
+     pcall(G.MirrorTimers)
+     G.HookToasts()
+     G.HookMenus()
++    pcall(G.ExtraButtons)
++end
++
++-- After every change of the designs in use: on, off, or another kit.
++function G.Refresh()
++    local Y = St()
++    if not Y then return end
++    local on = Y.InUse()
++    if on then
++        Y.Resume(SCOPE)
++        local kit = G.Kit()
++        local changed = not G.on or kit ~= G.lastKit
++        G.on = true
++        G.lastKit = kit
++        G.HookAll()
+         if changed then
+             for win in pairs(tracked) do
+                 if win:IsShown() then pcall(G.Reskin, win) end
+@file Addon/Style.lua|changed|41|0
+@@ 708|708
+         if last:find(w, 1, true) then return true end
+     end
+     for _, get in ipairs({ "GetTextureFilePath", "GetTexture" }) do
++        if r[get] then
++            local ok, t = pcall(r[get], r)
++            if ok and type(t) == "string" then
++                local tl = t:lower()
++                if tl:find("interface[\\/]icons") or tl:find("portrait") or tl:find("minimap") then return true end
++            end
++        end
++    end
++    if r.GetAtlas then
++        local ok, a = pcall(r.GetAtlas, r)
++        if ok and type(a) == "string" and a:lower():find("icon", 1, true) then return true end
++    end
++    return false
++end
++
++local function HookAlpha(o)
++    if alphaHooked[o] or not hooksecurefunc or not o.SetAlpha then return end
++    alphaHooked[o] = true
++    pcall(hooksecurefunc, o, "SetAlpha", function(self, a)
++        if stripped[self] and a ~= 0 then self:SetAlpha(0) end
++    end)
++end
++
++-- One region or frame to alpha 0 (remembering its alpha; kept at 0 when Blizzard sets it again).
++function Y.StripRegion(o, scope)
++    if type(o) ~= "table" or not o.SetAlpha or own[o] then return end
++    scope = scope or "own"
++    if not ScopeOn(scope) then return end
++    if not stripped[o] then
++        local ok, a = pcall(function() return o:GetAlpha() end)
++        stripped[o] = { alpha = ok and a or 1, scope = scope }
++    end
++    HookAlpha(o)
++    pcall(o.SetAlpha, o, 0)
++end
++
++function Y.IsStripped(o) return stripped[o] ~= nil end
++
++-- Gives one stripped region its own alpha back.
++function Y.Unstrip(o)
++    local s = stripped[o]
+     if not s then return end
+     stripped[o] = nil
+     pcall(o.SetAlpha, o, s.alpha or 1)

@@ -1,0 +1,28 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Fx001572",
+      "level": "effect",
+      "kind": "effect",
+      "name": "Warning",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "anim.logic": "if~target~casting~~loop~1000~combat;and~target~hostile~~loop~1000~combat",
+        "anim.trigger": "logic",
+        "effect.kind": "flash",
+        "effect.region": "bound",
+        "fx.low": "35"
+      },
+      "children": []
+    }
+  ]
+}

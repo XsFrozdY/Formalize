@@ -1,0 +1,2545 @@
+@file Designer/Anim/Logic.cpp|changed|115|0
+@@ 1|1
++#include "Anim/Logic.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include <algorithm>
+ 
++namespace fz::logic {
++
++const char* Statements(bool first) {
++    return first ? "if=If"
++                 : "and=And,or=Or,nand=Nand (not both),nor=Nor (neither),xor=Xor (one of them),xnor=Xnor (both or neither),"
++                   "thenif=Then if,elseif=Else if,else=Else then,if=If (a new rule)";
++}
++const char* Whoms() {
++    return "player=Self,this=The unit shown here,target=Target,targettarget=Target of target,focus=Focus,pet=Pet,mouseover=Mouseover,party=Anyone in the party,raid=Anyone in the raid,boss=Any boss";
++}
++const char* Triggers() {
++    return "combat=In combat,casting=Casting,channeling=Channeling,running=Running,exists=There is one,dead=Dead,lowhealth=Low health,fullhealth=Full health,"
++           "lowpower=Low resource,fullpower=Full resource,buff=Has buff,debuff=Has debuff,friendly=Friendly,hostile=Hostile,isplayer=Is a player,"
++const char* Durations() {
++    return "once=Run once,oncestop=Run once and stop at,forever=Forever,loop=Loop,looptime=Loop until (time),looptrigger=Loop until (trigger)";
++}
++bool WantsText(const std::string& t) { return t == "casting" || t == "channeling" || t == "buff" || t == "debuff" || t == "command"; }
++const wchar_t* TextLabel(const std::string& t) { return t == "command" ? L"Command name" : t == "buff" || t == "debuff" ? L"Its name (empty = any)" : L"Spell (empty = any)"; }
++bool WantsTime(const std::string& d) { return d == "oncestop" || d == "looptime"; }
++bool WantsUntil(const std::string& d) { return d == "looptrigger"; }
++
++static std::string Known(const char* list, const std::string& v) {
+     std::string first;
++    for (auto& e : Split(list, ',')) {
++        const std::string k = e.substr(0, e.find('='));
++        if (first.empty()) first = k;
++        if (k == v) return v;
++    }
++    return first;
++}
++static std::wstring Label(const char* list, const std::string& v) {
++    for (auto& e : Split(list, ',')) if (const size_t eq = e.find('='); e.substr(0, eq) == v) return Widen(e.substr(eq + 1));
+     return Widen(v);
+ }
+ 
++Stack Clean(Stack s, bool first) {
++    s.statement = Known(Statements(first), s.statement);
++    s.whom = Known(Whoms(), s.whom);
++    s.trigger = Known(Triggers(), s.trigger);
++    s.duration = Known(Durations(), s.duration);
++    s.until = Known(Triggers(), s.until);
++    s.ms = std::clamp(s.ms, 0.0, 86400000.0);
++    for (char& c : s.text) if (c == '|' || c == '~' || c == ';' || c == '"' || c == '\\' || (unsigned char)c < 32) c = ' ';
++    s.text = WantsText(s.trigger) ? Trim(s.text) : "";
++    if (s.text.size() > 80) s.text.resize(80);
++    return s;
++}
++
++std::vector<Stack> Read(const std::string& prop) {
++    FZ_TRACE();
++    std::vector<Stack> out;
++    for (const std::string& part : Split(prop, ';')) {
++        const std::vector<std::string> f = Split(part, '~');
++        if (f.size() < 5) continue;
++        Stack s;
++        s.statement = f[0]; s.whom = f[1]; s.trigger = f[2]; s.text = f[3]; s.duration = f[4];
++        if (f.size() > 5) s.ms = ParseNumber(f[5], 1000);
++        if (f.size() > 6 && !f[6].empty()) s.until = f[6];
++        out.push_back(Clean(s, out.empty()));
++        if (out.size() >= 200) break;
++    }
++    return out;
++}
++
++std::string Write(const std::vector<Stack>& stacks) {
++    FZ_TRACE();
+     std::string out;
++    bool first = true;
++    for (const Stack& q : stacks) {
++        const Stack s = Clean(q, first);
++        first = false;
++        out += (out.empty() ? "" : ";") + s.statement + "~" + s.whom + "~" + s.trigger + "~" + s.text + "~" + s.duration + "~" + FormatNumber(s.ms, 0) + "~" + s.until;
++    }
++    return out;
++}
++
++int Evaluate(const std::vector<Stack>& v, const std::function<bool(int)>& is) {
++    FZ_TRACE();
++    int plays = -1;          // the last stack of the first branch that is true
++    bool any = false;        // a branch of this rule was true already
++    bool cur = false;        // the branch being read
++    int last = -1;
++    auto close = [&] { if (cur && plays < 0) plays = last; any = any || cur; };
++    for (int i = 0; i < (int)v.size(); ++i) {
++        const std::string& s = v[(size_t)i].statement;
++        if (i == 0 || s == "if") { if (i) close(); any = false; cur = is(i); }
++        else if (s == "elseif") { close(); cur = !any && is(i); }
++        else if (s == "else") { close(); cur = !any; }
++        else {
++            const bool b = is(i);
++            if (s == "and" || s == "thenif") cur = cur && b;
++            else if (s == "or") cur = cur || b;
++            else if (s == "nand") cur = !(cur && b);
++            else if (s == "nor") cur = !(cur || b);
++            else if (s == "xor") cur = cur != b;
++            else cur = cur == b;
++        }
++        last = i;
++    }
++    if (!v.empty()) close();
++    return plays;
++}
++
++std::wstring Describe(const std::vector<Stack>& v) {
++    FZ_TRACE();
++    std::wstring s;
++    for (size_t i = 0; i < v.size() && i < 8; ++i) {
++        const Stack& q = v[i];
++        std::wstring st = Label(Statements(i == 0), q.statement);
++        if (const size_t p = st.find(L" ("); p != std::wstring::npos) st.resize(p);
++        s += (i ? L", " : L"") + st;
++        if (q.statement != "else") s += L" " + Label(Whoms(), q.whom) + L": " + Label(Triggers(), q.trigger) + (q.text.empty() ? L"" : L" " + Widen(q.text));
++        if (i + 1 == v.size() || v[i + 1].statement == "elseif" || v[i + 1].statement == "else" || v[i + 1].statement == "if") s += L" \u2192 " + Label(Durations(), q.duration);
++    }
++    if (v.size() > 8) s += L", \u2026";
++    return s;
++}
++
++} // namespace fz::logic
+@file Designer/Anim/Logic.h|changed|38|0
+@@ 1|1
++// The logic trigger builder (checklist 1.13): stacks of Statement, Whom, Trigger and Duration that say
++// when a timeline or an Effect plays. Kept on the item as "anim.logic", used when it plays "logic":
++//   statement~whom~trigger~text~duration~ms~until;statement|...
++// The game side is the addon's Logic.lua, with the same words and the same rules (Evaluate below).
++#pragma once
+ #include "Doc/Node.h"
+ #include <functional>
+ #include <string>
+ #include <vector>
++
++namespace fz::logic {
++
++struct Stack {
++    std::string statement = "if", whom = "player", trigger = "combat", text, duration = "loop";
++    double ms = 1000;               // "stop at" and "until" a time
++    std::string until = "combat";   // "until" a trigger (of the same Whom)
++};
++
++const char* Statements(bool first);   // "value=Label,..."; the first stack always begins with If
++const char* Whoms();
++const char* Triggers();
++const char* Durations();
++bool WantsText(const std::string& trigger);        // a spell, buff or command name
++const wchar_t* TextLabel(const std::string& trigger);
++bool WantsTime(const std::string& duration);
++bool WantsUntil(const std::string& duration);
++constexpr int kMany = 5;              // more stacks than this: a warning about speed
++
++std::vector<Stack> Read(const std::string& prop);
++std::string Write(const std::vector<Stack>& stacks);
++// Only words the addon knows (an unknown one becomes the first of its list) and plain text.
++Stack Clean(Stack s, bool first);
++
++// Which stack's duration counts now (-1: nothing plays). is(i): whether stack i's trigger is true.
++//   if            begins a branch                         and, or, nand, nor, xor, xnor   join the one before
++//   thenif        only while what came before is true     elseif   when no branch before it is
++//   else          when no branch before it is
++int Evaluate(const std::vector<Stack>& stacks, const std::function<bool(int)>& is);
++
++std::wstring Describe(const std::vector<Stack>& stacks);   // "if you are in combat and ... : loop"
++
++} // namespace fz::logic
+@file Designer/Anim/Trigger.cpp|changed|1|0
+@@ 1|1
+ #include "Anim/Trigger.h"
++#include "Anim/Logic.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ 
+@file Designer/Data/EffectParams.cpp|changed|2|0
+@@ 186|186
+ particles,burst,sparks|fx.gravity|Gravity|num|-4000;4000;1;40;px/s2|
+ particles,burst|fx.drag|Resistance|num|0;100;1;10;%|
+ particles,burst|fx.kind|Particle type|choice|soft=Faded sphere,circle=Circle,star=Star,square=Square,streak=Line|
++particles,burst,sparks,rain|fx.graphic|Own graphic (Support Effect)|support||
+ particles,burst|fx.size0|Birth size|num|0;400;0.5;4;px|
+ particles,burst|fx.size1|Death size|num|0;400;0.5;1;px|
+ particles,burst|effect.color|Birth color|color|#FFF2B0|
+@@ 302|301
+         else if (type == "color") { p.kind = Kind::Color; p.sdef = spec; }
+         else if (type == "centre") { p.kind = Kind::Centre; p.lo = -200; p.hi = 300; p.step = 0.5; p.def = 50; p.unit = L"%"; }
+         else if (type == "component") p.kind = Kind::Component;
++        else if (type == "support") p.kind = Kind::Support;
+         for (const std::string& k : Split(f[0], ',')) {
+             out[k].push_back(p);
+             if (p.kind == Kind::Centre) {   // two numbers under the picture
+@file Designer/Data/EffectParams.h|changed|1|0
+@@ 16|16
+     Color,
+     Centre,     // fx.cx / fx.cy in % of the Component's box: a picture to click and drag in
+     Component,  // the ID of another Component
++    Support,    // the ID of a Support Effect of the same Component (its shape is the graphic)
+ };
+ 
+ struct Param {
+@file Designer/Export/FxBake.cpp|changed|298|0
+@@ 1|1
++#include "Export/FxBake.h"
+ #include "Anim/Keyframes.h"
+ #include "Anim/Pose.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Data/EffectParams.h"
++#include "Doc/LookFx.h"
+ #include "Export/GameSupport.h"
+ #include "Render/FxRender.h"
+ #include "Render/RolePreview.h"
+ #include "Render/ShapeGeo.h"
++#include "Render/Vectorize.h"
+ #include "Tools/Transform.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <map>
+ 
++namespace fz::fxbake {
++
++namespace {
++
+ std::string KindOf(const Node* fx) {
+     std::string k = fx->Prop("effect.kind", "glow");
+     return k == "glow.outer" || k == "glow.inner" ? "glow" : k;
+ }
++bool Pooled(const std::string& k) { return k == "particles" || k == "burst" || k == "sparks" || k == "rain"; }
++// Effects that only add something, so they fit over whatever the game draws there.
++bool Adds(const Node* fx) {
+     const std::string k = KindOf(fx);
++    if (k == "gen.stroke") return fxp::Str(fx, "fx.style") == "original";
++    if (k == "beam") return fxp::On(fx, "fx.over");
++    if (k == "glow") return fxp::Str(fx, "fx.composite") == "above";
++    for (const char* a : { "shadow", "lightning", "shine", "trail", "fractal", "gen.gradient" }) if (k == a) return true;
+     return false;
+ }
++// Roles the game fills with something of its own (a face, a map, icons): the drawn shape is only their place.
++bool GameDraws(const Node* c) { return rolepreview::Filled(c); }
++bool SameTrigger(const anim::Trigger& a, const anim::Trigger& b) { return a.mode == b.mode && a.event == b.event && a.spell == b.spell && a.command == b.command && a.logic == b.logic; }
++
++// One round of an Effect in ms: 0 = it stands still. `ends` = it comes back to where it began.
++double Round(const Node* fx, bool& ends) {
+     const std::string k = KindOf(fx);
++    auto N = [&](const char* key) { return fxp::Num(fx, key, 0); };
++    auto per = [](double times) { times = std::fabs(times); return times < 1e-4 ? 0.0 : 1000 / times; };
++    ends = true;
++    if (k == "wave") { const std::string t = fxp::Str(fx, "fx.type"); if (t == "noise" || t == "smooth") { ends = false; return per(N("fx.speed")) > 0 ? 2400 : 0; } return per(N("fx.speed")); }
++    if (k == "ripple") return per(N("fx.speed"));
++    if (k == "twirl") return per(N("fx.turn"));
++    if (k == "huesat") return per(N("fx.cycle"));
++    if (k == "gen.stroke") return per(N("fx.travel"));
++    if (k == "trail") return per(N("fx.speed") * std::max(1.0, std::floor(N("fx.count"))));
++    if (k == "beam") return fxp::On(fx, "fx.auto") ? per(N("fx.speed")) : 0;
++    if (k == "lightning") return N("fx.speed") > 0 ? 12000 / N("fx.speed") : 0;
++    if (k == "noise") return N("fx.fps") > 0 ? 8000 / N("fx.fps") : 0;
++    if (k == "displace" || k == "fractal") { ends = false; return std::fabs(N("fx.speed")) > 1e-4 ? 2400 : 0; }
++    if (k == "wipe" || k == "dissolve" || k == "iris" || k == "blinds") return fxp::On(fx, "fx.auto") ? 2 * (std::max(0.001, N("fx.duration")) + N("fx.hold")) * 1000 : 0;
++    if (k == "shine") return (1 / std::max(0.05, N("effect.speed") / 100) + N("fx.pause")) * 1000;
++    return 0;
++}
++
++// The moments of one round a picture is made at.
++std::vector<double> Moments(const std::vector<const Node*>& moving, double total, int most) {
+     std::vector<double> t;
++    auto even = [&](double a, double b, int n) { for (int i = 0; i < n; ++i) t.push_back(a + (b - a) * i / n); };
++    if (total <= 0) return { 0 };
++    if (moving.size() == 1) {
++        const Node* fx = moving[0];
+         const std::string k = KindOf(fx);
++        if (k == "lightning") { even(0, total, 12); for (double& v : t) v += 0.5; return t; }
++        if (k == "noise") { even(0, total, 8); for (double& v : t) v += 0.5; return t; }
++        if (k == "shine") {
++            const double go = 1000 / std::max(0.05, fxp::Num(fx, "effect.speed", 0) / 100);
++            even(0, std::min(go, total), std::clamp((int)(go / 33), 8, most - 1));
++            if (total > go + 1) t.push_back(go + 0.5);
++            return t;
++        }
++        if (k == "wipe" || k == "dissolve" || k == "iris" || k == "blinds") {   // there, and the same pictures back
++            const double dur = std::max(1.0, fxp::Num(fx, "fx.duration", 0) * 1000), hold = fxp::Num(fx, "fx.hold", 0) * 1000;
++            const int n = std::clamp((int)(dur / 33), 6, most - 1);
++            t.push_back(0);
++            for (int i = 1; i < n; ++i) t.push_back(hold + dur * i / n);
++            t.push_back(hold + dur);
++            for (int i = 1; i < n; ++i) t.push_back(2 * hold + dur + dur * i / n);
++            return t;
++        }
++    }
++    even(0, total, std::clamp((int)std::lround(total / 40), 2, most));
++    return t;
++}
++
++// What has to lie over `was` to look like `now`, as little of it as will do. False: it can't be done
++// (something is taken away).
++bool Over(const fxr::Img& now, const fxr::Img& was, fxr::Img& out) {
++    out = fxr::Img(now.w, now.h);
++    size_t bad = 0, all = 0;
++    for (size_t p = 0; p + 3 < now.px.size(); p += 4) {
++        const float* f = &now.px[p];
++        const float* b = &was.px[p];
++        if (f[3] < 0.01f && b[3] < 0.01f) continue;
++        ++all;
++        float far_ = 0;
++        for (int c = 0; c < 4; ++c) far_ = std::max(far_, std::fabs(f[c] - b[c]));
++        if (far_ < 0.012f) continue;
++        double a = 0;
++        if (b[3] < 0.97f) a = (f[3] - b[3]) / (1 - b[3]);
++        if (f[3] < b[3] - 0.03f) { ++bad; continue; }
+         for (int c = 0; c < 3; ++c) {
++            const double B = b[3] < 0.97f ? b[c] / std::max(0.01f, b[3]) : b[c], F = b[3] < 0.97f ? f[c] / std::max(0.01f, f[3]) : f[c];
++        a = std::clamp(a, 0.0, 1.0);
++        float* o = &out.px[p];
++        o[3] = (float)a;
++        for (int c = 0; c < 3; ++c) o[c] = (float)std::clamp(f[c] - (1 - a) * b[c], 0.0, a);
++    }
++    return bad * 200 <= all;
++}
++
++// Where along the box a bar's fill has got to at each value.
++void FillPath(const Node* comp, Steps& s) {
++    std::vector<Vec2> p = comp->shape->barPath;
++    const Rect b = comp->shape->Bounds();
++    if (p.size() < 2) p = { { b.l, b.Center().y }, { b.r, b.Center().y } };
++    const Vec2 go = p.back() - p.front();
++    s.vertical = std::fabs(go.y) > std::fabs(go.x);
++    s.reverse = s.vertical ? go.y < 0 : go.x < 0;   // up, or to the left
+     double len = 0;
++    std::vector<double> at{ 0 };
++    for (size_t i = 1; i < p.size(); ++i) at.push_back(len += Dist(p[i - 1], p[i]));
++    if (len <= 0) len = 1;
++    double most = 0;
++    s.path.push_back({ 0, 0 });
++    for (int k = 0; k <= 20; ++k) {
++        const double d = len * k / 20;
++        size_t i = 1;
++        while (i + 1 < p.size() && at[i] < d) ++i;
++        const Vec2 q = Lerp(p[i - 1], p[i], (d - at[i - 1]) / std::max(1e-9, at[i] - at[i - 1]));
++        double v = s.vertical ? (q.y - s.box.t) / s.box.H() : (q.x - s.box.l) / s.box.W();
++        if (s.reverse) v = 1 - v;
++        most = std::max(most, std::clamp(v, 0.0, 1.0));
++        s.path.push_back({ k == 20 ? 0.998 : std::max(0.002, k / 20.0), most });
++    }
++    s.path.push_back({ 1, 1 });
++}
++
+ } // namespace
+ 
++Way WayOf(const Node* fx, std::wstring* why) {
++    FZ_TRACE();
++    auto no = [&](const wchar_t* w) { if (why) *why = w; return Way::None; };
+     const std::string k = KindOf(fx);
+     const Node* c = fx->parent;
++    if (!c || c->level != Level::Component) return no(L"an Effect plays on the Component it sits in");
++    if (gamesupport::PlayableKind(k)) return Way::Live;
++    if (!c->shape || c->shape->points.size() < 2) return no(L"its Component has no shape");
++    if (Pooled(k)) return Way::Particles;
++    if (c->Prop("role") == "text") return no(L"the game writes a text's letters itself; put the Effect on a shape behind it");
++    if (k == "matte") { if (fxp::Str(fx, "fx.layer").empty()) return no(L"it has no Matte Component yet"); }
++    if (k == "posterizetime") return Way::Steps;
++    if (GameDraws(c) && !Adds(fx)) return no(L"the game draws this Component's picture itself; only Effects that add something fit on it");
++    if ((k == "glow" || k == "shadow") && !Moved(fx) && !c->action && anim::TriggerOf(fx).mode == "always" && !anim::HasOwnKeys(fx) && !anim::HasPointKeys(c)) {
+         for (auto& o : c->children)
++            if (o.get() != fx && o->level == Level::Effect && o->visible && !o->support && !gamesupport::PlayableKind(KindOf(o.get())) && !Pooled(KindOf(o.get())) &&
++                ((KindOf(o.get()) != "glow" && KindOf(o.get()) != "shadow") || Moved(o.get()))) return Way::Steps;
++        return Way::Look;
++    }
++    return Way::Steps;
++}
++
++Baked Bake(const Document& doc, const Node* comp, int most) {
++    FZ_TRACE();
++    Baked out;
++    std::vector<const Node*> steps;
++    for (const Node* fx : fxr::Active(comp)) {
++        const Way w = WayOf(fx);
++        if (w == Way::Steps) steps.push_back(fx);
++        if (w != Way::Particles) continue;
++        Particles p;
++        p.trigger = anim::TriggerOf(fx);
++        p.kind = KindOf(fx);
++        const std::string b = fxp::Str(fx, "fx.blend");
++        p.blend = p.kind != "rain" && (b == "add" || b == "screen") ? "ADD" : "BLEND";
++        p.clip = fx->PropBool("effect.clip", false);
++        p.look = p.kind == "sparks" || (p.kind == "rain" && fxp::Str(fx, "fx.type") == "rain") ? "streak" : p.kind == "rain" ? "soft" : fxp::Str(fx, "fx.kind");
++        if (const std::string id = fxp::Str(fx, "fx.graphic"); !id.empty())
++            for (auto& c : comp->children) if (c->id == id && c->support && c->shape && c->shape->points.size() >= 2) { p.graphic = c.get(); p.look = "own"; }
++        auto put = [&](const char* name, double v) { p.fields += (p.fields.empty() ? "" : ",") + std::string(name) + "=" + FormatNumber(v, 3); };
++        for (const auto& q : fxp::For(p.kind))
++            if (q.kind == fxp::Kind::Number || q.kind == fxp::Kind::Angle) put(q.key.substr(q.key.rfind('.') + 1).c_str(), fxp::Num(fx, q.key, 0));
++        if (p.kind == "rain") put("snow", fxp::Str(fx, "fx.type") == "snow");
++        auto colour = [&](const char* a, const std::string& key) { const Color c = Color::Hex(fxp::Str(fx, key), Color::Rgb(0xFFFFFF)); const std::string n = a; put((n + "r").c_str(), c.r); put((n + "g").c_str(), c.g); put((n + "b").c_str(), c.b); };
++        colour("a", "effect.color");
++        colour("b", p.kind == "rain" ? "effect.color" : "fx.colorb");
++        put("strength", fx->PropNum("opacity", 100) / 100);
++        const Rect box = comp->shape->Bounds();
++        put("w", box.W()); put("h", box.H());
++            FillPath(comp, s);
++        out.particles.push_back(p);
++    }
++    if (steps.empty()) return out;
++
++    // One set of pictures per trigger: what always plays, and that with what starts then.
++    std::vector<anim::Trigger> triggers;
++    std::vector<const Node*> always;
++    for (const Node* fx : steps) {
++        const anim::Trigger t = anim::TriggerOf(fx);
++        if (t.mode == "always") { always.push_back(fx); continue; }
++        if (std::none_of(triggers.begin(), triggers.end(), [&](const anim::Trigger& o) { return SameTrigger(o, t); })) triggers.push_back(t);
++    }
++    if (!always.empty()) triggers.insert(triggers.begin(), anim::Trigger{});
++
++    const auto bounds = [](const Node* n) { return transform::Box(n); };
+     fxr::Scene sc;
++    sc.bounds = comp->shape->Bounds();
++    const double line = comp->shape->strokeOn ? comp->shape->strokeWidth / 2 : 0;
+     sc.bounds = { sc.bounds.l - line, sc.bounds.t - line, sc.bounds.r + line, sc.bounds.b + line };
++    sc.poseAt = [&](double at) { return anim::PoseAt(comp, at, bounds); };
++    sc.find = [&](const std::string& id) { return const_cast<Document&>(doc).Find(id); };
++    sc.drawOther = [](Gfx& g, const Node* o) { DrawShapeWithLook(g, *o->shape, 1.f, look::Read([o](const std::string& k) { return o->Prop(k); })); };
++
++    for (const anim::Trigger& trig : triggers)
++        for (const bool back : { false, true }) {
++            if (back && !(comp->action && comp->shape->closed && comp->PropBool("bar.bg", true))) continue;
++            std::vector<const Node*> list, moving;
++            bool own = false;
++            for (const Node* fx : steps) {
++                const anim::Trigger t = anim::TriggerOf(fx);
++                if (t.mode != "always" && !SameTrigger(t, trig)) continue;
++                const std::string on = comp->action ? fx->Prop("effect.on", "bar") : "bar";
++                if (on != "both" && (on == "background") != back) continue;
++                list.push_back(fx);
++                own = own || SameTrigger(t, trig);
++            }
++            if (!own) continue;
++            Steps s;
++            s.trigger = trig;
++            s.back = back;
++            // how long one round is
++            bool ends = true, keyed = false;
++            double fps = 0;
+             for (const Node* fx : list) {
+                 const std::string k = KindOf(fx);
++                if (k == "posterizetime") { fps = std::max(0.5, fxp::Num(fx, "fx.fps", 0)); continue; }
++                if (anim::HasOwnKeys(fx)) {
++                    keyed = true;
++                    moving.push_back(fx);
++                    const anim::Mode m = anim::ItemMode(fx);
++                    s.total = std::max(s.total, anim::Length(fx));
++                    if (m == anim::Mode::Once) s.once = true;
++                    continue;
++                }
++                bool e = true;
++                const double r = Round(fx, e);
++                if ((k == "echo" || k == "time.trails") && anim::HasKeys(comp)) { s.sync = true; moving.push_back(fx); s.total = std::max(s.total, anim::Length(comp)); continue; }
++                if (r <= 0) continue;
++                moving.push_back(fx);
++                if (!e) ends = false;
++                if (s.total <= 0) s.total = r;
++                else {   // the shortest time both come round in, up to eight rounds
++                    const double a = std::max(s.total, r), b = std::min(s.total, r);
++                    int best = 1;
++                    double off = 9;
++                    for (int m = 1; m <= 8; ++m) { const double q = a * m / b, d = std::fabs(q - std::round(q)); if (d < off - 0.02) { off = d; best = m; } }
++                    s.total = a * best;
++                }
++            }
++            if (anim::HasPointKeys(comp)) { s.sync = true; s.total = std::max(s.total, anim::Length(comp)); }
++            if (keyed || s.sync) ends = true;
++            std::vector<double> times;
++            if (keyed || s.sync) {
++                const int n = std::clamp((int)std::lround(s.total / 40), 2, most - 1);
++                for (int i = 0; i <= n; ++i) times.push_back(s.total * i / n);
++                s.total += s.total / n;
++            } else times = Moments(moving, s.total, ends ? most : most / 2 + 4);
++            if (fps > 0 && times.size() > 1) {
++                std::vector<double> held;
++                for (double t : times) { const double q = std::floor(t * fps / 1000) * 1000 / fps; if (held.empty() || q > held.back()) held.push_back(q); }
++                times = held;
++            }
++
++            // the pictures
+             double pad = 2;
++            for (double t : times) pad = std::max(pad, fxr::PadOf(comp, list, sc.bounds, sc.poseAt, t));
++            pad = std::min(pad, 500.0);
++            // (the same room left and above; the picture ends on a whole px)
++            s.box = { sc.bounds.l - pad, sc.bounds.t - pad, sc.bounds.l - pad + std::ceil(sc.bounds.W() + 2 * pad), sc.bounds.t - pad + std::ceil(sc.bounds.H() + 2 * pad) };
++            sc.draw = [&](Gfx& g, int, double ms) {
++                Shape shape = anim::ShapeAt(comp, ms);
++                if (comp->action) {
++                    if (back) { shape.fill = shape.fill.Mix(Color::Rgb(0x000000), 0.65f); shape.gradient.type = GradientType::None; }
++                    DrawShape(g, shape, 1.f);
++                } else DrawShapeWithLook(g, shape, 1.f, look::Read([comp](const std::string& k) { return comp->Prop(k); }));
++            };
++            double scale = std::min(2.0, std::sqrt(160000 / std::max(1.0, s.box.W() * s.box.H())));
++            for (int attempt = 0; attempt < 4; ++attempt, scale *= 0.7) {
++                std::vector<fxr::Img> whole, over;
++                bool fits = true;
++                for (double t : times) {
++                    fxr::Img now, was, o;
++                    if (!fxr::Compose(now, comp, list, sc, s.box, scale, t) || !fxr::Compose(was, comp, {}, sc, s.box, scale, t)) { fits = false; break; }
++                    if (fits && !anim::HasPointKeys(comp)) { if (Over(now, was, o)) over.push_back(std::move(o)); else fits = false; } else fits = false;
++                    whole.push_back(std::move(now));
++                }
++                if (whole.empty()) break;
++                s.replace = !fits;
++                s.svg = vectorize::Trace(fits ? over : whole, s.box.W(), s.box.H(), scale, cells);
++                size_t bytes = 0;
++                for (const std::string& v : s.svg) bytes += v.size();
++                if (bytes / s.svg.size() < room) break;   // small enough for the game to load quickly
++            }
++            if (s.svg.empty()) continue;
++            // one that never comes back to its start plays there and back
++            std::vector<std::pair<double, size_t>> play;
++            for (size_t i = 0; i < s.svg.size(); ++i) play.push_back({ times[i], i });
++            if (!ends && play.size() > 2) {
++                const double d = s.total / (double)play.size();
++                for (size_t i = s.svg.size() - 1; i-- > 1;) play.push_back({ d * (double)play.size(), i });
++                s.total = d * (double)play.size();
++            }
++            // the same picture twice is kept once
++            std::map<std::string, int> seen;
++            std::vector<std::string> kept;
++            for (const auto& q : play) {
++                auto it = seen.find(s.svg[q.second]);
++                if (it == seen.end()) { it = seen.emplace(s.svg[q.second], (int)kept.size()).first; kept.push_back(s.svg[q.second]); }
++                if (s.at.empty() || s.at.back().second != it->second) s.at.push_back({ q.first, it->second });
++            }
++            s.svg = kept;
++            s.at.front().first = 0;
++            if (comp->action && !back) FillPath(comp, s);
++            out.steps.push_back(std::move(s));
++        }
++    return out;
++}
++
++} // namespace fz::fxbake
+@file Designer/Export/FxBake.h|changed|50|0
+@@ 1|1
++// Effects for the game: what the Preview draws (Render/FxRender.cpp) at even steps of an Effect's
++// own round, each step traced into vector shapes (Render/Vectorize.cpp). The addon shows one step
++// after the other (FxPlay.lua). A step holds only what the Effect adds, laid over what the game
++// draws, or the whole Component where the Effect takes something away or moves its outline.
++// Particles aren't baked: the addon moves small pictures by the Effect's own numbers.
++#pragma once
+ #include "Anim/Trigger.h"
+ #include "Doc/Document.h"
+ #include <string>
+ #include <vector>
++
++namespace fz::fxbake {
++
++// How an Effect gets into the game.
++enum class Way {
++    Live,        // the addon does it by itself (pulse, flash, fade, spin)
++    Look,        // drawn with its Component (an always-on Glow or Drop shadow on its own)
++    Steps,       // baked pictures
++    Particles,   // moved by the addon
++    None         // it can't be shown on this Component
++};
++Way WayOf(const Node* fx, std::wstring* why = nullptr);
++
++struct Steps {
++    anim::Trigger trigger;
++    bool replace = false;          // instead of the Component's own picture (else over it)
++    bool back = false;             // a bar: its background (else its fill)
++    bool once = false;             // holds its last picture (keyframes that don't loop)
++    bool sync = false;             // follows the Component's own timeline (echoes and trails)
++    Rect box;                      // where the pictures lie, design px
++    double total = 0;              // one round, ms
++    std::vector<std::string> svg;
++    std::vector<std::pair<double, int>> at;   // from this ms on: this picture (0..)
++    // a bar's fill: how far the pictures show at a value; along x or y, 0..1 of `box`
++    bool vertical = false, reverse = false;
++    std::vector<std::pair<double, double>> path;
++};
++struct Particles {
++    anim::Trigger trigger;
++    std::string kind;              // particles, burst, sparks, rain
++    std::string blend;             // ADD or BLEND
++    std::string fields;            // "rate=40,life=1.2,..." numbers only
++    std::string look;              // soft, circle, star, square, streak, own
++    const Node* graphic = nullptr; // a Support Effect's shape
++    bool clip = false;             // only inside the Component's box
++    bool vertical = false, reverse = false;
++    std::vector<std::pair<double, double>> path;
++};
++
++// Everything one Component's Effects need in game.
++struct Baked { std::vector<Steps> steps; std::vector<Particles> particles; };
++Baked Bake(const Document& doc, const Node* comp, int mostPictures = 40);
++
++} // namespace fz::fxbake
+@file Designer/Export/GameSupport.cpp|changed|8|0
+@@ 5|5
+ #include "Core/Trace.h"
+ #include "Anim/Keyframes.h"
+ #include "Anim/Trigger.h"
++#include "Export/FxBake.h"
+ 
+ namespace fz::gamesupport {
+ 
+@@ 19|18
+     Verdict v;
+     const std::string k = fx->Prop("effect.kind", "glow");
+     const anim::Trigger trig = anim::TriggerOf(fx);
++    if (fx->support) { v.how = L"a Support Effect is graphics for another Effect (its Own graphic setting), not played on its own"; return v; }
+     if (!fx->parent || fx->parent->level != Level::Component) { v.how = L"an Effect plays on the Component it sits in"; return v; }
+     const Node* c = fx->parent;
+     if (PlayableKind(k)) {
+@@ 33|31
+         v.plays = true;
+         return v;
+     }
++    std::wstring why;
++    const fxbake::Way way = fxbake::WayOf(fx, &why);
++    if (way == fxbake::Way::None) { v.how = why; return v; }
+     if (trig.NeedsEvent() && !anim::KnownEvent(trig.event)) { v.how = L"the trigger \"" + Widen(trig.event) + L"\" isn't an event the game tells addons about"; return v; }
+     v.plays = true;
++    if (way == fxbake::Way::Look) v.how = k == "shadow" ? L"drawn with its Component, softened a little differently" : L"drawn with its Component as a soft edge glow";
++    else if (way == fxbake::Way::Particles) v.how = L"small vector pictures the game moves, at most 200 of this Effect and 600 in all at once";
++    else v.how = c->action ? L"as vector pictures on the bar, up to where it is filled" : L"as vector pictures, up to 40 a round";
+     v.how += anim::Describe(trig);
+     return v;
+ }
+@file Designer/Export/Layout/FromDocument.cpp|changed|31|0
+@@ 6|6
+ #include "LineStretch.h"
+ #include "Export/Layout/Model.h"
+ #include "Core/Trace.h"
++#include "Doc/LookFx.h"
+ #include "Data/EffectParams.h"
+ #include "Anim/Trigger.h"
+ #include "Core/Text.h"
+@@ 192|191
+     it.props.push_back({ W(on + ".size"), W(fz::FormatNumber(std::min(40.0, size), 1)) });
+ }
+ 
++// The keyframes of an Effect the addon plays itself: "mode~start~stop|speed~ms~value~interp~...|..."
++static std::string LiveKeys(const fz::Node* fx) {
++    if (!fz::anim::HasOwnKeys(fx)) return "";
++    const fz::anim::Mode m = fz::anim::ItemMode(fx);
++    const double end = fx->PropNum("anim.end", 0);
++    std::string s = std::string(m == fz::anim::Mode::Loop ? "loop" : m == fz::anim::Mode::Endless ? "endless" : "once") + "~" + fz::FormatNumber(fx->PropNum("anim.start", 0), 0) + "~" +
++                    fz::FormatNumber(end > 0 ? end : fz::anim::Length(fx), 0);
++    static const char* kKeys[][2] = { { "effect.speed", "speed" }, { "fx.amount", "amount" }, { "fx.low", "low" }, { "opacity", "strength" } };
++    for (auto& k : kKeys) {
++        const auto keys = fz::anim::Read(fx, fz::anim::ChannelOf(k[0]));
++        if (keys.empty()) continue;
++        s += std::string("|") + k[1];
++        for (const auto& q : keys) s += "~" + fz::FormatNumber(q.ms, 0) + "~" + fz::FormatNumber(q.value / 100, 4) + "~" + std::to_string((int)q.mode);
++    }
++    return s;
++}
++
+ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
+     FZ_TRACE();
+     out = Doc{};
+@@ 225|207
+         if (fz::anim::HasOwnKeys(n)) animated = true;
+     });
+     uint64_t next = 1;
++    size_t baked = 0;   // pictures of Effects so far
+     // Effects are written by Formalize's own exporter part (animations and VFX); the
+     // sUIte exporter only knows parents and layers.
+     d.Walk([&](fz::Node* n) {
+@@ 284|265
+             for (auto& c : n->children)
+                 if (c->level == fz::Level::Effect && c->visible && fz::gamesupport::ForEffect(c.get()).plays) {
+                     const std::string kind = c->Prop("effect.kind", "glow");
++                    if (!fz::gamesupport::PlayableKind(kind)) { if (fz::fxbake::WayOf(c.get()) == fz::fxbake::Way::Look) BakeLook(*n, *c, it); continue; }
+                     fz::anim::Trigger t = fz::anim::TriggerOf(c.get());
+                     for (char& ch : t.spell) if (ch == ':' || ch == ';') ch = ' ';
+                     auto num = [&](const char* k) { return fz::FormatNumber(fz::fxp::Num(c.get(), k, 0), 2); };
+@@ 293|273
+                           (kind == "flash" || kind == "fade" ? num("fx.low") : "0") + ":" + (kind == "spin" && fz::fxp::On(c.get(), "fx.back") ? "1" : "0") + ":" +
+                           fz::FormatNumber(c->PropNum("opacity", 100), 0) + ":" + t.spell + ":" + LiveKeys(c.get()) + ":" +
+             if (!fx.empty()) it.props.push_back({ L"fx.list", W(fx) });
++            // the others as pictures and particles
++            const bool look = n->visible && std::any_of(n->children.begin(), n->children.end(), [](const auto& c) {
++                const auto w = c->level == fz::Level::Effect && c->visible && !c->support ? fz::fxbake::WayOf(c.get()) : fz::fxbake::Way::None;
++                return w == fz::fxbake::Way::Steps || w == fz::fxbake::Way::Particles; });
++            if (look) {
++                it.fx = fz::fxbake::Bake(d, n, baked < 1200 ? 40 : baked < 2400 ? 20 : 10);   // many Effects: fewer steps each
++                for (const auto& s : it.fx.steps) baked += s.svg.size();
++                for (auto& p : it.fx.particles) {
++                    p.graphic = nullptr;
++                }
++            }
+         }
+         // Animation (checklist 1.11 / 1.13): the length of the item's timeline, for Loop and Endless without an end point.
+         if (fz::anim::HasKeys(n)) it.props.push_back({ L"anim.len", W(fz::FormatNumber(fz::anim::Length(n), 0)) });
+@file Designer/Export/Layout/Model.h|changed|4|0
+@@ 11|11
+ // The contract is AddOns/Formalize_Addon/EXPORT_FORMAT.md (format 2).
+ 
+ #include <windows.h>
++#include "Export/FxBake.h"
+ #include "Doc/LookFx.h"
+ 
+ #include <cstdint>
+@@ 86|85
+     std::vector<std::pair<std::wstring, std::wstring>> props;   // format 6
+     std::vector<Shape> frames;                                  // its outline while its points move, frameMs apart
+     double frameMs = 0;
++    fz::fxbake::Baked fx;                                       // its Effects as pictures and particles (Export/FxBake.h)
++    std::vector<Shape> fxGraphics;                              // the Support Effects' shapes its particles use, in their order
+     std::wstring Prop(const std::wstring& key, const std::wstring& fallback = L"") const;
+     bool HasProp(const std::wstring& key) const;
+ };
+@@ 212|209
+     // Files (relative to the design folder)
+     std::wstring healSvg, absorbSvg, lagSvg, restedSvg;   // overlays of a bar without slices
+     std::wstring framesSvg;             // "parts/.._f%02d.svg": item->frames
++    std::vector<std::wstring> fxSvg;    // item->fx: a pattern per set of pictures, then a file per kind of particle
+     std::wstring svg, bgSvg, lineSvg, slicePattern, healPattern, absorbPattern, lagPattern, restedPattern;
+ };
+ 
+@file Designer/Export/Layout/Parts/Catalogue.cpp|changed|10|0
+@@ 16|16
+ std::wstring PreviewText(const std::wstring& tmpl, std::vector<std::wstring>& unknown) {
+     FZ_TRACE();
+     const Catalogue& cat = Sources();
++    std::wstring out;
++    size_t pos = 0;
++    while (pos < tmpl.size()) {
++        size_t a = tmpl.find(L'{', pos);
++        if (a == std::wstring::npos) { out += tmpl.substr(pos); break; }
++        size_t b = tmpl.find(L'}', a + 1);
++        if (b == std::wstring::npos) { out += tmpl.substr(pos); break; }
++        out += tmpl.substr(pos, a - pos);
++        std::wstring id = tmpl.substr(a + 1, b - a - 1);
++        auto it = cat.texts.find(Listed(id));
+         if (it != cat.texts.end()) out += it->second.sample;
+         else if (id.compare(0, 8, L"setting:") == 0) {
+             // 2.3.0: {setting:<key>} works for any key (a key no part of Formalize defines shows its plain value)
+@file Designer/Export/Layout/Parts/Controls.cpp|changed|9|0
+@@ 24|24
+ std::wstring ControlSummary(const ControlInfo& c) {
+     FZ_TRACE();
+     if (!c.Any()) return L"";
++    std::wstring s;
++    if (!c.kind.empty()) {
++        s = L", " + c.kind + L" control";
++        if (!c.bind.empty()) s += L" '" + c.bind + L"'";
++        if (c.part != L"box") s += L" (" + c.part + L")";
++    }
++    if (!c.page.empty()) s += L", on page '" + c.page + L"'";
++    return s;
++}
+@file Designer/Export/Layout/Roles/Meter.cpp|new|15|0
+@@ 1|1
++// The addon export: a damage, healing or threat meter.
++                                                 L"utility", L"impaired", L"interrupts", L"control", L"broken", L"threat"};
++    if (!m.empty() && !modes.count(m)) {
++        d.warnings.push_back(label + L" uses an unknown meter mode '" + m + L"'; it shows damage.");
++        m.clear();
++    }
++    if (m.empty()) {
++        std::wstring t = Lower(p.type);
++        m = t == L"healing meter" ? L"healing" : t == L"threat meter" ? L"threat" : L"damage";
++    }
++    l.mode = m;
++    l.meterRows = std::max(1, std::min(40, static_cast<int>(ToNumber(li.Prop(L"meter.rows"), 8))));
++    line += L" (" + l.mode + L", " + std::to_wstring(l.meterRows) + L" rows)";
++    return true;
++}
+@file Designer/Export/Layout/Writer.cpp|changed|120|8
+@@ 1|1
+>// The addon export: writes a design into the installed sUIte addon.
+<// sUIte Export module: writes a design into the installed sUIte addon.
+ //
+>//   Interface\AddOns\Formalize_Addon\
+<//   Interface\AddOns\sUIte\
+ //       sUIte.toc                    gets the line "Designs\Designs.xml" if it is missing
+ //       Designs\Designs.xml          one <Script file="<Name>\layout.lua"/> per design folder
+ //       Designs\<Name>.svg           the whole design on its page (1920x1080 unless the design says otherwise)
+ //       Designs\<Name>\layout.lua    sUIte.RegisterDesign("<Name>", { format = 2, ... })
+ //       Designs\<Name>\parts\*.svg   one picture per layer, bar slices, bar backgrounds
+ //
+>// The contract is AddOns/Formalize_Addon/EXPORT_FORMAT.md (format 2). Coordinates are
+<// The contract is AddOns/sUIte/EXPORT_FORMAT.md (format 2). Coordinates are
+ // design pixels: (0,0) is the top-left of the page (design.width x design.height,
+ // 1920x1080 by default) and y grows downwards, exactly like the designer canvas.
+ 
+@@ 20|20
+ #include <windows.h>
+ #include "Core/Trace.h"
+ #include "Anim/Trigger.h"
++#include "Anim/Logic.h"
+ #include "Store/Signing.h"
+ #include "Core/Text.h"
+ #include <shlobj.h>
+@@ 223|222
+     std::string stop = fz::Narrow(it->Prop(L"anim.end"));
+     const std::wstring trig = TriggerLua(it);
+     return L"anim = { " + trig + L"mode = \"" + mode + L"\", start = " + num(fz::Narrow(it->Prop(L"anim.start", L"0")), 0, 86400000) +
+>           L", stop = " + num(stop.empty() ? len : stop, 0, 86400000) + L", ch = { " + ch + L"}" + moving + L" }";
+<           L", stop = " + num(stop.empty() ? len : stop, 0, 86400000) + L", ch = { " + ch + L"} }";
+ }
+ 
+ // Effects that play in game (Export/GameSupport.cpp): fx = { { kind = "pulse", speed = 1, trigger = "always" }, ... }
+>std::wstring FxTrigger(const fz::anim::Trigger& t) {
+<std::wstring FxLua(const TreeItem* it) {
++    if (t.mode == "always" || (t.NeedsCommand() && t.command.empty())) return L", trigger = \"always\"";
++    std::wstring s = L", trigger = \"" + std::wstring(t.mode == "toggle" ? L"toggle" : t.NeedsCommand() ? L"event" : fz::Widen(t.mode)) + L"\", event = " +
++                     LuaString(fz::Widen(t.NeedsCommand() ? "command:" + t.command : fz::anim::KnownEvent(t.event) ? t.event : "casting"));
++    if (!t.spell.empty()) s += L", spell = " + LuaString(fz::Widen(t.spell));
++    return s;
++}
++
++// Effects as pictures and particles (Export/FxBake.cpp), played by the addon's FxPlay.lua.
++std::wstring FxPicturesLua(const OutLayer& l) {
+     FZ_TRACE();
++    std::wstring out;
++    if (!l.item) return out;
++    auto f = [](double v, int d = 3) { return fz::Widen(fz::FormatNumber(v, d)); };
++    size_t k = 0;
++    for (const auto& s : l.item->fx.steps) {
++        if (k >= l.fxSvg.size()) break;
++        out += L"{ kind = \"steps\", svg = " + LuaString(l.fxSvg[k++]) + L", n = " + I((int)s.svg.size()) + L", total = " + f(std::max(1.0, s.total), 1) +
++               L", x = " + f(s.box.l - l.x0, 2) + L", y = " + f(s.box.t - l.y0, 2) + L", w = " + f(s.box.W(), 2) + L", h = " + f(s.box.H(), 2) + L", at = { ";
++        for (const auto& a : s.at) out += f(a.first, 1) + L"," + I(a.second + 1) + L",";
++        out += L" }";
++        if (s.replace) out += L", replace = true";
++        if (s.back) out += L", back = true";
++        if (s.once) out += L", once = true";
++        if (s.sync) out += L", sync = true";
++        if (!s.path.empty()) {
++            out += std::wstring(s.vertical ? L", vertical = true" : L"") + (s.reverse ? L", reverse = true" : L"") + L", path = { ";
++            for (const auto& p : s.path) out += f(p.first, 3) + L"," + f(p.second, 4) + L",";
++            out += L" }";
++        }
++        out += FxTrigger(s.trigger) + L" }, ";
++    }
++    size_t g = 0;
++    for (const auto& p : l.item->fx.particles) {
++        if (k >= l.fxSvg.size()) break;
++        out += L"{ kind = \"particles\", what = \"" + fz::Widen(p.kind) + L"\", svg = " + LuaString(l.fxSvg[k++]) + L", look = \"" + fz::Widen(p.look) + L"\", blend = \"" + fz::Widen(p.blend) + L"\"";
++        if (p.clip) out += L", clip = true";
++        if (const Shape& s = l.item->fxGraphics[g++]; !s.nodes.empty() && s.box.W() > 0) out += L", tall = " + f(s.box.H() / s.box.W());
++        out += L", v = { ";
++        for (const std::string& kv : fz::Split(p.fields, ',')) out += fz::Widen(kv.substr(0, kv.find('='))) + L" = " + f(fz::ParseNumber(kv.substr(kv.find('=') + 1), 0)) + L", ";
++        out += L"}" + FxTrigger(p.trigger) + L" }, ";
++    }
++    return out;
++}
++
++// One particle, white, so the game can colour it: 32 x 32 (a line: 8 x 32, its bright end up).
++std::string ParticleSvg(const std::string& look) {
++    const bool line = look == "streak";
++    std::string s = std::string("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"") + (line ? "8" : "32") + "\" height=\"32\" viewBox=\"0 0 " + (line ? "8" : "32") + " 32\" preserveAspectRatio=\"none\">";
++    if (look == "soft") for (int k = 1; k <= 8; ++k) s += "<circle cx=\"16\" cy=\"16\" r=\"" + std::to_string(18 - 2 * k) + "\" fill=\"#FFFFFF\" fill-opacity=\"" + fz::FormatNumber(1.0 / (9 - k), 3) + "\"/>";
++    else if (look == "circle") s += "<circle cx=\"16\" cy=\"16\" r=\"15.5\" fill=\"#FFFFFF\"/>";
++    else if (look == "square") s += "<rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" fill=\"#FFFFFF\"/>";
++    else if (line) s += "<path d=\"M4 0L7 3L4.6 32L3.4 32L1 3Z\" fill=\"#FFFFFF\"/>";
++    else {
++        std::string d;
++        for (int k = 0; k < 10; ++k) {
++            const double a = k * 3.14159265358979 / 5, r = k % 2 ? 7 : 15.5;
++            d += (k ? "L" : "M") + fz::FormatNumber(16 + std::sin(a) * r, 2) + " " + fz::FormatNumber(16 - std::cos(a) * r, 2);
++        }
++        s += "<path d=\"" + d + "Z\" fill=\"#FFFFFF\"/>";
++    }
++    return s + "</svg>";
++}
++
++std::wstring FxLua(const OutLayer& l) {
++    FZ_TRACE();
++    const TreeItem* it = l.item;
+     if (!it) return L"";
+     std::wstring out;
+     for (const std::string& e : fz::Split(fz::Narrow(it->Prop(L"fx.list")), ';')) {
+@@ 311|245
+         if (f[0] == "flash" || f[0] == "fade") out += L", low = " + num(7, 100, 0, 1);
+         if (f[8] == "1") out += L", back = true";
+         if (f[9] != "100") out += L", strength = " + num(9, 100, 0, 1);
++        if (f.size() > 11 && !f[11].empty()) {   // its own keyframes
++            const std::vector<std::string> part = fz::Split(f[11], '|'), head = fz::Split(part[0], '~');
++            auto val = [](const std::string& s) { return fz::Widen(fz::FormatNumber(std::clamp(fz::ParseNumber(s, 0), -1e6, 86400000.0), 4)); };
++            if (head.size() == 3) {
++                out += L", keys = { mode = \"" + std::wstring(head[0] == "loop" ? L"loop" : head[0] == "endless" ? L"endless" : L"once") + L"\", start = " + val(head[1]) + L", stop = " + val(head[2]) + L", ch = { ";
++                for (size_t p = 1; p < part.size(); ++p) {
++                    const std::vector<std::string> v = fz::Split(part[p], '~');
++                    if (v[0] != "speed" && v[0] != "amount" && v[0] != "low" && v[0] != "strength") continue;
++                    out += fz::Widen(v[0]) + L" = { ";
++                    for (size_t q = 1; q < v.size(); ++q) out += val(v[q]) + L",";
++                    out += L" }, ";
++                }
++                out += L"} }";
++            }
++        }
+         out += L" }, ";
+     }
++    out += FxPicturesLua(l);
+     return out.empty() ? L"" : L"fx = { " + out + L"}";
+ }
+ 
+@@ 374|292
+ // Decides the part files of every layer and renders them.
+ void MakeParts(Design& d, Files& files) {
+     FZ_TRACE();
++    std::map<std::string, std::wstring> fxSeen;   // Effects' pictures -> their files
+     for (OutParent& p : d.parents) {
+         for (OutLayer& l : p.layers) {
+             std::wstring base = L"parts/" + p.id + L"_" + l.id;
+             int w = l.x1 - l.x0, h = l.y1 - l.y0;
+             (void)w; (void)h;
++            if (l.item && !l.shapes.empty()) {   // its Effects: pictures and particles; the same ones are written once
++                l.fxSvg.clear();
++                int k = 0;
++                for (const auto& s : l.item->fx.steps) {
++                    std::string all;
++                    for (const std::string& v : s.svg) all += v;
++                    std::wstring& pattern = fxSeen[all];
++                    if (pattern.empty()) {
++                        pattern = base + L"-x" + I(++k) + L"_%02d.svg";   // "-": see below
++                        for (size_t q = 0; q < s.svg.size(); ++q) {
+                             wchar_t num[8];
++                            std::swprintf(num, 8, L"%02d", static_cast<int>(q + 1));
++                            files.list.push_back({base + L"-x" + I(k) + L"_" + num + L".svg", fz::Widen(s.svg[q])});
++                        }
++                    }
++                    l.fxSvg.push_back(pattern);
++                }
++                for (size_t q = 0; q < l.item->fx.particles.size(); ++q) {
++                    const auto& p = l.item->fx.particles[q];
++                    OutLayer g;
++                    std::string svg = ParticleSvg(p.look);
++                    if (p.look == "own" && !l.item->fxGraphics[q].nodes.empty()) {
++                        const Shape& s = l.item->fxGraphics[q];
++                        g.shapes = { &s };
++                        g.x0 = (int)std::floor(s.box.x0); g.y0 = (int)std::floor(s.box.y0); g.x1 = (int)std::ceil(s.box.x1); g.y1 = (int)std::ceil(s.box.y1);
++                        svg = fz::Narrow(LayerSvg(g, 0, L""));
++                    }
++                    std::wstring& file = fxSeen[svg];
++                    if (file.empty()) { file = base + L"-p" + I((int)q + 1) + L".svg"; files.list.push_back({file, fz::Widen(svg)}); }
++                    l.fxSvg.push_back(file);
+             if (l.role == Role::Text || l.shapes.empty()) continue;
+             if (!l.maskFile.empty()) {   // portraits: the circle-square / squircle mask, made from the outline
+                 l.maskFile = base + L"_mask.tga";
+@@ 667|555
+         }
+         case Role::Aura:
+             s += L"kind = \"aura\", filter = " + LuaString(l.filter) + L", count = " + I(l.count) + L", unit = " +
+>                 LuaString(l.unit) + L", style = " + LuaString(l.auraStyle.empty() ? L"bars" : l.auraStyle) + L", back = " + LuaString(l.auraBack) + L"," + ind + box() +
+<                 LuaString(l.unit) + L", style = " + LuaString(l.auraStyle.empty() ? L"bars" : l.auraStyle) + L"," + ind + box() +
+                  file(L"svg", l.svg);
+             break;
+         case Role::Meter:
+@@ 753|641
+     FZ_TRACE();
+     std::wstring s;
+     s += L"-- Exported by Formalize Designer. Exporting again replaces it, so edit the design, not this text.\n";
+>    s += L"-- Format 2, with parts = the slot files it uses. Loaded by Export.lua.\n\n";
+<    s += L"-- Format 2 (from sUIte), with parts = the slot files it uses. Loaded by Export.lua.\n\n";
+     s += L"if not (Formalize and Formalize.RegisterDesign) then\n";
+     s += L"    print(\"|cffffb000Formalize: the design \" .. " + LuaString(d.name) +
+          L" .. \" needs a newer Formalize addon. Export it again from Formalize Designer, which updates the addon.|r\")\n";
+@@ 812|700
+         if (!p.unit.empty() || !p.group.empty()) {
+             s += L"           ";
+             if (!p.unit.empty()) s += L" unit = " + LuaString(p.unit) + L",";
+>            if (!p.group.empty()) s += L" group = " + LuaString(p.group) + L", count = " + I(p.groupCount) + L"," + (p.group == L"raid" && p.groupColumn != 5 ? L" column = " + I(p.groupColumn) + L"," : std::wstring());
+<            if (!p.group.empty()) s += L" group = " + LuaString(p.group) + L", count = " + I(p.groupCount) + L",";
+             if (!p.when.empty()) s += L" when = " + LuaString(p.when) + L",";
+             s += L"\n";
+         }
+@file Designer/Main.cpp|changed|3|0
+@@ 205|205
+         paths::EnsureDir(paths::Support(L"Logs"));
+         paths::WriteFileAtomic(paths::Support(L"Logs\\policy_gen.log"), out);
+     }
++    // --fx-check <folder> [kind]: every Effect as the game will show it, next to the Preview (pictures and report.txt).
++    else if (args.size() >= 2 && args[0] == L"--fx-check") {
+         std::string out;
++        paths::WriteFileAtomic(paths::Join(args[1], L"report.txt"), out);
+     }
+     // --upload <command> ...: the upload checks and release signing; report in Support Files\Logs\upload.log.
+     else if (!args.empty() && args[0] == L"--upload") {
+@file Designer/Platform/FileAssoc.cpp|changed|3|2
+@@ 47|47
+     FZ_TRACE();
+     std::wstring icons = paths::Support(L"Icons");
+     paths::EnsureDir(icons);
+-    std::wstring fileIco = paths::Join(icons, L"file_fpf.ico");
+-    imageout::SvgToIco("file_fpf", fileIco);
+     std::wstring exe = paths::ExePath();
+     bool ok = true;
+     for (const Ext& e : kExts) {
+         std::wstring cls = std::wstring(L"Software\\Classes\\") + e.progId;
++        const std::wstring name = std::wstring(L"file_") + (e.ext + 1);   // each kind of file its own icon
++        const std::wstring fileIco = paths::Join(icons, name + L".ico");
++        imageout::SvgToIco(Narrow(name), fileIco);
+         ok &= SetValue(std::wstring(L"Software\\Classes\\") + e.ext, nullptr, e.progId);
+         ok &= SetValue(cls, nullptr, e.desc);
+         ok &= SetValue(cls + L"\\DefaultIcon", nullptr, L"\"" + fileIco + L"\"");
+@file Designer/Render/Fx/Emitter.cpp|changed|1|0
+@@ 11|11
+     const double op = sparks ? 1 : N("fx.opacity") / 100;
+     const std::string pk = sparks ? "" : T("fx.kind"), mode = T("fx.blend");
+     const int seed = (int)N("fx.seed");
++    const Img own = Graphic(fx);
+     auto one = [&](int64_t id, double age) {
+         if (age < 0 || age > life) return;
+         const double k = age / life, a = dir + (Rnd(id, 1, seed) - 0.5) * spread, v = vel * (0.4 + 0.6 * Rnd(id, 2, seed));
+@file Designer/Render/Fx/Fx.h|changed|2|0
+@@ 98|98
+ }
+ // A round-ended line from a to b, its radius and colour changing along it; one point = a dot.
+ void Capsule(Img& i, Vec2 a, Vec2 b, double r0, double r1, double soft, Color c0, Color c1, double alpha, const std::string& mode);
++bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw);
++// A Support Effect's own shape as a picture, for the Effects that can use it (fx.graphic).
+ struct Line { std::vector<Vec2> p; std::vector<double> at; double len = 0; bool closed = true; };
+ Line Outline(const Shape* s, const Rect& box, double scale, double pad);
+ Vec2 On(const Line& l, double d);
+@file Designer/Render/Fx/Helpers.cpp|changed|20|0
+@@ 92|92
+             Blend(i.At(x, y), { c.r * al, c.g * al, c.b * al, al }, mode);
+         }
+ }
++bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw);
++Img Graphic(const Node* fx) {
++    const std::string id = fxp::Str(fx, "fx.graphic");
++    if (id.empty() || !fx->parent) return {};
++    for (auto& c : fx->parent->children) {
++        if (c->id != id || !c->support || !c->shape || c->shape->points.size() < 2) continue;
++        const Rect b = c->shape->Bounds();
++        const double z = 64 / std::max({ 1.0, b.W(), b.H() });
++        Img g(std::max(2, (int)std::ceil(b.W() * z) + 2), std::max(2, (int)std::ceil(b.H() * z) + 2));
++        const Shape* s = c->shape.get();
++        if (Paint(g, z, { b.l - 1 / z, b.t - 1 / z }, [s](Gfx& pg) { DrawShape(pg, *s, 1.f); })) return g;
++    }
++    return {};
++}
++void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint) {
++    const double z = g.w / std::max(0.8, 2 * r), far_ = std::hypot(g.w, g.h) / z / 2 + 1;
++    for (int y = std::max(0, (int)(p.y - far_)); y <= std::min(i.h - 1, (int)(p.y + far_)); ++y)
++        for (int x = std::max(0, (int)(p.x - far_)); x <= std::min(i.w - 1, (int)(p.x + far_)); ++x) {
+             const Vec2 q = Rotate({ (double)x, (double)y }, p, -turn) - p;
++            const P4 v = Sample(g, q.x * z + g.w / 2.0, q.y * z + g.h / 2.0);
++            const float a = Sat(alpha);
+ void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode) {
+     if (kind == "soft") { Capsule(i, p, p, r, r, 1, c, c, alpha, mode); return; }
+     if (kind == "streak") { Capsule(i, p - dir * (r * 3), p, 0.3, std::max(0.5, r * 0.5), 0.3, c, c, alpha, mode); return; }
+@file Designer/Render/Fx/Rain.cpp|changed|2|0
+@@ 8|8
+     const double sp = N("fx.speed") * s * (snow ? 0.2 : 1), sz = N("fx.size") * s, len = N("fx.length") * s, depth = N("fx.depth") / 100, wind = N("fx.wind") * s, op = N("fx.opacity") / 100;
+     const double tan_ = std::tan(Rad(N("fx.angle")));
+     const Color c = Col("effect.color");
++    const Img own = Graphic(fx);
+         const double z = 1 - depth * Rnd(k, 1, seed), span = H + len + sz * 2;
+         const double y = Fract(Rnd(k, 2, seed) + sec * sp * z / span) * span - len, x0 = Rnd(k, 3, seed) * (W + std::fabs(tan_) * H) - (tan_ > 0 ? tan_ * H : 0);
+         const Vec2 p{ L + x0 + tan_ * y + (snow ? std::sin(sec * 2 * z + k) * wind : 0), Tp + y };
++        if (own.w) { Stamp(img, own, p, std::max(0.4, sz * z), 0, op * z, "opaque"); continue; }
+         const Vec2 q = snow ? p : p + Vec2{ tan_, 1 }.Norm() * (len * z);
+         Capsule(img, p, q, snow ? sz * z : sz * z * 0.3, std::max(0.4, sz * z * (snow ? 1 : 0.6)), snow ? 0.8 : 0.2, c, c, op * z, "opaque");
+     }
+@file Designer/Render/FxRender.cpp|changed|24|99
+@@ 414|414
+     return Color::Hex(fxp::Str(fx, "effect.color"), Color::Rgb(0xFFFFFF)).WithAlpha((float)(a * op));
+ }
+ 
++// The room Effects need round the box.
++double PadOf(const Node*, const std::vector<const Node*>& all, const Rect& bounds, const std::function<anim::Pose(double)>& poseAt, double ms) {
+     double pad = 2;
+     for (const Node* fx : all) {
++    if (!poseAt) return pad;
++    const anim::Pose back = Inverse(poseAt(ms));
+     // echoes and trails need room for where it was
+     for (const Node* fx : all) {
+         const std::string k = KindOf(fx);
+@@ 438|434
+ }
+ 
+ namespace {
++// The Effects of `list` on a picture, in order. `move` and `alpha`: what Pulse, Spin, Flash and Fade do to
++// the whole (moves), else they are drawn into the picture.
++void Run(Img& img, const Node* comp, const std::vector<const Node*>& list, const Scene& sc, double ms, double s, Vec2 origin, double pad, bool moves,
++         anim::Pose& move, float& alpha) {
+     const Vec2 mid = sc.bounds.Center();
++    const anim::Pose back = Inverse(sc.poseAt ? sc.poseAt(ms) : anim::Pose{});
+     for (const Node* fx : list) {
+         const std::string k = KindOf(fx);
+         const double sp = k == "pulse" || k == "flash" || k == "fade" || k == "spin" ? fxp::Num(fx, "effect.speed", ms) / 100 : 1;
+@@ 523|514
+ }
+ } // namespace
+ 
++bool Compose(Img& out, const Node* comp, const std::vector<const Node*>& list, const Scene& sc, const Rect& box, double scale, double ms) {
++    FZ_TRACE();
++    for (const Node* fx : list) if (KindOf(fx) == "posterizetime") { const double f = 1000 / std::max(0.5, fxp::Num(fx, "fx.fps", ms)); ms = std::floor(ms / f) * f; }
++    out = Img(std::max(2, (int)std::ceil(box.W() * scale)), std::max(2, (int)std::ceil(box.H() * scale)));
++    const Vec2 origin{ box.l, box.t };
++    if (!Paint(out, scale, origin, [&](Gfx& g) { sc.draw(g, 0, ms); })) return false;
++    // Apply() reckons with the same room on every side: the box is laid out that way
++    Scene in = sc;
++    in.bounds = { sc.bounds.l, sc.bounds.t, sc.bounds.r, sc.bounds.b };
+     anim::Pose move;
+     float alpha = 1;
++    Run(out, comp, list, in, ms, scale, origin, sc.bounds.l - box.l, false, move, alpha);
++    return true;
++}
++
+ void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
+     FZ_TRACE();
+     std::vector<const Node*> all = Active(comp);
+@@ 556|534
+         }
+     } else passes = { { 0, all } };
+ 
+>    double pad = std::min(PadOf(comp, all, sc.bounds, sc.poseAt, ms), 700.0);
+<    double pad = 2;
+-    for (const Node* fx : all) pad += Reach(fx, ms, sc.bounds);
+-    const anim::Pose now = sc.poseAt ? sc.poseAt(ms) : anim::Pose{}, back = Inverse(now);
+-    // echoes and trails need room for where it was
+-    for (const Node* fx : all) {
+-        const std::string k = KindOf(fx);
+-        if ((k != "echo" && k != "time.trails") || !sc.poseAt) continue;
+-        const int n = (int)fxp::Num(fx, "fx.count", ms);
+-        const double step = k == "echo" ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
+-        for (int q = 1; q <= n; ++q) {
+-            const anim::Pose rel = sc.poseAt(std::max(0.0, ms + step * q)).Then(back);
+-            for (Vec2 c : { Vec2{ sc.bounds.l, sc.bounds.t }, Vec2{ sc.bounds.r, sc.bounds.t }, Vec2{ sc.bounds.l, sc.bounds.b }, Vec2{ sc.bounds.r, sc.bounds.b } }) {
+-                const Vec2 m = rel.Apply(c);
+-                pad = std::max({ pad, sc.bounds.l - m.x, m.x - sc.bounds.r, sc.bounds.t - m.y, m.y - sc.bounds.b });
+-            }
+-        }
+-    }
+-    pad = std::min(pad, 700.0);
+     const Vec2 origin{ sc.bounds.l - pad, sc.bounds.t - pad };
+     const double w = sc.bounds.W() + 2 * pad, h = sc.bounds.H() + 2 * pad;
+     double s = std::clamp(sc.pxPerUnit, 0.05, 4.0);
+@@ 565|560
+ 
+     anim::Pose move;
+     float alpha = 1;
+>    auto run = [&](Img& img, const std::vector<const Node*>& list, bool moves) { Run(img, comp, list, sc, ms, s, origin, pad, moves, move, alpha); };
+<    const Vec2 mid = sc.bounds.Center();
+-    auto run = [&](Img& img, const std::vector<const Node*>& list, bool moves) {
+-        for (const Node* fx : list) {
+-            const std::string k = KindOf(fx);
+-            const double sp = k == "pulse" || k == "flash" || k == "fade" || k == "spin" ? fxp::Num(fx, "effect.speed", ms) / 100 : 1;
+-            const double op = anim::Evaluate(anim::Read(fx, "opacity"), anim::LocalTime(fx, ms), fx->PropNum("opacity", 100)) / 100;
+-            const bool unbound = fx->Prop("effect.region") == "unbound";
+-            if (k == "posterizetime") continue;
+-            if (k == "pulse" || k == "spin") {
+-                const double z = k == "pulse" ? 1 + op * fxp::Num(fx, "fx.amount", ms) / 100 * std::sin(2 * kPi * ms * sp / 1000) : 1;
+-                const double a = k == "spin" ? (fxp::On(fx, "fx.back") ? -1 : 1) * 2 * kPi * ms * sp / 2000 : 0;
+-                const double cs = std::cos(a) * z, sn = std::sin(a) * z;
+-                if (moves) {
+-                    anim::Pose p;
+-                    p.a = cs; p.b = sn; p.c = -sn; p.d = cs; p.moved = true;
+-                    p.e = mid.x - (cs * mid.x - sn * mid.y); p.f = mid.y - (sn * mid.x + cs * mid.y);
+-                    move = move.Then(p);
+-                } else {
+-                    const Vec2 c{ (mid.x - origin.x) * s, (mid.y - origin.y) * s };
+-                    Warp(img, [&](double x, double y) { return c + Rotate((Vec2{ x, y } - c) / std::max(0.01, z), {}, -a); });
+-                }
+-            } else if (k == "flash" || k == "fade") {
+-                if (unbound) continue;   // the screen's (ScreenTint)
+-                const double lo = fxp::Num(fx, "fx.low", ms) / 100, c = 0.5 + 0.5 * std::cos(2 * kPi * ms * sp / (k == "flash" ? 600 : 2000));
+-                const float v = (float)(1 - op + op * (lo + (1 - lo) * c));
+-                if (moves) alpha *= v; else for (float& q : img.px) q *= v;
+-            } else if (k == "echo" || k == "time.trails") {
+-                if (!sc.poseAt) continue;
+-                const bool echo = k == "echo";
+-                const int n = (int)fxp::Num(fx, "fx.count", ms);
+-                const double step = echo ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
+-                const std::string mode = echo ? fxp::Str(fx, "fx.op") : "back";
+-                double a = echo ? fxp::Num(fx, "fx.start", ms) : fxp::Num(fx, "fx.opacity", ms) / 100;
+-                const double keep = echo ? fxp::Num(fx, "fx.decay", ms) : 1;
+-                const Img src = img;
+-                std::vector<std::pair<anim::Pose, double>> copies;
+-                for (int q = 1; q <= n; ++q) {
+-                    a *= keep;
+-                    if (ms + step * q < 0) break;
+-                    copies.push_back({ Inverse(sc.poseAt(ms + step * q).Then(back)), echo ? a : a * (1 - (double)(q - 1) / n) / std::max(1.0, n / 4.0) });
+-                }
+-                if (mode == "back") std::fill(img.px.begin(), img.px.end(), 0.f);
+-                for (size_t q = copies.size(); q-- > 0;) {
+-                    const anim::Pose& r = copies[q].first;
+-                    const float ca = Sat(copies[q].second * op);
+-                    if (ca <= 0.002f) continue;
+-                    for (int y = 0; y < img.h; ++y)
+-                        for (int x = 0; x < img.w; ++x) {
+-                            const Vec2 o = r.Apply({ x / s + origin.x, y / s + origin.y });
+-                            P4 v = Sample(src, (o.x - origin.x) * s, (o.y - origin.y) * s);
+-                            if (v.a <= 0) continue;
+-                            v = { v.r * ca, v.g * ca, v.b * ca, v.a * ca };
+-                            float* d = img.At(x, y);
+-                            if (mode == "max") { d[0] = std::max(d[0], v.r); d[1] = std::max(d[1], v.g); d[2] = std::max(d[2], v.b); d[3] = std::max(d[3], v.a); }
+-                            else Blend(d, v, mode == "add" || mode == "screen" ? mode : "opaque");
+-                        }
+-                }
+-                if (mode == "back") for (int y = 0; y < img.h; ++y) for (int x = 0; x < img.w; ++x) Blend(img.At(x, y), Get(src, x, y, false), "opaque");
+-            } else if (k == "matte") {
+-                Node* m = sc.find ? sc.find(fxp::Str(fx, "fx.layer")) : nullptr;
+-                if (!m || m == comp || !m->shape || !sc.drawOther) continue;
+-                Img mask(img.w, img.h);
+-                if (!Paint(mask, s, origin, [&](Gfx& mg) { sc.drawOther(mg, m); })) continue;
+-                const std::string t = fxp::Str(fx, "fx.type");
+-                const bool luma = t.rfind("luma", 0) == 0, inv = t == "alphainv" || t == "lumainv";
+-                for (size_t q = 0; q + 3 < img.px.size(); q += 4) {
+-                    float v = luma ? (float)(Lum(&mask.px[q]) * mask.px[q + 3]) : mask.px[q + 3];
+-                    if (inv) v = 1 - v;
+-                    v = (float)(1 - op + op * v);
+-                    for (int c = 0; c < 4; ++c) img.px[q + c] *= v;
+-                }
+-            } else {
+-                // Bound stays on the Component; light, shadow and blur always need the room round it.
+-                const bool reaches = k == "glow" || k == "shadow" || k.rfind("blur", 0) == 0;
+-                const std::vector<float> was = !unbound && !reaches && Reach(fx, ms, sc.bounds) > 0 && fx->Prop("effect.region") == "bound" && fx->PropBool("effect.clip", false) ? img.px : std::vector<float>{};
+-                const Shape at = anim::ShapeAt(comp, ms);
+-                Apply(img, fx, ms, s, pad, sc.bounds, comp->shape ? &at : nullptr);
+-                for (size_t q = 0; q + 3 < was.size(); q += 4) for (int c = 0; c < 4; ++c) img.px[q + c] *= was[q + 3];
+-            }
+-        }
+-    };
+ 
+     Img total;
+     for (Pass& p : passes) {
+@file Designer/Render/FxRender.h|changed|5|0
+@@ 39|39
+ bool Moves(const Node* comp);
+ // Draws the Component with its Effects. `bar`: it has a background and a fill (effect.on chooses).
+ void Draw(Gfx& g, const Node* comp, bool bar, const Scene& s);
++// The same without a canvas (the export's pictures): scene.draw's part 0 with `list` worked on it, in a
++// picture of `box` (design px) at `scale`. An empty list gives the plain part.
++bool Compose(Img& out, const Node* comp, const std::vector<const Node*>& list, const Scene& scene, const Rect& box, double scale, double ms);
++// The empty room those Effects need round `bounds`.
++double PadOf(const Node* comp, const std::vector<const Node*>& list, const Rect& bounds, const std::function<anim::Pose(double)>& poseAt, double ms);
+ // Unbound Flash / Fade: the colour that lies over the whole screen now (alpha 0 = nothing).
+ Color ScreenTint(const Node* fx, double ms);
+ 
+@file Designer/Render/NanoSvgImpl.cpp|changed|2|0
+@@ 14|14
+ #include <cmath>
+ #define NANOSVG_IMPLEMENTATION
+ #include <nanosvg.h>
++#define NANOSVGRAST_IMPLEMENTATION   // (the self-test looks at exported pictures)
++#include <nanosvgrast.h>
+ #if defined(_MSC_VER) && !defined(__clang__)
+ #pragma warning(pop)
+ #endif
+@file Designer/Render/RolePreview.cpp|changed|11|0
+@@ 1|1
+ #include "Render/RolePreview.h"
++#include "Anim/Logic.h"
++#include "Anim/Trigger.h"
+ #include "Core/Trace.h"
+ #include "Doc/Node.h"
+ #include "Render/ShapeGeo.h"
+@@ 186|184
+ }
+ } // namespace
+ 
++// Roles the game fills with something of its own.
++static bool Known(const std::string& role) {
++    static const char* kKnown[] = { "portrait", "actionbar", "micromenu", "bags", "bagitems", "bagbar", "minimap", "map", "chat", "chatinput", "questlist", "aura", "casticon",
+         "pvpicon", "restedicon", "fps", "status", "mail", "ammo", "bagspace", "gold", "durability", "combopips", "totems", "cooldowns", "raidcd", "dr", "raidtools",
+         "mounts", "hearth", "addonbox", "threatmeter", "nameplate", "xphour", "reptracker", "lockouts", "notes", "bagsearch", "bagmoney", "bagcurrency",
+         "settings.ui", "settings.widgets", "settings.components" };
++    return std::any_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return role == k; });
++}
++bool Filled(const Node* n) { return Known(n->Prop("role")); }
+ bool Hidden(const Node* n) { return n->Prop("role") == "procoverlay"; }
+ 
+ void Draw(Gfx& g, const Node* n, const Shape& shape, float a) {
+@@ 230|222
+     g.rt()->PopLayer();
+     layer->Release();
+     geo->Release();
++}
++
++    const anim::Trigger t = anim::TriggerOf(fx);
+ }
+ 
+ Rows RowsOf(const Node* bar) {
+@file Designer/Render/RolePreview.h|changed|1|0
+@@ 13|13
+ void Draw(Gfx& g, const Node* n, const Shape& shape, float alpha);
+ 
+ // Only there to be filled by the game: drawn as nothing in Preview (a proc overlay without a proc).
++bool Filled(const Node* n);   // the game puts something of its own there (a face, a map, icons)
+ bool Hidden(const Node* n);
+ 
+ // A row template (bar.source meter.row, aura.time or quest.progress): how often the list beside it repeats it,
+@file Designer/Render/Vectorize.cpp|changed|224|0
+@@ 1|1
++#include "Render/Vectorize.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include <algorithm>
++#include <array>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdio>
++
++namespace fz::vectorize {
++
++namespace {
++
++constexpr float kOpaque = 0.95f, kEmpty = 0.02f;
++constexpr int kLevels = 14;        // steps of see-throughness
++constexpr int kSolids = 28, kHues = 8;
++
++struct Rgb { float c[3]; };
++struct Sample { Rgb c; float weight; };
++
++double Dist(const Rgb& a, const Rgb& b) { return std::sqrt((a.c[0] - b.c[0]) * (a.c[0] - b.c[0]) + (a.c[1] - b.c[1]) * (a.c[1] - b.c[1]) + (a.c[2] - b.c[2]) * (a.c[2] - b.c[2])); }
++
++// Median cut: at most `most` colours, fewer when they are close together.
++std::vector<Rgb> Palette(std::vector<Sample> s, int most, double close) {
++    std::vector<Rgb> out;
++    if (s.empty()) return out;
++    struct Box { size_t a, b; };
++    std::vector<Box> boxes{ { 0, s.size() } };
++    auto widest = [&](const Box& b, int& axis) {
++        double best = 0;
++        axis = 0;
+         for (int k = 0; k < 3; ++k) {
++            float lo = 9, hi = -9;
++            for (size_t i = b.a; i < b.b; ++i) { lo = std::min(lo, s[i].c.c[k]); hi = std::max(hi, s[i].c.c[k]); }
++            if (hi - lo > best) { best = hi - lo; axis = k; }
++        }
++        return best;
++    };
++    while ((int)boxes.size() < most) {
++        size_t pick = 0;
++        int axis = 0;
++        const Box b = boxes[pick];
++        float lo = 9, hi = -9;
++        for (size_t i = b.a; i < b.b; ++i) { lo = std::min(lo, s[i].c.c[axis]); hi = std::max(hi, s[i].c.c[axis]); }
++        const float mid = (lo + hi) / 2;   // the middle of the range: even steps along a gradient
++        const size_t m = (size_t)(std::partition(s.begin() + (ptrdiff_t)b.a, s.begin() + (ptrdiff_t)b.b, [&](const Sample& q) { return q.c.c[axis] < mid; }) - s.begin());
++        if (m == b.a || m == b.b) break;
++        boxes[pick] = { b.a, m };
++        boxes.push_back({ m, b.b });
++    }
++    for (const Box& b : boxes) {
++        double sum[3] = {}, n = 0;
++        for (size_t i = b.a; i < b.b; ++i) { for (int k = 0; k < 3; ++k) sum[k] += s[i].c.c[k] * s[i].weight; n += s[i].weight; }
++        if (n > 0) out.push_back({ { (float)(sum[0] / n), (float)(sum[1] / n), (float)(sum[2] / n) } });
++    }
++    return out;
++}
++
++int Nearest(const std::vector<Rgb>& p, const Rgb& c) {
++    int best = 0;
++    double d = 1e9;
++    for (size_t i = 0; i < p.size(); ++i) if (const double q = Dist(p[i], c); q < d) { d = q; best = (int)i; }
++    return best;
++}
++
++std::string N1(double v) {
++    long long t = std::llround(v * 10);
++    std::string s = t < 0 ? "-" : "";
++    t = std::llabs(t);
++    s += std::to_string(t / 10);
++    if (t % 10) { s += '.'; s += (char)('0' + t % 10); }
++    return s == "-0" ? "0" : s;
++}
++
++void Simplify(const std::vector<Vec2>& p, size_t a, size_t b, double tol, std::vector<char>& keep) {
++    if (b <= a + 1) return;
++    const Vec2 d = p[b] - p[a];
++    const double len = std::hypot(d.x, d.y);
++    double far_ = -1;
++    size_t at = a;
++    for (size_t i = a + 1; i < b; ++i) {
++        const Vec2 q = p[i] - p[a];
++        const double e = len > 1e-9 ? std::fabs(d.x * q.y - d.y * q.x) / len : std::hypot(q.x, q.y);
++        if (e > far_) { far_ = e; at = i; }
++    }
++    if (far_ <= tol) return;
++    keep[at] = 1;
++    Simplify(p, a, at, tol, keep);
++    Simplify(p, at, b, tol, keep);
++}
++
++// The outlines of everything where in(x, y) is true. Holes turn the other way round, so any fill rule works.
++template <class F> std::string Outlines(int w, int h, double scale, bool sharp, F in) {
++    // Edges walked with the inside on their right; corner (x, y) = y * (w + 1) + x.
++    constexpr int E = 1, S = 2, W = 4, N = 8;
++    std::vector<uint8_t> edge((size_t)(w + 1) * (h + 1), 0);
++    auto at = [&](int x, int y) -> uint8_t& { return edge[(size_t)y * (w + 1) + x]; };
++    auto is = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && in(x, y); };
++    for (int y = 0; y < h; ++y)
++        for (int x = 0; x < w; ++x) {
++            if (!is(x, y)) continue;
++            if (!is(x, y - 1)) at(x, y) |= E;
++            if (!is(x + 1, y)) at(x + 1, y) |= S;
++            if (!is(x, y + 1)) at(x + 1, y + 1) |= W;
++            if (!is(x - 1, y)) at(x, y + 1) |= N;
++        }
++    std::string d;
++    std::vector<Vec2> loop;
++    for (int y0 = 0; y0 <= h; ++y0)
++        for (int x0 = 0; x0 <= w; ++x0) {
++            while (at(x0, y0)) {
++                loop.clear();
++                int x = x0, y = y0, dir = 0;
++                do {
++                    uint8_t& e = at(x, y);
++                    // at a corner where two areas touch: turn right first, so they stay apart
++                    int go = 0;
++                    if (dir) for (int t : { dir == E ? S : dir == S ? W : dir == W ? N : E, dir, dir == E ? N : dir == N ? W : dir == W ? S : E }) if (e & t) { go = t; break; }
++                    if (!go) go = e & E ? E : e & S ? S : e & W ? W : N;
++                    e = (uint8_t)(e & ~go);
++                    const int nx = x + (go == E) - (go == W), ny = y + (go == S) - (go == N);
++                    x = nx; y = ny; dir = go;
++                } while (x != x0 || y != y0);
++                double area = 0;
++                for (size_t i = 0; i < loop.size(); ++i) { const Vec2 a = loop[i], b = loop[(i + 1) % loop.size()]; area += a.x * b.y - a.y * b.x; }
++                if (std::fabs(area) / 2 < 1.2 || loop.size() < 4) continue;
++                // simplified in two halves, from the first point and the one furthest from it
++                size_t far_ = 1;
++                double fd = -1;
++                for (size_t i = 1; i < loop.size(); ++i) if (const double q = std::hypot(loop[i].x - loop[0].x, loop[i].y - loop[0].y); q > fd) { fd = q; far_ = i; }
++                loop.push_back(loop[0]);
++                std::vector<char> keep(loop.size(), 0);
++                keep[0] = keep[far_] = 1;
++                Simplify(loop, 0, far_, tol, keep);
++                Simplify(loop, far_, loop.size() - 1, tol, keep);
++                std::string part;
++                int n = 0;
++                for (size_t i = 0; i + 1 < loop.size(); ++i)
++                    if (keep[i]) { part += (n ? "L" : "M") + N1(loop[i].x / scale) + " " + N1(loop[i].y / scale); ++n; }
++                if (n >= 3) d += part + "Z";
++            }
++        }
++    return d;
++}
++
++std::string Hex(const Rgb& c) {
++    char b[8];
++    auto v = [](float f) { return (int)std::lround(std::clamp(f, 0.f, 1.f) * 255); };
++    std::snprintf(b, sizeof b, "#%02X%02X%02X", v(c.c[0]), v(c.c[1]), v(c.c[2]));
++    return b;
++}
++
+ } // namespace
+ 
+ std::vector<std::string> Trace(const std::vector<fxr::Img>& pictures, double w, double h, double scale, bool sharp) {
+     FZ_TRACE();
+     std::vector<std::string> out;
++    std::vector<Sample> solid, soft;
++    size_t total = 0;
++    for (const fxr::Img& i : pictures) total += i.px.size() / 4;
++    const size_t step = std::max<size_t>(1, total / 60000);
++    size_t at = 0;
++    for (const fxr::Img& i : pictures)
+         for (size_t k = 0; k + 3 < i.px.size(); k += 4) {
++            const float a = i.px[k + 3];
++            if (a <= kEmpty || at++ % step) continue;
++            const Rgb c{ { std::min(1.f, i.px[k] / a), std::min(1.f, i.px[k + 1] / a), std::min(1.f, i.px[k + 2] / a) } };
++            (a >= kOpaque ? solid : soft).push_back({ c, a });
++        }
++    const std::vector<Rgb> solids = Palette(std::move(solid), kSolids, 0.03), hues = Palette(std::move(soft), kHues, 0.12);
++
++    char head[160];
++    std::snprintf(head, sizeof head, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%s\" height=\"%s\" viewBox=\"0 0 %s %s\" preserveAspectRatio=\"none\">",
++                  N1(w).c_str(), N1(h).c_str(), N1(w).c_str(), N1(h).c_str());
++    for (const fxr::Img& i : pictures) {
++        // every pixel: a solid colour (1..), or a hue and how much of it (0 = none)
++        const size_t n = (size_t)i.w * i.h;
++        std::vector<uint8_t> full(n, 0), hue(n, 0), much(n, 0);
++        std::vector<size_t> area(solids.size(), 0);
++        for (size_t p = 0; p < n; ++p) {
++            const float* q = &i.px[p * 4];
++            const float a = q[3];
++            if (a <= kEmpty) continue;
++            const Rgb c{ { std::min(1.f, q[0] / a), std::min(1.f, q[1] / a), std::min(1.f, q[2] / a) } };
++            if (a >= kOpaque && !solids.empty()) { const int s = Nearest(solids, c); full[p] = (uint8_t)(s + 1); ++area[(size_t)s]; }
++            else if (!hues.empty()) { hue[p] = (uint8_t)(Nearest(hues, c) + 1); much[p] = (uint8_t)std::clamp((int)std::lround(a * kLevels), 0, kLevels); }
++        }
++        // soft areas reach a little under the solid ones, so no gap shows where they meet
++        std::vector<std::array<int, 3>> under;
+         for (int y = 0; y < i.h; ++y)
+             for (int x = 0; x < i.w; ++x) {
++                const size_t p = (size_t)y * i.w + x;
++                if (!full[p]) continue;
++                int best = 0, h_ = 0;
++                for (int dy = -1; dy <= 1; ++dy)
++                    for (int dx = -1; dx <= 1; ++dx) {
++                        const int nx = x + dx, ny = y + dy;
++                        if (nx < 0 || ny < 0 || nx >= i.w || ny >= i.h) continue;
++                        const size_t q = (size_t)ny * i.w + nx;
++                        if (!full[q] && much[q] > best) { best = much[q]; h_ = hue[q]; }
++                    }
++                if (best) under.push_back({ (int)p, best, h_ });
++            }
++        for (const auto& u : under) { much[(size_t)u[0]] = (uint8_t)u[1]; hue[(size_t)u[0]] = (uint8_t)u[2]; }
++
++        // (a next to invisible rectangle: the picture keeps its size however its bounds are worked out)
++        std::string svg = std::string(head) + "<rect width=\"" + N1(w) + "\" height=\"" + N1(h) + "\" fill=\"#000000\" fill-opacity=\"0.004\"/>";
++        // see-through: one hue at a time, each step laid on the ones below it
++        for (size_t g = 0; g < hues.size(); ++g) {
++            double below = 0;
++            for (int l = 1; l <= kLevels; ++l) {
+                 bool any = false;
++                for (size_t p = 0; p < n && !any; ++p) any = hue[p] == g + 1 && much[p] == l;
++                if (!any) continue;   // (this step adds nothing: the next one carries it)
++                const std::string d = Outlines(i.w, i.h, scale, sharp, [&](int x, int y) { const size_t p = (size_t)y * i.w + x; return hue[p] == g + 1 && much[p] >= l; });
++                const double now = std::min(0.995, (double)l / kLevels), add = (now - below) / (1 - below);
++                below = now;
++                if (d.empty()) continue;
++                char o[40];
++                std::snprintf(o, sizeof o, "\" fill-opacity=\"%.3f\"/>", add);
++                svg += "<path d=\"" + d + "\" fill=\"" + Hex(hues[g]) + o;
++            }
++        }
++        // solid: the biggest at the bottom, reaching under all the others
++        std::vector<int> order;
++        for (size_t s = 0; s < solids.size(); ++s) if (area[s]) order.push_back((int)s);
++        std::sort(order.begin(), order.end(), [&](int a, int b) { return area[(size_t)a] > area[(size_t)b]; });
++        std::vector<uint8_t> rank(solids.size() + 1, 0);
++        for (size_t k = 0; k < order.size(); ++k) rank[(size_t)order[k] + 1] = (uint8_t)(k + 1);
++        for (size_t k = 0; k < order.size(); ++k) {
++            const std::string d = Outlines(i.w, i.h, scale, sharp, [&](int x, int y) { const uint8_t f = full[(size_t)y * i.w + x]; return f && rank[f] >= k + 1; });
++            if (!d.empty()) svg += "<path d=\"" + d + "\" fill=\"" + Hex(solids[(size_t)order[k]]) + "\"/>";
++        }
++        out.push_back(svg + "</svg>");
++    }
++    return out;
++}
++
++} // namespace fz::vectorize
+@file Designer/Render/Vectorize.h|changed|12|0
+@@ 1|1
++// Turns pictures into vector shapes: areas of (nearly) one colour become outlines, stacked so no
++// seams show between them. Used for the steps of an Effect in game (Export/FxBake.cpp): the game
++// only draws vector files, and an Effect's look only exists as the picture the Preview makes.
++#pragma once
+ #include "Render/FxRender.h"
+ #include <string>
+ #include <vector>
++
++namespace fz::vectorize {
++
++// The pictures of one Effect share their colours, so nothing flickers between them. Every picture
++// becomes an SVG document of w x h design px (scale = picture px per design px).
++std::vector<std::string> Trace(const std::vector<fxr::Img>& pictures, double w, double h, double scale, bool sharp = false);   // sharp: right-angled outlines, for effects made of squares
++
++} // namespace fz::vectorize
+@file Designer/SelfTest.cpp|changed|2|0
+@@ 543|543
+     AddTimelineSteps();  // SelfTestTimeline.cpp
+     AddStoreSteps();     // SelfTestStore.cpp
+     AddAdditionSteps();  // SelfTestAddition.cpp
++    AddProofSteps();     // SelfTestProof.cpp
++    AddFxGameSteps();    // SelfTestFxGame.cpp
+     AddAddonCheckSteps(); // SelfTestLevels.cpp
+     // Save and load back
+     st.push_back([&] {
+@file Designer/SelfTestFxGame.cpp|changed|146|0
+@@ 1|1
++// Self-test (--selftest, and by itself --fx-check <folder>): every Effect of the library on a Circle
++// Straight shape, as the game will show it (Export/FxBake.cpp: the vector pictures drawn over or instead of
++// the Component), next to the Preview's own picture of the same moment. They have to look the same.
+ #include "SelfTestKit.h"
+ #include "Core/Paths.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Data/EffectParams.h"
+ #include "Data/Elements.h"
++#include "Export/FxBake.h"
+ #include "Export/GameSupport.h"
+ #include "Render/FxRender.h"
++#include "Render/ImageOut.h"
+ #include "Render/ShapeGeo.h"
+ #include <algorithm>
+ #include <cmath>
++#include <nanosvg.h>
++#include <nanosvgrast.h>
++
+ namespace fz::selftest::kit {
+ 
+ namespace {
+ 
++// A ring's circle with a long straight out of its top right, in a gradient.
++Shape CircleStraight() {
++    Shape s;
++    s.closed = true;
++    auto put = [&](double x, double y) { PathPoint p; p.p = { x, y }; s.points.push_back(p); };
++    for (int k = 0; k <= 30; ++k) { const double a = (-40 - k * 280.0 / 30) * 3.14159265 / 180; put(260 + 50 * std::cos(a), 250 + 50 * std::sin(a)); }
++    put(330, 262); put(520, 262); put(532, 250); put(520, 218); put(330, 218);
++    s.fill = Color::Rgb(0x2E7BD6);
++    s.gradient.type = GradientType::Linear;
++    s.gradient.from = { 0, 0 }; s.gradient.to = { 1, 0.4 };
++    s.gradient.stops = { { 0, Color::Rgb(0x1B4FA8), 1 }, { 1, Color::Rgb(0x63C7F2), 1 } };
++    s.strokeOn = true; s.stroke = Color::Rgb(0xE8D9A0); s.strokeWidth = 3;
++    return s;
++}
++
++bool Raster(const std::string& svg, int w, int h, fxr::Img& out) {
++    std::vector<char> buf(svg.begin(), svg.end());
++    buf.push_back(0);
++    NSVGimage* img = nsvgParse(buf.data(), "px", 96.f);
++    if (!img) return false;
++    NSVGrasterizer* r = nsvgCreateRasterizer();
++    std::vector<unsigned char> px((size_t)w * h * 4);
++    nsvgRasterize(r, img, 0, 0, 1, px.data(), w, h, w * 4);
++    nsvgDeleteRasterizer(r);
++    nsvgDelete(img);
++    out = fxr::Img(w, h);
++    for (size_t k = 0; k + 3 < px.size(); k += 4) { const float a = px[k + 3] / 255.f; for (int c = 0; c < 3; ++c) out.px[k + c] = px[k + c] / 255.f * a; out.px[k + 3] = a; }
++    return true;
++}
++
++void Save(const std::wstring& path, const std::vector<fxr::Img>& cells, int across) {
++    if (cells.empty()) return;
++    const int w = cells[0].w, h = cells[0].h, rows = ((int)cells.size() + across - 1) / across;
++    std::vector<BYTE> px((size_t)w * across * h * rows * 4, 255);
++    for (size_t i = 0; i < cells.size(); ++i)
++        for (int y = 0; y < std::min(h, cells[i].h); ++y)
++            for (int x = 0; x < std::min(w, cells[i].w); ++x) {
++                const float* p = cells[i].At(x, y);
++                BYTE* q = &px[(((size_t)(i / across) * h + y) * w * across + (i % across) * w + x) * 4];
++                for (int c = 0; c < 3; ++c) q[c] = (BYTE)std::clamp((p[2 - c] + 0.16f * (1 - p[3])) * 255.f, 0.f, 255.f);
++            }
++    std::vector<BYTE> png;
++    if (imageout::EncodePng(w * across, h * rows, px, png)) paths::WriteFileAtomic(path, std::string(png.begin(), png.end()));
++}
++
+ } // namespace
+ 
++// Every kind; false when one looks different in game. report: a line per kind.
++bool FxGameCheck(const std::wstring& folder, const std::string& only, std::string& report) {
++    FZ_TRACE();
++    bool good = true;
++    paths::EnsureDir(folder);
++    Document d;
++    Node* ui = d.Create(Level::UI, nullptr, -1, "Effects");
++    Node* wid = d.Create(Level::Widget, ui, -1, "Widget");
++    Node* other = d.Create(Level::Component, wid, -1, "Matte");
++    other->shape = std::make_unique<Shape>(CircleStraight());
++    other->shape->Translate({ 40, 12 });
++    Node* c = d.Create(Level::Component, wid, -1, "Plate");
++    c->shape = std::make_unique<Shape>(CircleStraight());
++    for (const std::string& entry : Split(fxp::Library(), ',')) {
++        const std::string kind = entry.substr(entry.find('|') + 1);
++        if (!only.empty() && kind != only) continue;
++        c->children.clear();
++        Node* fx = d.Create(Level::Effect, c, -1, "Fx");
+         fx->PutProp("effect.kind", kind);
++        if (kind == "matte") fx->PutProp("fx.layer", other->id);
++        if (kind == "echo" || kind == "time.trails") c->PutProp("anim.x", "0:0:0;500:60:0;1000:0:0");
++        else c->PutProp("anim.x", "");
++        const fxbake::Way way = fxbake::WayOf(fx);
++        if (way == fxbake::Way::Live || way == fxbake::Way::Look) { report += kind + ": " + (way == fxbake::Way::Live ? "played by the addon itself\n" : "drawn with its Component\n"); if (way == fxbake::Way::Live) continue; fx->PutProp("anim.trigger", "event"); fx->PutProp("anim.event", "casting"); }
++        const DWORD t0 = GetTickCount();
++        const fxbake::Baked b = fxbake::Bake(d, c);
++        const DWORD took = GetTickCount() - t0;
++        if (way == fxbake::Way::Particles) {
++            const bool ok = b.particles.size() == 1 && b.particles[0].fields.size() > 40;
++            good = good && ok;
++            report += kind + ": " + (ok ? "particles, " + b.particles[0].look : std::string("FAIL no particles")) + "\n";
++            continue;
++        }
++        if (b.steps.size() != 1 || (kind != "posterizetime" && b.steps[0].svg.empty())) { good = false; report += kind + ": FAIL no pictures\n"; continue; }
++        const fxbake::Steps& s = b.steps[0];
++        size_t bytes = 0;
++        for (const std::string& v : s.svg) bytes += v.size();
+         fxr::Scene sc;
++        sc.bounds = c->shape->Bounds();
++        sc.bounds = { sc.bounds.l - 1.5, sc.bounds.t - 1.5, sc.bounds.r + 1.5, sc.bounds.b + 1.5 };
++        sc.poseAt = [&](double at) { return anim::PoseAt(c, at, [](const Node* n) { return n->shape ? n->shape->Bounds() : Rect{}; }); };
++        sc.find = [&](const std::string& id) { return d.Find(id); };
++        sc.draw = [&](Gfx& g, int, double) { DrawShape(g, *c->shape, 1.f); };
++        sc.drawOther = [](Gfx& g, const Node* o) { DrawShape(g, *o->shape, 1.f); };
+         double worst = 0;
++        std::vector<fxr::Img> cells;
++        const size_t n = s.at.size();
++            fxr::Img want, base, over;
++            const double ms = s.at[at].first;
++            fxr::Compose(want, c, { fx }, sc, s.box, 1, ms);
++            fxr::Compose(base, c, {}, sc, s.box, 1, ms);
++            if (!Raster(s.svg[(size_t)s.at[at].second], want.w, want.h, over)) { worst = 9; break; }
++            fxr::Img got = s.replace ? over : base;
++            if (!s.replace) for (size_t k = 0; k < got.px.size(); ++k) got.px[k] = over.px[k] + got.px[k] * (1 - over.px[k / 4 * 4 + 3]);
++            double sum = 0, area = 0;
++            for (size_t k = 0; k + 3 < got.px.size(); k += 4) {
++                if (want.px[k + 3] < 0.02f && got.px[k + 3] < 0.02f) continue;
++                area += 1;
++                for (int q = 0; q < 4; ++q) sum += std::fabs(want.px[k + q] - got.px[k + q]) / 4;
++            }
++            worst = std::max(worst, area > 0 ? sum / area : 0);
++            cells.push_back(want); cells.push_back(got);
++        }
++        Save(paths::Join(folder, L"fx_" + Widen(kind) + L".png"), cells, 2);
++        // (grain of single pixels can't be told apart in shapes: only its overall look)
++        const double limit = kind == "noise" || kind == "fractal" ? 0.12 : 0.05;
++        const bool ok = worst <= limit;
++        good = good && ok;
++        report += kind + ": " + (ok ? "" : "FAIL ") + FormatNumber(worst * 100, 2) + " % off, " + std::to_string(s.svg.size()) + " pictures (" + std::to_string(bytes / 1024 / std::max<size_t>(1, s.svg.size())) + " KB each), " +
++                  (s.replace ? "instead of it" : "over it") + ", " + FormatNumber(s.total, 0) + " ms, made in " + std::to_string(took) + " ms\n";
++    }
++    return good;
++}
++
++    bool good = true;
++    paths::EnsureDir(folder);
++    Document d;
++    Node* c = d.Create(Level::Component, wid, -1, "Plate");
++    c->shape = std::make_unique<Shape>(CircleStraight());
+     fxr::Scene sc;
++    sc.bounds = c->shape->Bounds();
++    sc.draw = [&](Gfx& g, int, double) { DrawShape(g, *c->shape, 1.f); };
++    for (const std::string& entry : Split(fxp::Library(), ',')) {
++        const std::string kind = entry.substr(entry.find('|') + 1);
++        std::vector<fxr::Img> cells;
++            c->children.clear();
++            Node* fx = d.Create(Level::Effect, c, -1, "Fx");
+             fx->PutProp("effect.kind", kind);
++                const fxbake::Baked b = fxbake::Bake(d, c);
+             return std::string();
+         };
+         std::string bad;
+         const std::pair<const char*, const char*> kAll[] = { { "fx.movex", "47" }, { "fx.movey", "33" }, { "fx.movescale", "50" }, { "fx.moveturn", "35" } };
+             double sum = 0;
+             for (size_t k = 0; k < cells[0].px.size(); ++k) sum += std::fabs(cells.back().px[k] - cells[by ? 1 : 0].px[k]);
++void AddFxGameSteps() {
++    FZ_TRACE();
++    S.steps.push_back([] {
+         App& a = app();
++        c->shape = std::make_unique<Shape>(CircleStraight());
+         std::string bad;
+         a.SelectNone();
+         std::string err;
+         a.hist.Reset();
++    S.steps.push_back([] {
++        std::string report;
++        const bool ok = FxGameCheck(paths::Join(S.folder, L"Effects"), "", report);
++        paths::WriteFileAtomic(paths::Join(S.folder, L"effects_in_game.txt"), report);
++        Check(ok, "every Effect looks the same in game as in the Preview", report);
+ } // namespace fz::selftest::kit
+@file Designer/SelfTestKit.h|changed|3|0
+@@ 117|117
+ void AddLiveSteps();      // SelfTestLive.cpp
+ void AddStoreSteps();     // SelfTestStore.cpp
+ void AddAdditionSteps();  // SelfTestAddition.cpp
++void AddProofSteps();     // SelfTestProof.cpp
++void AddFxGameSteps();    // SelfTestFxGame.cpp
+ void AddLiveSteps();      // SelfTestLive.cpp
++bool FxGameCheck(const std::wstring& folder, const std::string& only, std::string& report);
+ 
+ } // namespace selftest::kit
+ } // namespace fz
+@file Designer/SelfTestLevels.cpp|changed|12|11
+@@ 205|205
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_controls", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup" }) {
+<        for (const wchar_t* t : { L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
++            if (std::wstring(t) == L"check_settingkeys") args += L" \"" + paths::Support(L"Data\\setting_keys.txt") + L"\"";
+             if (std::wstring(t) == L"check_windowskin") {   // the Designer's window table and frame types
+                 args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp") +
+                         L"\" \"" + paths::Support(L"Data\\frame_types.txt") + L"\"";
+@@ 231|230
+         const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"addon checks");
+         for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
+     });
+>    // A whole shipped UI (Halo Animated, from the store presets) exported to a fake WoW folder of its own:
+<    // A whole shipped UI (Arc UI, from the store presets) exported to a fake WoW folder of its own:
+     // every button works, and starting a fight hides nothing (checklist 4.1).
+     st.push_back([] {
+         const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
+         const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
+>        const std::wstring preset = paths::Support(L"Presets\\Store\\Halo Animated\\design.fpf");
+>        if (!paths::Exists(lua) || !paths::Exists(preset)) { Check(false, "Whole UI: Halo Animated and lua.exe are there", Narrow(preset)); return; }
+>        const std::wstring wow = paths::Join(S.folder, L"FakeWoW Halo");
+<        const std::wstring preset = paths::Support(L"Presets\\Store\\Arc UI\\design.fpf");
+<        if (!paths::Exists(lua) || !paths::Exists(preset)) { Check(false, "Whole UI: Arc UI and lua.exe are there", Narrow(preset)); return; }
+<        const std::wstring wow = paths::Join(S.folder, L"FakeWoW Arc");
+         std::error_code ec;
+         std::filesystem::create_directories(std::filesystem::path(paths::Join(wow, L"Game\\Interface\\AddOns")), ec);
+>        const int erc = exporter::Silent(preset, wow, L"Halo Animated");
+<        const int erc = exporter::Silent(preset, wow, L"Arc UI");
+         const std::wstring exported = paths::Join(wow, L"Game\\Interface\\AddOns\\Formalize_Addon\\Export.lua");
+>        Check(erc == 0 && paths::Exists(exported), "Whole UI: Halo Animated exports with no reason it can't (no control that does nothing)");
+<        Check(erc == 0 && paths::Exists(exported), "Whole UI: Arc UI exports with no reason it can't (no control that does nothing)");
+         if (!paths::Exists(exported)) return;
+         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
+         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Build.cpp");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_render", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+>            const std::wstring out = paths::Join(S.folder, std::wstring(L"halo_") + t + L".txt");
+<        for (const wchar_t* t : { L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+<            const std::wstring out = paths::Join(S.folder, std::wstring(L"arc_") + t + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
+             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
+             jobs.push_back({ args, out });
+>            names.push_back("Whole UI: " + Narrow(t) + ".lua passes on Halo Animated");
+<            names.push_back("Whole UI: " + Narrow(t) + ".lua passes on Arc UI");
+         }
+>        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"Halo Animated checks");
+<        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"Arc UI checks");
+         for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
+     });
+ }
+@file Designer/SelfTestLive.cpp|changed|5|0
+@@ 3|3
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Render/Gfx.h"
++#include "Render/ImageOut.h"
+ #include "Ui/PopupMenu.h"
+ #include <algorithm>
+ #include <map>
+@@ 14|13
+ 
+ } // namespace
+ 
++    paths::EnsureDir(folder);
+ void AddLiveSteps() {
+     FZ_TRACE();
++    S.steps.push_back([] {
+         App& a = app();
++        std::string report;
+         a.SetTool(ToolId::Select);
+         a.hist.Reset();
++    S.steps.push_back([] {
+         std::string err;
+         Document made;
+ } // namespace fz::selftest::kit
+@file Designer/SelfTestLogic.cpp|changed|10|0
+@@ 1|1
+ #include "SelfTestKit.h"
++#include "Anim/Logic.h"
+ #include "Anim/Trigger.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+@@ 11|10
+     return false;
+ }
+ 
++    S.steps.push_back([] {
++        std::string miss;
++    S.steps.push_back([] {
++        Node* c = d.Create(Level::Component, wid, -1, "Plate");
+         app().Select(fx);
++    S.steps.push_back([] {
++        Node* n = app().doc.Find(g_logic);
++        n->PutProp("anim.logic", "if~target~casting~Fireball~loop~1000~combat;elseif~player~combat~~looptrigger~1000~dead;else~player~combat~~oncestop~1500~combat");
++    S.steps.push_back([] {
++        Json j;
+         std::string err;
+         app().SelectNone();
+         app().hist.Reset();
+@file Designer/SelfTestProof.cpp|changed|135|0
+@@ 1|1
++// Self-test steps (--selftest) for things that had no step of their own: "Check design" finds every
++// fault it should (checklist 1.15), icons may use groups, transforms and arcs and every icon exists
++// (1.17), the plugin manager (1.14), and the data catalogues in Support Files\Data (1.16).
+ #include "SelfTestKit.h"
+ #include "Core/Json.h"
+ #include "Core/Paths.h"
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
++#include "Data/Catalog.h"
++#include "Data/CheckDesign.h"
+ #include "Doc/ShapeGen.h"
++#include "Plugins/PluginHost.h"
++#include "Render/ImageOut.h"
++#include "Render/SvgIcon.h"
+ #include <algorithm>
+ 
+ namespace fz::selftest::kit {
+ 
+ namespace {
+ 
++Node* Part(Document& d, Node* in, const char* name, Rect r, bool action = false) {
++    Node* c = d.Create(Level::Component, in, -1, name);
++    c->action = action;
++    Shape s;
++    shapegen::Make(s, "rectangle", r, {});
+     s.fillOn = true;
++    c->shape = std::make_unique<Shape>(s);
++    return c;
++}
++
++bool Says(const std::vector<Finding>& f, const char* text) {
++    return std::any_of(f.begin(), f.end(), [&](const Finding& x) { return x.text.find(text) != std::string::npos; });
++}
++
+ } // namespace
+ 
++void AddProofSteps() {
++    FZ_TRACE();
+     auto& st = S.steps;
+ 
+     st.push_back([] {
+         Document d;
++        Node* ui = d.Create(Level::UI, nullptr, -1, "Faulty");
++        auto widget = [&](const char* name, const char* type) { Node* w = d.Create(Level::Widget, ui, -1, name); w->frameType = type; return w; };
++        Node* a = widget("Bars", "Action Bars");
++        Part(d, a, "Plate", { 100, 100, 300, 160 });
++        Node* b = widget("Cover", "Player Unit Frame");
++        Part(d, b, "Over", { 150, 110, 260, 150 });                               // over the action bars
++        Node* off = widget("Off", "Target Unit Frame");
++        Part(d, off, "Half", { -80, 400, 60, 440 });                              // off the page
++        Node* bar = Part(d, off, "Health", { 0, 400, 50, 420 }, true);            // a bar without a path or a source
++        bar->PutProp("role", "bar");
++        Node* text = Part(d, off, "Label", { 0, 440, 20, 450 });                  // a text far too long for its box
++        text->PutProp("role", "text"); text->PutProp("text.value", "A very long line of text {no.such.value}"); text->PutProp("text.size", "14");
++        Node* twin = Part(d, off, "Twin", { 0, 460, 10, 470 });
++        Part(d, off, "Twin 2", { 0, 480, 10, 490 })->name = twin->name;           // the same name twice
++        Node* win = d.Create(Level::Window, ui, -1, "Window");
++        Node* in = d.Create(Level::Widget, win, -1, "Inside"); in->frameType = "Settings Window";
++        Part(d, in, "Back", { 600, 300, 900, 600 });                              // a Window on the page, no controls, no style parts
++        const auto f = CheckDesign(d);
++        std::string miss;
++        const std::pair<const char*, const char*> want[] = {
++            { "without a path", "bar path" }, { "goes off the page", "off the page" }, { "Something is drawn over", "over the action bars" },
++            { "may not fit its box", "text fits" }, { "unknown value {no.such.value}", "unknown value" }, { "are named \"Twin\"", "names" },
++            { "is a Window but lies on the page", "Window place" }, { "Style part \"panel\"", "style parts" }, { "No control for the setting", "setting keys" },
++            { "has no Pack", "pack" }, { "doesn't say what it shows", "bar source" } };
++        for (auto& w : want) if (!Says(f, w.first)) miss += std::string(w.second) + "; ";
++        Check(miss.empty(), "Check design: finds bars without a path, overlaps, things off the page or over the action bars, texts too long, double names, missing style parts, controls and packs", miss);
++        Document clean;
++        Node* cu = clean.Create(Level::UI, nullptr, -1, "Clean"); cu->PutProp("pack", "ui");
++        Node* cw = clean.Create(Level::Widget, cu, -1, "One"); cw->frameType = "Player Unit Frame";
++        Part(clean, cw, "Plate", { 100, 100, 300, 160 });
++        const auto none = CheckDesign(clean);
++        Check(none.empty(), "Check design: a clean design has nothing to report", none.empty() ? "" : none[0].text);
++    });
++
+     st.push_back([] {
++        // a square drawn only through nested groups, transforms and arcs: scaled, moved and turned a quarter
++        svg::RegisterBuiltIn("fz_selftest_icon", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><g transform=\"translate(16 16)\"><g transform=\"rotate(90) scale(2)\">"
++                             "<path d=\"M-6,-2 A2,2 0 0 1 -2,-2 V2 A2,2 0 0 1 -6,2 Z\" fill=\"#FF0000\"/></g></g></svg>");
++        std::vector<BYTE> px;
++        const bool drew = imageout::Render(64, 64, [](ID2D1RenderTarget* rt) { svg::Draw(rt, "fz_selftest_icon", { 0, 0, 64, 64 }, 1); }, px);
++        auto red = [&](int x, int y) { const BYTE* p = px.data() + ((size_t)y * 64 + x) * 4; return p[2] > 200 && p[3] > 200; };
++        // its middle lies at (0, -4) x 2 turned a quarter = straight above the icon's centre
++        const bool ok = drew && red(32, 16) && red(26, 14) && !red(32, 48) && !red(10, 16) && !red(54, 16);
++        Check(ok, "Icons: SVG groups, transforms (nested) and arcs are drawn");
++        std::string miss;
++        for (const char* n : { "copy", "draw", "element", "export", "eye", "eye_off", "help", "load", "navigate", "new", "options", "paste", "presets", "pathing", "save", "save_as",
++                               "select", "share", "stretch", "vfx", "timeline", "keyframe", "graph", "trigger", "play", "pause", "stack", "check", "undock", "dock", "text",
++                               "designer_app", "addon_app", "file_fpf", "file_fbf", "file_faf", "file_fdpi", "file_fbpi", "file_fapi" })
++            if (!svg::Has(n) || !paths::Exists(paths::Support(L"Icons\\" + Widen(n) + L".svg"))) miss += std::string(n) + " ";
++        Check(miss.empty(), "Icons: every toolbar, panel, app and file icon is there, as SVG in Support Files\\Icons", miss);
++        std::vector<std::vector<BYTE>> seen;
++        bool apart = true;
++        for (const char* n : { "designer_app", "addon_app", "file_fpf", "file_fbf", "file_faf", "file_fdpi", "file_fbpi", "file_fapi" }) {
++            std::vector<BYTE> p;
++            imageout::Render(48, 48, [n](ID2D1RenderTarget* rt) { svg::Draw(rt, n, { 0, 0, 48, 48 }, 1); }, p);
++            if (std::find(seen.begin(), seen.end(), p) != seen.end()) apart = false;
++            seen.push_back(p);
++        }
++        Check(apart, "Icons: the Designer, the addon and each kind of Formalize file have an icon of their own");
++    });
++
+     st.push_back([] {
+         MainWindow& w = *S.win;
++        plugins::Info good, bad;
++        good.file = L"Z:\\selftest\\good.fdpi"; good.name = L"Selftest Good";
++        bad.file = L"Z:\\selftest\\bad.fdpi"; bad.name = L"Selftest Bad"; bad.error = L"crashed"; bad.enabled = false;
++        const auto keep = plugins::List();
++        plugins::List() = { good, bad };
++        const bool was = w.props.showOptions;
++        w.props.showOptions = true;
++        const double scroll = SelfTestAccess::PropsScroll(w.props);
++        bool sawGood = false, sawBad = false;
++        for (double at = 0; at < 1600 && !(sawGood && sawBad); at += 200) {
++            SelfTestAccess::PropsScroll(w.props) = at;
+             app().Refresh();
++            RedrawWindow(w.props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++            for (auto& h : w.props.ui.Hits()) {
++                if (h.id.find("Selftest Good") != std::string::npos) sawGood = true;
++                if (h.id.find("Selftest Bad") != std::string::npos && h.id.find("crashed") != std::string::npos) sawBad = true;
++            }
++        }
++        SelfTestAccess::PropsScroll(w.props) = scroll;
++        plugins::List() = keep;
++        w.props.showOptions = was;
+         app().Refresh();
++        Check(sawGood && sawBad, "Options: the plugin manager lists each plugin with its switch, and says why one was switched off");
++    });
++
+     st.push_back([] {
++        std::string miss;
++        for (const char* n : { "bar_sources", "text_sources", "frame_types", "setting_keys", "settings_sections" })
++            if (Catalog::Get(n).Entries().empty() || !paths::Exists(paths::Support(L"Data\\" + Widen(n) + L".txt"))) miss += std::string(n) + " ";
++        std::string api, comps, ref;
++        Json j;
++        paths::ReadFile(paths::Support(L"Data\\api.json"), api);
++        paths::ReadFile(paths::Support(L"Data\\wow_components.txt"), comps);
++        paths::ReadFile(paths::Support(L"Data\\wow_reference.txt"), ref);
++        if (!Json::Parse(api, j, nullptr) || api.find("\"UnitHealth\"") == std::string::npos) miss += "api ";
++        if (std::count(comps.begin(), comps.end(), '\n') < 500) miss += "components ";
++        if (ref.size() < 5000) miss += "reference ";
++        // every kind of source the checklist names
++        auto has = [&](const char* list, const std::string& id) { if (!Catalog::Get(list).Find(id)) miss += id + " "; };
++        std::vector<std::string> units = { "player", "target", "targettarget", "focus", "focustarget", "pet", "raid" };
++        for (int k = 1; k <= 5; ++k) { units.push_back("boss" + std::to_string(k)); units.push_back("arena" + std::to_string(k)); if (k < 5) units.push_back("party" + std::to_string(k)); }
++        for (auto& u : units) for (const char* s : { "health", "power", "cast", "threat" }) has("bar_sources", "uf." + u + "." + s);
++        for (const char* s : { "uf.player.xp", "uf.player.xp.rested", "uf.player.reputation", "mirror.breath", "mirror.fatigue", "meter.row", "threat.percent", "quest.progress", "aura.time" }) has("bar_sources", s);
++        for (const char* s : { "value", "row.label", "bags.money", "bags.free", "chat.last", "chat.channel", "chat.tab", "quest.count", "quest.title", "quest.objective", "map.zone", "map.subzone", "map.coords",
++                               "minimap.zone", "clock.time", "clock.date", "meter.title", "meter.top", "meter.dps", "threat.tank", "threat.percent", "system.fps", "system.latency", "setting:general.scale" }) has("text_sources", s);
++        Check(miss.empty(), "Data: every catalogue is in Support Files\\Data, with every bar, text and settings source", miss);
++        std::string group;
++        for (const char* g : { "Unit Frames/", "Bars/", "Maps/", "Widgets/", "Windows/", "General/" }) {
+             bool any = false;
++            for (auto& e : Catalog::Get("settings_sections").Entries()) if (e.path.rfind(g, 0) == 0) any = true;
++            if (!any) group += std::string(g) + " ";
++        }
++        Check(group.empty(), "Data: settings sections for unit frames, bars, maps, widgets, window skins and general settings", group);
++    });
++}
++
+ } // namespace fz::selftest::kit
+@file Designer/SelfTestRoles.cpp|changed|8|2
+@@ 41|41
+         if (part[0] == '!') { n.skip = true; continue; }
+         if (part == "action") { n.action = true; continue; }
+         if (part == "xpbar") { n.action = true; n.props.push_back({ "bar.source", "uf.player.xp" }); continue; }
++        if (part.rfind("src=", 0) == 0) {   // what the bar shows: the first of the alternatives
++            const std::string v = part.substr(4, part.find('|') == std::string::npos ? std::string::npos : part.find('|') - 4);
++            n.action = true;
++            n.props.push_back({ "bar.source", v == "playerpower" ? "uf.player.power" : v == "cast" ? "uf.player.cast" : v == "threat" ? "uf.target.threat" : "uf.player." + v });
++            continue;
++        }
+         if (part.rfind("prop:", 0) == 0) {
+             const std::string first = part.substr(0, part.find('|'));   // one of the alternatives is enough
+             size_t eq = first.find('=');
+@@ 112|106
+         bool becameMap = HasLabel(w.props, L"Map shape") && !HasLabel(w.props, L"Names shown as");
+         Check(textRows && becameMap, "Plain text by default, but it can take on any Component role through its settings");
+ 
+>        // "Shows": one pick makes the text that value; "+ Add value" adds to what is there.
+<        // sUIte's "Shows": one pick makes the text that value; "+ Add value" adds to what is there.
+         n = app().doc.Find(id);
+         n->props.clear();
+         n->PutProp("role", "text"); n->PutProp("text.value", "Hello");
+@@ 122|116
+         for (auto& h : w.props.ui.Hits()) if (h.id.rfind("dd:Shows", 0) == 0) { showsId = h.id; Click(w.props, { (h.r.l + h.r.r) / 2, (h.r.t + h.r.b) / 2 }); break; }
+         n = app().doc.Find(id);
+         std::string shows = n ? n->Prop("text.value") : "";
+>        Check(shows == "{uf.player.level}", "Text: Shows sets the text to one live value", showsId.empty() ? "no Shows row" : shows);
+<        Check(shows == "{uf.player.level}", "Text: Shows (sUIte) sets the text to one live value", showsId.empty() ? "no Shows row" : shows);
+ 
+         // A portrait's outline follows its shape (it is the mask in game too).
+         n->props.clear();
+@file Designer/SelfTestShipped.cpp|changed|10|0
+@@ 29|29
+     app().Refresh();
+ } // namespace
+ 
++    S.steps.push_back([] {
+         std::string bad;
+         int seen = 0;
+             std::string text, err;
+             Json j;
+             Document d;
++    S.steps.push_back([] {
++    S.steps.push_back([] {
++        Keep();
+         app().SelectNone();
+         std::string bad;
+         const Theme& t = T();
+@@ 45|41
+             app().Refresh();
+             Draw(c);
+             const Rect r = SelfTestAccess::Page(c);
++    S.steps.push_back([] {
++        Keep();
+         std::string bad;
+             app().Refresh();
++    S.steps.push_back([] {
++        Keep();
+         MainWindow& w = *S.win;
+         std::string bad;
+         app().SetTool(ToolId::Select);
+             app().opt.codeMode = code;
+         app().opt.codeMode = true;
+         app().SetTool(ToolId::Select);
++    S.steps.push_back([] {
++        Keep();
+         MainWindow& w = *S.win;
+         std::string bad;
+             app().Select(n);
+@file Designer/SelfTestTimeline.cpp|changed|2|1
+@@ 84|84
+         blur->PutProp("effect.kind", "blur.box");
+         Node* odd = app().doc.Create(Level::Effect, back, -1, "Test Proc");
+         odd->PutProp("effect.kind", "flash");
+>        odd->PutProp("anim.trigger", "event");
+<        odd->PutProp("effect.trigger", "proc");
++        odd->PutProp("anim.event", "moonrise");   // not something the game tells addons
+         Node* screen = app().doc.Create(Level::Effect, back, -1, "Test Screen");
+         screen->PutProp("effect.kind", "flash");
+         screen->PutProp("effect.region", "unbound");
+@file Designer/SelfTestWalk.cpp|changed|2|2
+@@ 247|247
+         app().Refresh();
+         bool action = PropChoose("dd:Kind", "1") && Find(g_region)->action && Find(g_region)->Prop("role") == "bar";
+         bool source = PropChoose("dd:Bar shows", "uf.player.health") && Find(g_region)->Prop("bar.source") == "uf.player.health";
+>        bool heal = PropClick("chk:Incoming heal") && Find(g_region)->Prop("bar.heal") == "0" && PropClick("chk:Incoming heal") && Find(g_region)->Prop("bar.heal") != "0";   // on by default
+>        bool shield = PropClick("chk:Shield") && Find(g_region)->Prop("bar.shield") == "0" && PropClick("chk:Shield") && Find(g_region)->Prop("bar.shield") != "0";
+<        bool heal = PropClick("chk:Incoming heal") && Find(g_region)->Prop("bar.heal") == "1";
+<        bool shield = PropClick("chk:Shield") && Find(g_region)->Prop("bar.shield") == "1";
+         bool glow = PropClick("chk:Flashing glow at low health") && Find(g_region)->Prop("bar.lowglow") == "1";
+         bool spark = PropClick("chk:Spark at the fill edge") && Find(g_region)->Prop("bar.spark") == "1";
+         bool colour = PropChoose("dd:Colour", "static") && Find(g_region)->Prop("bar.color") == "static";
+@file Designer/Support/Files/Data/live_game.lua|changed|10|0
+@@ 1|1
++    text = tostring(text or "")
+     local l, t, r, b
++    local old = t[k]
++    if type(old) ~= "function" then return end
++    rawset(t, k, function(...)
++        local r = { old(...) }
++        f(...)
++        return unpack(r)
++    end)
++end
++    if not t then return end
+     local list = {}
+@file Designer/Support/Files/Data/presets/Base/Project.lua|changed|65|0
+@@ 34|34
+     return '"' .. s .. '"'
+ end
+ function jprops(P)
++    local keys = {}
++    for k in pairs(P) do keys[#keys + 1] = k end
++    table.sort(keys)
++    local out = {}
++    for _, k in ipairs(keys) do out[#out + 1] = jstr(k) .. ":" .. jstr(P[k]) end
++    return "{" .. table.concat(out, ",") .. "}"
++end
++function jxy(x, y) return "[" .. num(x) .. "," .. num(y) .. "]" end
++CAPS = { [0] = "rounded", [1] = "flat", [2] = "squared", [3] = "pointed" }
++function jshape(L)
++    local o = L.obj
++    local pts = {}
++    for i, n in ipairs(o.nodes) do
++        local s = '{"p":' .. jxy(n[2], n[3])
++        local ix, iy, ox, oy = n[4] - n[2], n[5] - n[3], n[6] - n[2], n[7] - n[3]
++        if abs(ix) > 1e-9 or abs(iy) > 1e-9 then s = s .. ',"in":' .. jxy(ix, iy) end
++        if abs(ox) > 1e-9 or abs(oy) > 1e-9 then s = s .. ',"out":' .. jxy(ox, oy) end
++        local typ = n[1] == PREV and 2 or n[1] == NEXT and 2 or n[1]
++        if typ ~= 0 then s = s .. ',"type":' .. typ end
++        pts[i] = s .. "}"
++    end
++    local text = o.text
++    local s = '{"closed":' .. tostring(o.closed) .. ',"fillOn":' .. tostring(o.filled and not text) .. ',"fill":' .. jstr(hexc(o.fill))
++        .. ',"strokeOn":' .. tostring(o.width > 0 and not text) .. ',"stroke":' .. jstr(hexc(o.stroke)) .. ',"strokeWidth":' .. num(o.width)
++        .. ',"cap":' .. jstr(CAPS[o.cap] or "rounded") .. ',"points":[' .. table.concat(pts, ",") .. "]"
++    if o.grad then
+         local g = o.grad
+         local bx0, by0, bx1, by1 = math.huge, math.huge, -math.huge, -math.huge
+         for _, n in ipairs(o.nodes) do bx0 = math.min(bx0, n[2]); bx1 = math.max(bx1, n[2]); by0 = math.min(by0, n[3]); by1 = math.max(by1, n[3]) end
+@@ 116|90
+ -- Window types: the entry is a Window (its type, size and stack level) holding one Widget with the parts.
+ WINDOW_TYPES = { ["Settings Window"] = true, ["Bag Window"] = true, ["Custom Window"] = true }
+ for _, s in ipairs(WINDOW_SKINS) do WINDOW_TYPES[s[1]] = true end
++
++        count = count + 1
++        return
++    end
++    count = count + 1
++end
++
++count = 0
++-- add(path, name, frame type, layers, insert ("parent" or "layers"), parent props)
++function add(path, name, ftype, layers, insert, props)
++    assert(not path:find('[:*?"<>|\\]'), path .. ": a character Windows can't use in a file name")
++    count = count + 1
++end
++-- One parent (a Widget, or a Window holding one Widget) as JSON.
++function parent_json(name, ftype, layers, props)
++    local body
++    do
++        local P, wprops, stack = {}, {}, nil
++        for k, v in pairs(props or {}) do
++            if k == "stack.level" then stack = v
++            elseif k == "stretch" then wprops["window.size"] = v
++            elseif k == "show.when" then P.shown = v
++            elseif k == "group.when" then P["raid.when"] = v
++            elseif k == "group.count" then
++                if ftype == "Raid Frames" then P["raid.groups"] = tostring(math.max(1, math.floor(tonumber(v) / 5))) else P[k] = v end
++            elseif k == "settings.links" then if v ~= "" then P["settings.controls"] = v end
++            else P[k] = v end
++        end
++        if WINDOW_TYPES[ftype] then
++            local inner = ftype == "Bag Window" and "Bags" or "Custom"
++            for k, v in pairs(P) do wprops[k] = v end
++            local widget = jnode("widget", "Wd", name, inner, {}, nil, jcomps(layers))
++            body = jnode("window", "Wn", name, ftype, wprops, stack, widget)
++        else
++            body = jnode("widget", "Wd", name, ftype, P, stack, jcomps(layers))
++        end
++    end
++    return body
++end
+@file Designer/Support/Files/Data/presets/Catalogues/SettingKeys.lua|new|145|0
+@@ 1|1
++-- every setting of the addon: written from its own definitions, never by hand
++CAT_SETTING_KEYS = {
++    { "General/Scale", "general.scale", "number;1;0.5;1.5;0.05" },
++    { "General/Opacity", "general.opacity", "number;1;0.2;1;0.05" },
++    { "Action Bars/Key Action: an action bar key acts", "actionbars.activation", "choice;down;down=On press,up=On release,both=On both" },
++    { "Action Bars/Show empty buttons", "actionbars.showgrid", "bool;false" },
++    { "Action Bars/Show key bindings", "actionbars.hotkeys", "bool;true" },
++    { "Action Bars/Show macro names", "actionbars.macronames", "bool;false" },
++    { "Action Bars/Pressed feedback", "actionbars.pressed", "choice;dark;dark=25 % darker,dim=Dim,flash=Flash,none=None" },
++    { "Raid Frames/Raid frames shown", "raid.when", "choice;raid;raid=Only in a raid,always=In a party and in a raid" },
++    { "General/Colour palette", "colors.palette", "choice;normal;normal=Normal,deuteranopia=Colour-blind: deuteranopia (green),protanopia=Colour-blind: protanopia (red),tritanopia=Colour-blind: tritanopia (blue)" },
++    { "General/Animations", "motion.reduce", "choice;full;full=As designed,slow=Slower,off=Off (reduce motion)" },
++    { "General/Performance mode (for weaker PCs)", "perf.mode", "bool;false" },
++    { "General/Flight progress bar when the design has none", "flight.native", "bool;true" },
++    { "Unit Frames/Name plates show", "nameplates.show", "choice;both;both=Name and bar,name=Name only,bar=Bar only" },
++    { "Unit Frames/Name plates in class colours", "nameplates.classcolor", "bool;true" },
++    { "Threat/Threat meter shows", "threat.mode", "choice;design;design=As designed,target=Only active on target,global=Global (every enemy)" },
++    { "Names/Names shown as", "names.format", "choice;full;full=First and second name,first=First name only,last=Second name only" },
++    { "Unit Frames/Incoming heals", "unitframes.incomingheal", "bool;true" },
++    { "Unit Frames/Shields", "unitframes.shield", "bool;true" },
++    { "Unit Frames/Empty part shown behind", "unitframes.emptybehind", "bool;true" },
++    { "Unit Frames/Class colours", "unitframes.classcolors", "bool;true" },
++    { "Unit Frames/Portraits", "unitframes.portraits", "bool;true" },
++    { "Unit Frames/Elite and rare icons", "unitframes.elite", "bool;true" },
++    { "Unit Frames/Guild names", "unitframes.guild", "bool;true" },
++    { "Unit Frames/Power type colours", "unitframes.powercolor", "bool;true" },
++    { "Unit Frames/Health colour by danger level (green, lime, yellow, orange, red)", "unitframes.healthgradient", "bool;true" },
++    { "Cast Bars/Lag bar", "castbar.lag", "bool;true" },
++    { "Cast Bars/Spark", "castbar.spark", "bool;true" },
++    { "Cast Bars/Spell icon", "castbar.icon", "bool;true" },
++    { "XP Bar/Rested XP", "xp.rested", "bool;true" },
++    { "XP Bar/XP text", "xp.text", "bool;true" },
++    { "XP Bar/20 segments", "xp.segments", "bool;true" },
++    { "Unit Frames/Low health glow at (%, 0 = off)", "unitframes.lowglow", "number;25;0;90;1" },
++    { "Unit Frames/Health flash: starts below (%)", "unitframes.flash.from", "number;100;1;100;1" },
++    { "Unit Frames/Health flash: strongest at (%)", "unitframes.flash.full", "number;20;0;99;1" },
++    { "Unit Frames/Low health warning sound", "unitframes.lowsound", "bool;false" },
++    { "Threat/Threat bar glows when you have aggro", "threat.aggroglow", "bool;true" },
++    { "Threat/Threat shown", "threat.show", "choice;target;always=Always Visible,target=Target Visible" },
++    { "Unit Frames/Flash when entering combat", "unitframes.combatflash", "bool;true" },
++    { "General/Gear button on Widgets (point at one)", "general.gear", "bool;true" },
++    { "General/Faded parts: opacity when idle", "fade.alpha", "number;0.2;0;1;0.05" },
++    { "General/Faded parts: seconds before fading", "fade.delay", "number;4;0;30;1" },
++    { "General/Faded parts: show while you have a target", "fade.target", "bool;true" },
++    { "General/Durability bars per gear slot (instead of the armour figure)", "durability.native", "bool;true" },
++    { "General/Durability bars: always shown", "durability.always", "bool;false" },
++    { "General/Bulk crafting progress bar", "craft.native", "bool;true" },
++    { "General/FPS and latency under the minimap", "fps.counter", "bool;true" },
++    { "General/Tooltip position", "tooltip.anchor", "choice;default;default=The game's corner,mouse=Follows the mouse,fixed=A place I pick (drag it while frames are unlocked)" },
++    { "General/A button that opens containers (one per press)", "containers.button", "bool;true" },
++    { "General/Quest item helper (button, skull, arrow)", "quests.helper", "bool;true" },
++    { "General/Quest item helper: skull on the quest mob", "quests.skull", "bool;true" },
++    { "General/Quest level in front of quest names", "quests.levels", "bool;true" },
++    { "General/Colour recipes and materials by skill", "professions.colours", "bool;true" },
++    { "General/Professions and materials in item tooltips", "professions.uses", "bool;true" },
++    { "General/Quest windows: background opacity", "quests.bgalpha", "number;0.85;0.3;1;0.05" },
++    { "General/Proc toasts: the proc's icon above your character", "proclaim.toast", "bool;true" },
++    { "General/World map: no quest log panel or search fields", "map.cleanquest", "bool;true" },
++    { "General/World map shows", "map.explore", "choice;explored;explored=Explored only,all=Everything my characters know,darkened=Unexplored darkened" },
++    { "General/Quest marks on the flight map", "map.flightquests", "bool;true" },
++    { "General/Addon box at the minimap (other addons' buttons gathered)", "minimap.addonbox", "bool;true" },
++    { "General/Mail icon at the minimap when there's mail", "minimap.mail", "bool;true" },
++    { "Raid Frames/Party  or  raid: red when out of range", "group.range", "bool;true" },
++    { "Raid Frames/Party  or  raid: grey when out of line of sight", "group.los", "bool;true" },
++    { "Unit Frames/Unit frame tooltip", "unitframes.tooltip", "choice;always;always=Always,nocombat=Out of combat only,never=Never" },
++    { "Action Bars/Ask before replacing a lower spell rank", "actionbars.askrank", "bool;true" },
++    { "Cast Bars/Unit frames grow and shrink with their cast bar", "castbar.grow", "bool;true" },
++    { "Cast Bars/A key press in the red lag zone sends the next cast", "castbar.lagqueue", "bool;true" },
++    { "Raid Frames/Formalize party  or  raid frames", "group.native", "choice;auto;auto=When the design has none,on=Always,off=Off" },
++    { "Raid Frames/Columns per block", "group.columns", "number;4;1;8;1" },
++    { "Raid Frames/Frames per column", "group.colsize", "number;5;1;10;1" },
++    { "Raid Frames/Parties grow", "group.growth", "choice;right;right=As columns to the right,down=As rows downwards" },
++    { "Raid Frames/Frame width", "group.width", "number;92;40;240;1" },
++    { "Raid Frames/Frame height", "group.height", "number;38;16;120;1" },
++    { "Raid Frames/Gap between frames", "group.gap", "number;3;0;20;1" },
++    { "Raid Frames/Distance from the left edge", "group.x", "number;16;0;2000;1" },
++    { "Raid Frames/Distance from the top edge", "group.y", "number;220;0;2000;1" },
++    { "Bags/All bags in one window", "bags.onebag", "bool;true" },
++    { "Bags/Separate windows", "bags.separate", "choice;none;none=Everything in one window,reagent=Reagents separate,keys=Keys separate,both=Reagents and keys separate" },
++    { "Bags/Sort", "bags.sort", "choice;type;az=A-Z,za=Z-A,most=Most items,least=Least items,quality=Quality,ilvl=Item level,type=Type,recent=Newest first,valuedown=Value per item (descending),valueup=Value per item (ascending)" },
++    { "Bags/Sections", "bags.sections", "bool;true" },
++    { "Bags/Section order", "bags.sectionorder", "string;" },
++    { "Bags/Stack items on one slot", "bags.virtualstack", "bool;true" },
++    { "Bags/Fill special bags first", "bags.autofill", "bool;true" },
++    { "Bags/Colour special bag slots", "bags.slotcolors", "bool;true" },
++    { "Bags/Glow on new items", "bags.newglow", "bool;true" },
++    { "Bags/Sell junk button", "bags.junkbutton", "bool;true" },
++    { "Bags/Item level", "bags.itemlevel", "bool;true" },
++    { "Bags/Quality borders", "bags.quality", "bool;true" },
++    { "Bags/Sections in two columns", "bags.twocolumns", "bool;true" },
++    { "Bags/Columns", "bags.columns", "number;12;6;24;1" },
++    { "Bags/Slot size", "bags.slotsize", "number;36;28;48;1" },
++    { "Bags/Character", "bags.character", "string;" },
++    { "Bags/Location", "bags.location", "choice;bags;bags=Bags,bank=Bank,reagentbank=Reagent bank,keys=Keys,all=All" },
++    { "Action Bars/Include mouse clicks (off: a click acts on release)", "actionbars.mouseclick", "bool;true" },
++    { "Unit Frames/Player  or  party  or  raid frames: only your buffs and debuffs you can remove", "auras.mine", "bool;true" },
++    { "Buffs and Debuffs/Style", "buffs.style", "choice;bars;bars=Bars,icons=Icons" },
++    { "Buffs and Debuffs/Sort by", "buffs.sort", "choice;time;time=Time left,name=Name,added=Order added" },
++    { "Quests/Progress bars", "quest.bars", "bool;true" },
++    { "Quests/Zone headings", "quest.zones", "bool;true" },
++    { "Buffs and Debuffs/Columns (bars)", "buffs.columns", "number;1;1;2;1" },
++    { "Buffs and Debuffs/Background", "buffs.background", "choice;design;design=As designed,grow=Grows with the list,each=Behind each one,none=None" },
++    { "Micro Menu/Show the Shop button", "micromenu.shop", "bool;false" },
++    { "Micro Menu/Rows", "micromenu.rows", "number;1;1;2;1" },
++    { "Chat/Fade old messages", "chat.fade", "bool;true" },
++    { "Chat/Font size", "chat.fontsize", "number;13;10;18;1" },
++    { "Chat/Show timestamps", "chat.timestamps", "bool;false" },
++    { "Chat/Time shown as", "chat.clock", "choice;24s;24s=24 hours with seconds,24=24 hours,12s=12 hours with seconds,12=12 hours" },
++    { "Chat/Levels in front of names", "chat.levels", "bool;true" },
++    { "Chat/Full names", "chat.fullnames", "bool;true" },
++    { "Chat/Arrow keys work without Alt", "chat.noalt", "bool;true" },
++    { "Meter/Meter shows", "meter.mode", "choice;damage;damage=Current Damage,dps=Current DPS,taken=Current Damage Taken,healing=Current Healing,hps=Current HPS,mitigation=Current Mitigation,utility=Current Utility,impaired=Time Spent Movement Impaired,interrupts=Current Interrupts,control=Current Crowd Control,broken=Current Crowd Control Broken" },
++    { "Meter/Fight", "meter.segment", "choice;current;current=Current fight,overall=Overall" },
++    { "Meter/Total beside the title", "meter.total", "bool;true" },
++    { "Meter/Rows", "meter.rows", "number;8;3;20;1" },
++    { "Cooldowns/Cooldown tracker", "cooldowns.enabled", "bool;true" },
++    { "Social/Decline duels from strangers", "social.declineduels", "bool;false" },
++    { "Social/Decline group invites from strangers", "social.declineinvites", "bool;false" },
++    { "Social/Accept group invites from friends and guild", "social.acceptinvites", "bool;false" },
++    { "Social/Friend and guild online  or  offline toasts", "social.toasts", "bool;true" },
++    { "Social/Hide gold sellers and repeated chat lines", "social.spamfilter", "bool;true" },
++    { "Errors/Hide error messages repeated too fast", "errors.filter", "bool;true" },
++    { "Errors/Hide repeats for (seconds)", "errors.hold", "number;5;1;30;1" },
++    { "General/Show a combat  or  rested  or  PvP badge when the design has none", "status.native", "bool;true" },
++    { "General/Floating combat text (damage taken and heals) when the design has none", "fct.native", "bool;true" },
++    { "General/Swing timer bar when the design has none", "swing.native", "bool;true" },
++    { "General/Totem timers when the design has none", "totem.native", "bool;true" },
++    { "Action Bars/The game's action bars", "bars.layout", "choice;blizzard;blizzard=Blizzard,narrow=Stacked Narrow,wide=Stacked Wide" },
++    { "Action Bars/Rows of bars", "bars.rows", "number;4;1;4;1" },
++    { "General/Repair automatically at merchants", "merchant.autorepair", "bool;true" },
++    { "General/Use guild funds for repairs when allowed", "merchant.guildrepair", "bool;false" },
++    { "General/Sell junk automatically at merchants", "merchant.autosell", "bool;true" },
++    { "General/Vendor price in item tooltips", "tooltip.vendorprice", "bool;true" },
++    { "General/Show your speed in %", "nav.speed", "bool;true" },
++    { "General/Player and mouse coordinates on the world map", "nav.mapxy", "bool;true" },
++    { "General/Accept and turn in quests automatically", "quests.auto", "bool;false" },
++    { "General/Hold to skip auto accept and turn-in", "quests.skipkey", "choice;shift;shift=Shift,ctrl=Ctrl,alt=Alt" },
++    { "General/Quest needs in mob and item tooltips", "tooltip.questinfo", "bool;true" },
++    { "General/Highlight the best quest reward", "quests.bestreward", "bool;true" },
++    { "General/Item level in item tooltips", "gear.tips", "bool;true" },
++    { "General/Item level on character and inspect slots", "gear.sheet", "bool;true" },
++    { "General/Current and BiS under each stat", "gear.stats", "bool;true" },
++    { "List Rows/Show (this row)", "row.show", "bool;true" },
++    { "List Rows/Scale (this row)", "row.scale", "number;1;0.5;1.5;0.05" },
++}
+@file Designer/Support/Files/Data/presets/Catalogues/Types.lua|new|55|0
+@@ 1|1
++CAT_NEW_TEXTS = {
++    { "Player/Ammo Count", "player.ammo", "200" }, { "Player/Combat Status", "player.status", "Rested" }, { "Player/Combo Points", "player.combo", "3" },
++    { "Pet/Pet Happiness", "pet.happiness", "Content" }, { "Pet/Pet XP", "pet.xp", "1250 / 4000" },
++    { "Travel/Flight Destination", "travel.dest", "Ironforge" }, { "Travel/Flight Time Left", "travel.left", "1:12" },
++    { "Gold/Gold This Session", "gold.session", "+12g 40s" }, { "Reputation/Gain This Session", "rep.session", "+1,250" },
++    { "XP/XP per Hour", "xp.perhour", "48,200" }, { "XP/Time to Level", "xp.timetolevel", "1h 12m" },
++    { "Mail/New Mail", "mail.new", "New mail" }, { "Notes/Note Text", "notes.text", "Buy arrows" },
++}
++CAT_NEW_BARS = {
++    { "Pet/Pet XP", "pet.xp", "0.4" }, { "Pet/Pet Happiness", "pet.happiness", "0.66" }, { "Travel/In-flight Progress", "travel.flight", "0.35" },
++    { "Professions/Crafting Progress", "craft.progress", "0.5" }, { "Professions/Profession Skill", "prof.skill", "0.75" },
++    { "Timers/Timer Bar (timed quest)", "timer.quest", "0.6" }, { "Timers/Swing Timer (melee)", "swing.melee", "0.45" },
++    { "Timers/Swing Timer (ranged, Auto Shot)", "swing.ranged", "0.3" }, { "Timers/Totem Time", "totem.time", "0.7" },
++    { "Gear/Durability", "gear.durability", "0.85" }, { "Bags/Bag Space", "bags.space", "0.6" },
++}
++CAT_SETTINGS = {
++    { "Unit Frames", { "Player Frame", "Target Frame", "Target of Target", "Focus Frame", "Focus Target", "Pet Frame", "Party Frames", "Raid Frames", "Boss Frames", "Arena Frames", "Portraits", "Elite Icons" } },
++    { "Bars", { "Action Bars", "Pet Bar", "Stance Bar", "Cast Bar", "XP Bar", "Reputation Bar", "Buff Bars", "Debuff Bars", "Micro Menu", "Bag Bar" } },
++    { "Maps", { "Mini Map", "Detached Mini Map", "Map", "Zone Text", "Coordinates", "Clock" } },
++    { "Widgets", { "Chat", "Quest Tracker", "Damage Meter", "Healing Meter", "Threat Meter", "Bags", "Tooltip", "Custom Elements" } },
++    { "Windows", { { "Window Skins", "settings.windows.skins" } } },
++    { "General", { "Scale", "Fonts", "Colours", "Profiles", "Keybindings", "Designs" } },
++}
++CAT_FRAME_TYPES = {
++    { "Unit Frames", { "Player Frame", "Target Frame", "Target of Target Frame", "Focus Frame", "Focus Target Frame", "Pet Frame", "Party Frames", "Raid Frames", "Boss Frames", "Arena Frames" } },
++    { "Bars", { "Action Bars", "Pet Bar", "Stance Bar", "Cast Bar", "XP Bar", "Reputation Bar", "Buff Bar", "Debuff Bar", "Micro Menu", "Bag Bar" } },
++    { "Widgets", { "Mini Map", "Detached Mini Map", "Map", "Quest Tracker", "Chat Widget", "Damage Meter", "Healing Meter", "Threat Meter", "Bags", "Clock", "Custom Element" } },
++    { "Groups", { "Group" } },
++    { "Windows", { "Settings Window", "Custom Window", "Legacy Window", "Game Menu", "Character Window", "Spellbook", "Talents",
++        "Quest Log", "Social Window", "Guild Window", "Group Finder", "PvP Window", "Collections", "Achievements",
++        "Calendar", "Bag Window", "Bank", "Mail", "Merchant", "Auction House", "Trade", "Gossip", "Quest Dialog",
++        "Loot Window", "Professions", "Macros", "Game Settings", "Dungeon Journal", "Dressing Room", "Inspect", "Help",
++        "Stable", "Trainer" } },
++}
++-- Formalize, Update 1: the new Widgets and Windows (label, type)
++CAT_NEW_FRAMES = {
++    { "Widgets/Name Plates", "Name Plates" }, { "Widgets/FPS & Status", "FPS / Status" }, { "Widgets/Addon Box", "Addon Box" },
++    { "Widgets/Flight Progress", "Flight Progress" }, { "Widgets/Floating Text", "Floating Text" }, { "Widgets/Proc Overlay", "Proc Overlay" }, { "Widgets/Procs Toast", "Procs Toast" }, { "Widgets/Aura Widget", "Aura Widget" },
++    { "Widgets/Loot Roll", "Loot Roll" }, { "Widgets/Crafting Progress", "Crafting Progress" }, { "Widgets/Cooldown Tracker", "Cooldown Tracker" },
++    { "Widgets/Swing Timer", "Swing Timer" }, { "Widgets/Combo Points", "Combo Points" }, { "Widgets/Totem Bar", "Totem Bar" }, { "Widgets/Durability", "Durability" },
++    { "Widgets/Bag Space", "Bag Space" }, { "Widgets/Gold Tracker", "Gold Tracker" }, { "Widgets/Reputation Tracker", "Reputation Tracker" },
++    { "Widgets/Profession Bars", "Profession Bars" }, { "Widgets/XP per Hour", "XP per Hour" }, { "Widgets/Raid Cooldowns", "Raid Cooldowns" },
++    { "Widgets/Diminishing Returns", "Diminishing Returns" }, { "Widgets/Raid Tools", "Raid Tools" }, { "Widgets/Mount and Toy Bar", "Mount and Toy Bar" },
++    { "Widgets/Hearthstone", "Hearthstone" }, { "Widgets/Lockouts", "Lockouts" }, { "Widgets/Notes", "Notes" },
++    { "Windows/Alt Overview", "Alt Overview" }, { "Windows/Loot History", "Loot History" }, { "Windows/Session Stats", "Session Stats" },
++    { "Windows/Shopping List", "Shopping List" }, { "Windows/Raid and Group Tools", "Raid and Group Tools" }, { "Windows/Key Bindings", "Key Bindings" },
++    { "Windows/Forever Bugs", "Forever Bugs" },
++    { "Windows/Gear Profiles", "Gear Profiles" },
++    return default
++end
++function cat_slug(s)
++    s = s:gsub("[^%w]", "."):lower():gsub("^%.+", ""):gsub("%.+$", "")
++    return (s:gsub("%.%.", "."))
++end
++CAT_HEAD = "# Formalize data catalogue. Line: Menu/Path/Label|id|extra. Edit freely; reloaded at start.\n"
+@file Designer/Support/Files/Data/presets/Catalogues/Write.lua|new|36|0
+@@ 1|1
++function cat_write(name, lines, extraHead)
++    local out = { CAT_HEAD, extraHead or "" }
++    for _, l in ipairs(lines) do out[#out + 1] = table.concat(l, "|") .. "\n" end
++    emit("Data/" .. name, table.concat(out))
++end
++
++function catalogues()
++    local texts = { { "Normal Text Field", "text", "" } }
++    for _, u in ipairs(CAT_UNITS) do append(texts, cat_unit_texts(u)) end
++    append(texts, CAT_OTHER_TEXTS)
++    local keys = {}
++    for _, k in ipairs(CAT_SETTING_KEYS) do
++        texts[#texts + 1] = { "Settings/" .. k[1], "setting:" .. k[2], cat_setting_sample(k[3]) }
++        keys[#keys + 1] = { k[1], k[2], k[3] }
++    end
++    append(texts, CAT_NEW_TEXTS)
++    cat_write("text_sources.txt", texts)
++    cat_write("setting_keys.txt", keys, "# spec: bool;<default> | number;<default>;<min>;<max>;<step> | choice;<default>;<value>=<Label>,... | string;<default>\n")
++    local bars = {}
++    for _, u in ipairs(CAT_UNITS) do append(bars, cat_unit_bars(u)) end
++    append(bars, CAT_OTHER_BARS)
++    append(bars, CAT_NEW_BARS)
++    cat_write("bar_sources.txt", bars)
++    local sections = {}
++    for _, c in ipairs(CAT_SETTINGS) do
++        for _, item in ipairs(c[2]) do
++            if type(item) == "table" then sections[#sections + 1] = { c[1] .. "/" .. item[1], item[2], "" }
++            else sections[#sections + 1] = { c[1] .. "/" .. item, ("settings.%s.%s"):format(cat_slug(c[1]), cat_slug(item)), "" } end
++        end
++    end
++    cat_write("settings_sections.txt", sections)
++    local frames = { { "UI", "UI", "" }, { "Custom", "Custom", "" } }
++    for _, c in ipairs(CAT_FRAME_TYPES) do for _, item in ipairs(c[2]) do frames[#frames + 1] = { c[1] .. "/" .. item, item, "" } end end
++    for _, f in ipairs(CAT_NEW_FRAMES) do frames[#frames + 1] = { f[1], f[2], "" } end
++    cat_write("frame_types.txt", frames)
++end
+@file Designer/Ui/CanvasPanel.cpp|changed|3|2
+@@ 18|18
+ namespace fz {
+ 
+ namespace {
+>const int kResolutions[] = { 480, 720, 1080, 1440, 1920, 2160, 2560, 4320, 8640 };
+>const char* kResLabels[] = { "480p", "720p", "1080p", "2K", "1920 (upright)", "4K", "2560 (upright)", "8K", "16K" };
+<const int kResolutions[] = { 480, 720, 1080, 1440, 2160, 4320, 8640 };
+<const char* kResLabels[] = { "480p", "720p", "1080p", "2K", "4K", "8K", "16K" };
++static_assert(std::size(kResolutions) == std::size(kResLabels));
+ const char* kAspects[] = { "4:3", "5:4", "3:2", "1:1", "16:10", "16:9", "17:9", "21:9 (64:27)", "21:9 (43:18)",
+                            "24:10", "32:10", "32:9", "48:9", "48:10", "9:16", "10:16", "3:4" };
+ std::string AspectValue(const std::string& label) {
+@file Designer/Ui/Rows/EffectSettingsRow.cpp|changed|13|0
+@@ 56|56
+             used += 30;
+             break;
+         }
++        case fxp::Kind::Support: {   // a Support Effect's shape as the graphic
+             Node* target = app().doc.Find(fxp::Str(n, key));
++            ui.Dropdown(g, { row.l, row.t, row.r, row.t + 26 }, p.label, target ? Widen(target->name) : L"(none)", [this, n, key](const Rect& s) {
+                 std::vector<MenuItem> items;
++                MenuItem none; none.label = L"(none)"; none.value = "-"; none.checked = n->Prop(key).empty();
++                items.push_back(none);
++                if (n->parent) for (auto& c : n->parent->children) {
++                    if (c->level != Level::Effect || !c->support || !c->shape || c->shape->points.size() < 2) continue;
++                    MenuItem m; m.label = Widen(c->name); m.value = c->id; m.checked = c->id == n->Prop(key);
+                     items.push_back(m);
+                 }
++                if (items.size() == 1) items.push_back(MenuItem::Header(L"This Component has no Support Effect with a shape yet"));
+                 std::string pick;
++                if (ShowMenu(hwnd(), s, items, pick, s.W())) Commit(n, key, pick == "-" ? "" : pick);
++            }, L"The shape of a Support Effect of this Component is used instead, in its own colours.");
++            used += 30;
++            break;
++        }
+         case fxp::Kind::Centre: {   // a wave picture: click or drag to put the centre there
+             g.Text(p.label, { row.l, row.t, row.r, row.t + 18 }, 12.f, th.text);
+             const Rect pic{ row.l, row.t + 20, row.r, row.t + 20 + std::min(110.0, row.W() * 0.5) };
+@file Designer/Ui/Rows/Rows.h|changed|3|0
+@@ 2|2
+ #include "App.h"
+ #include "Ui/PopupMenu.h"
+ #include "Ui/ColorPicker.h"
++#include "Data/Catalog.h"
+ #include "Doc/ShapeGen.h"
+ #include "Tools/ToolHelpers.h"
+ #include "Tools/Transform.h"
+ #include "Tools/Layouts.h"
+ #include "Anim/Keyframes.h"
++#include "Anim/Logic.h"
+ #include "Anim/Trigger.h"
+ #include "Data/EffectParams.h"
+ #include "Data/Elements.h"
+@@ 18|16
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Core/Paths.h"
++#include "Plugins/PluginHost.h"
+ #include <algorithm>
+ #include <shellapi.h>
+ 
+@file Designer/Ui/TimelinePanel.h|changed|1|0
+@@ 6|6
+ #pragma once
+ #include "Ui/Panel.h"
+ #include "Anim/Keyframes.h"
++#include <map>
+ #include <set>
+ #include <string>
+ #include <vector>
+@file Designer/Ui/TopBar.cpp|changed|1|0
+@@ 3|3
+ #include "Ui/PopupMenu.h"
+ #include "Ui/Presets.h"
+ #include "Data/Elements.h"
++#include "Data/CheckDesign.h"
+ #include "Core/Paths.h"
+ #include "Core/Text.h"
+ #include "Export/Export.h"
+@file Designer/Ui/UiMaker.cpp|changed|1|0
+@@ 13|13
+ #include "Ui/MainWindow.h"
+ #include <algorithm>
+ #include <cmath>
++#include <map>
+ #include <set>
+ #include <windows.h>
+ 
+@file Designer/Upload/PolicyGen.cpp|changed|1|0
+@@ 11|11
+ #include "Core/Text.h"
+ #include "Core/Trace.h"
+ #include "Anim/Keyframes.h"
++#include "Anim/Logic.h"
+ #include "Data/EffectParams.h"
+ #include "Data/Elements.h"
+ #include "Doc/ShapeGen.h"

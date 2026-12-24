@@ -1,0 +1,272 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wd006589",
+      "level": "widget",
+      "name": "Clock",
+      "visible": true,
+      "stack": 0,
+      "frameType": "Clock",
+      "props": {},
+      "children": [
+        {
+          "id": "Cp006583",
+          "level": "component",
+          "kind": "visual",
+          "name": "Clock Plate",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "panel"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1840, 264],
+                "out": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1848, 272],
+                "in": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [1848, 292],
+                "out": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [1840, 300],
+                "in": [4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1724, 300],
+                "out": [-4.418, 0],
+                "type": 2
+              },
+              {
+                "p": [1716, 292],
+                "in": [0, 4.418],
+                "type": 2
+              },
+              {
+                "p": [1716, 272],
+                "out": [0, -4.418],
+                "type": 2
+              },
+              {
+                "p": [1724, 264],
+                "in": [-4.418, 0],
+                "type": 2
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#252625",
+            "gradient": {
+              "type": "linear",
+              "from": [0.5, 0],
+              "to": [0.5, 1],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#353634",
+                  "opacity": 0.92
+                },
+                {
+                  "offset": 1,
+                  "color": "#141515",
+                  "opacity": 0.92
+                }
+              ]
+            },
+            "strokeOn": true,
+            "stroke": "#6B6757",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx006584",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "fade",
+                "effect.speed": "50",
+                "fx.low": "78"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp006585",
+          "level": "component",
+          "kind": "visual",
+          "name": "Clock Plate Mark",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "ui.part": "accent"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1722, 264.5]
+              },
+              {
+                "p": [1842, 264.5]
+              },
+              {
+                "p": [1842, 266.5]
+              },
+              {
+                "p": [1722, 266.5]
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#FFD24A",
+            "gradient": {
+              "type": "linear",
+              "from": [0, 0.5],
+              "to": [1, 0.5],
+              "stops": [
+                {
+                  "offset": 0,
+                  "color": "#FFD24A",
+                  "opacity": 0
+                },
+                {
+                  "offset": 0.5,
+                  "color": "#FFD24A",
+                  "opacity": 1
+                },
+                {
+                  "offset": 1,
+                  "color": "#FFD24A",
+                  "opacity": 0
+                }
+              ]
+            },
+            "strokeOn": false,
+            "stroke": "#FFD24A",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx006586",
+              "level": "effect",
+              "kind": "effect",
+              "name": "Breathe",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "effect.kind": "fade",
+                "effect.speed": "40",
+                "fx.low": "55"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp006587",
+          "level": "component",
+          "kind": "visual",
+          "name": "Time Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "CENTER",
+            "text.color": "#FFFFFF",
+            "text.size": "17",
+            "text.source": "clock.time",
+            "text.value": "{clock.time}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1728, 268]
+              },
+              {
+                "p": [1788, 268]
+              },
+              {
+                "p": [1788, 296]
+              },
+              {
+                "p": [1728, 296]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp006588",
+          "level": "component",
+          "kind": "visual",
+          "name": "Date Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "CENTER",
+            "text.color": "#B4B4B4",
+            "text.size": "11",
+            "text.source": "clock.date",
+            "text.value": "{clock.date}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1788, 268]
+              },
+              {
+                "p": [1838, 268]
+              },
+              {
+                "p": [1838, 296]
+              },
+              {
+                "p": [1788, 296]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

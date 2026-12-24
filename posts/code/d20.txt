@@ -1,0 +1,1015 @@
+@file Designer/Core/Net.cpp|changed|22|2
+@@ 76|76
+         if (h.first.find_first_of("\r\n:") != std::string::npos || h.second.find_first_of("\r\n") != std::string::npos) continue;
+         hdrs += Widen(h.first) + L": " + Widen(h.second) + L"\r\n";
+     }
++    // A long body goes up in pieces: the time limit is one piece's, not the whole file's, so a slow line only takes longer.
++    constexpr size_t kPiece = 64 * 1024;
++    const bool pieces = r.body.size() > kPiece;
++    if (pieces) WinHttpSetTimeouts(req.h, 10000, 10000, 60000, 180000);   // (the server also takes a while to put a big file away)
+     if (!WinHttpSendRequest(req.h, hdrs.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdrs.c_str(), hdrs.empty() ? 0 : (DWORD)-1L,
+>                            r.body.empty() || pieces ? WINHTTP_NO_REQUEST_DATA : (LPVOID)r.body.data(), pieces ? 0 : (DWORD)r.body.size(), (DWORD)r.body.size(), 0)) {
+<                            r.body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)r.body.data(), (DWORD)r.body.size(), (DWORD)r.body.size(), 0) ||
+>        out.error = LastError("send");
+<        !WinHttpReceiveResponse(req.h, nullptr)) {
++        return out;
++    }
++    Progress up;
++    up.total = (long long)r.body.size();
++    const auto began = std::chrono::steady_clock::now();
++    for (size_t at = 0; pieces && at < r.body.size();) {
++        if (r.cancel && r.cancel->load()) { out.error = "cancelled"; return out; }
++        DWORD put = 0;
++        if (!WinHttpWriteData(req.h, r.body.data() + at, (DWORD)std::min(kPiece, r.body.size() - at), &put) || put == 0) { out.error = LastError("send"); return out; }
++        at += put;
++        up.done = (long long)at;
++        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
++        up.bytesPerSecond = secs > 0 ? (double)at / secs : 0;
++        if (r.onSent) r.onSent(up);
++    }
++    if (!WinHttpReceiveResponse(req.h, nullptr)) {
+         out.error = LastError("send");
+         return out;
+     }
+@file Designer/Core/Net.h|changed|1|0
+@@ 26|26
+     long long maxBytes = 64ll * 1024 * 1024;            // a reply larger than this is refused
+     std::atomic<bool>* cancel = nullptr;                // set true from anywhere to stop
+     std::function<void(const Progress&)> onProgress;
++    std::function<void(const Progress&)> onSent;        // the same for `body` on its way up
+ };
+ 
+ struct Response {
+@file Designer/Render/Gfx.cpp|changed|28|3
+@@ 109|109
+     lay->GetMetrics(&m);
+     rt_->DrawTextLayout(D2D1::Point2F((float)r.l, (float)r.t), lay, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+     lay->Release();
++    if (runs) Keep(s, r, { r.l + m.left, r.t + m.top, r.l + m.left + m.width, r.t + m.top + m.height }, size, a, bold, vcenter, wrap, false, goesOn, true);
+     return m.widthIncludingTrailingWhitespace;
+ }
+ 
+@@ 125|124
+ }
+ } // namespace
+ 
+>IDWriteTextLayout* TextRun::Layout() const {
+<void Gfx::Code(const std::wstring& s, const Rect& r, Color c, bool right) {
+     FZ_TRACE();
++    IDWriteTextLayout* lay = nullptr;
++    IDWriteTextFormat* f = code ? CodeFormat(false) : TextFormat(size, bold, align, wrap);
++    if (!f || !g_dw) return nullptr;
++    g_dw->CreateTextLayout(text.c_str(), (UINT32)text.size(), f, (float)std::max(1.0, r.W()), (float)std::max(1.0, r.H()), &lay);
++    if (lay && !code) lay->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
++    return lay;
++}
++
++void Gfx::Keep(const std::wstring& s, const Rect& r, const Rect& ink, float size, Align a, bool bold, bool vcenter, bool wrap, bool code, bool goesOn, bool seen) {
++    FZ_TRACE();
++    D2D1_MATRIX_3X2_F m;
++    rt_->GetTransform(&m);
++    if (m._11 != 1 || m._12 != 0 || m._31 != 0 || m._32 != 0) return;   // turned or moved: a picture, not something to read
++    TextRun t;
++    t.text = s; t.r = r; t.ink = ink; t.clip = clips_.empty() ? Rect{ -1e9, -1e9, 1e9, 1e9 } : clips_.back();
++    t.size = size; t.align = a; t.bold = bold; t.vcenter = vcenter; t.wrap = wrap; t.code = code; t.goesOn = goesOn; t.seen = seen; t.pick = pick;
++    runs->push_back(std::move(t));
++}
++
++void Gfx::Unseen(const std::wstring& s, const Rect& r, bool goesOn) { FZ_TRACE(); if (runs) Keep(s, r, r, 12, Align::Left, false, false, false, true, goesOn, false); }
++
++void Gfx::Code(const std::wstring& s, const Rect& r, Color c, bool right, bool goesOn) {
++    FZ_TRACE();
++    if (runs && !right) Keep(s, r, r, 12, Align::Left, false, false, false, true, goesOn, true);
+     if (IDWriteTextFormat* f = CodeFormat(right); f && !s.empty()) rt_->DrawText(s.c_str(), (UINT32)s.size(), f, gfx::R(r), Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+ }
+ 
+@@ 205|180
+ 
+ bool Gfx::Icon(const std::string& name, const Rect& r, float alpha) { return svg::Draw(rt_, name, r, alpha); }
+ 
+>void Gfx::PushClip(const Rect& r) { clips_.push_back(r); rt_->PushAxisAlignedClip(gfx::R(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+<void Gfx::PushClip(const Rect& r) { rt_->PushAxisAlignedClip(gfx::R(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
+>void Gfx::PopClip() { if (!clips_.empty()) clips_.pop_back(); rt_->PopAxisAlignedClip(); }
+<void Gfx::PopClip() { rt_->PopAxisAlignedClip(); }
+ 
+ } // namespace fz
+@file Designer/Render/Gfx.h|changed|20|1
+@@ 9|9
+ #include <dwrite.h>
+ #include <wincodec.h>
+ #include <string>
++#include <vector>
+ 
+ namespace fz {
+ 
+@@ 30|29
+ 
+ enum class Align { Left, Center, Right };
+ 
++// A piece of text as it was drawn, so it can be selected (Ui/TextSelect.h).
++struct TextRun {
++    std::wstring text;
++    Rect r, ink, clip;                 // the box it was given, where the letters are, what could be seen
++    float size = 13;
++    Align align = Align::Left;
++    bool bold = false, vcenter = true, wrap = false;
++    bool code = false, goesOn = false; // a line of code; the rest of the line above
++    bool pick = true, seen = true;     // may be selected; drawn (not only scrolled past)
++    IDWriteTextLayout* Layout() const; // the caller releases it
++};
++
+ class Gfx {
+ public:
+     explicit Gfx(ID2D1RenderTarget* rt);
+@@ 65|52
+                bool bold = false, bool vcenter = true, bool wrap = false);
+     float TextWidth(const std::wstring& s, float size, bool bold = false);
+     // Code: one line in a fixed-width face; every character is CodeWidth() wide.
+>    void Code(const std::wstring& s, const Rect& r, Color c, bool right, bool goesOn = false);
+<    void Code(const std::wstring& s, const Rect& r, Color c, bool right);
++    void Unseen(const std::wstring& s, const Rect& r, bool goesOn);   // code scrolled out of view: only remembered
++    std::vector<TextRun>* runs = nullptr;                             // set: what is drawn is remembered here
++    bool goesOn = false;                                              // on: the next pieces belong to the paragraph before
++    bool pick = true;                                                 // off: a button's label and the like
+     double CodeWidth();
+     float TextHeight(const std::wstring& s, float width, float size, bool bold = false);
+ 
+@@ 83|66
+     static ID2D1StrokeStyle* RoundCaps();
+ 
+ private:
++    void Keep(const std::wstring& s, const Rect& r, const Rect& ink, float size, Align a, bool bold, bool vcenter, bool wrap, bool code, bool goesOn, bool seen);
++    std::vector<Rect> clips_;
+     ID2D1RenderTarget* rt_;
+     ID2D1SolidColorBrush* brush_ = nullptr;
+ };
+@file Designer/SelfTest.cpp|changed|2|0
+@@ 534|534
+         if (which.find("canvas") != std::string::npos) AddCanvasSteps();
+         if (which.find("timeline") != std::string::npos) AddTimelineSteps();
+         if (which.find("tools") != std::string::npos) AddToolSteps();
++        if (which.find("words") != std::string::npos) AddWordSteps();
+         if (which.find("home") != std::string::npos) AddHomeSteps();
+         if (which.find("store") != std::string::npos) AddStoreSteps();
+         if (which.find("talk") != std::string::npos) AddTalkSteps();
+@@ 558|557
+     AddUploadSteps();    // SelfTestUpload.cpp
+     AddLiveSteps();      // SelfTestLive.cpp
+     AddHomeSteps();      // SelfTestHome.cpp
++    AddWordSteps();      // SelfTestWords.cpp
+     AddTimelineSteps();  // SelfTestTimeline.cpp
+     AddStoreSteps();     // SelfTestStore.cpp
+     AddTalkSteps();      // SelfTestTalk.cpp
+@file Designer/SelfTestKit.h|changed|2|0
+@@ 75|75
+ extern Script S;
+ 
+ void Check(bool ok, const std::string& name, const std::string& detail = "");
++inline bool Check2(bool ok, const std::string& name) { if (!ok) Check(false, name); return ok; }   // something the next checks need: only told when it is missing
+ void Shot(const std::string& name, HWND h = nullptr);
+ int CountNodes();
+ Node* ByName(const std::string& name);
+@@ 132|131
+ void AddFxGameSteps();    // SelfTestFxGame.cpp
+ void AddShippedSteps();   // SelfTestShipped.cpp
+ void AddHomeSteps();      // SelfTestHome.cpp
++void AddWordSteps();      // SelfTestWords.cpp
+ void AddLogicSteps();     // SelfTestLogic.cpp
+ void AddLiveSteps();      // SelfTestLive.cpp
+ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& report);
+@file Designer/SelfTestWords.cpp|new|182|0
+@@ 1|0
++// The self-test's part for selecting text: a news post, a change log's code, a card that is clicked, a
++// question's window and a slider, each with the real mouse and Ctrl+C.
++#include "SelfTestKit.h"
++#include "Core/Net.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include "Store/Client.h"
++#include "Store/Pages.h"
++#include "Ui/Dialogs.h"
++#include "Ui/PopupMenu.h"
++#include "Ui/StorePanel.h"
++#include <algorithm>
++#include <memory>
++
++namespace fz::selftest::kit {
++
++namespace {
++void Draw(Panel& p) { FZ_TRACE(); RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW); }
++std::wstring Clipboard() {
++    FZ_TRACE();
++    std::wstring s;
++    if (!OpenClipboard(nullptr)) return s;
++    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) if (const wchar_t* t = (const wchar_t*)GlobalLock(h)) { s = t; GlobalUnlock(h); }
++    CloseClipboard();
++    return s;
++}
++std::wstring Copied(Panel& p) { FZ_TRACE(); CopyText(p.hwnd(), L"-"); WithKeys({ VK_CONTROL }, [&] { Key(p, 'C'); }); return Clipboard(); }
++const TextRun* Run(Panel& p, const std::function<bool(const TextRun&)>& is) { FZ_TRACE(); for (auto& r : p.words.runs) if (r.pick && r.seen && r.ink.t >= r.clip.t && r.ink.b <= r.clip.b && is(r)) return &r; return nullptr; }
++std::wstring g_mine;   // what the user had copied
++std::unique_ptr<net::TestServer> g_none;   // a store that has nothing: only what comes with Formalize shows
++
++void Settle(const std::function<bool()>& done) {
++    FZ_TRACE();
++    StorePanel& sp = Store();
++    const ULONGLONG until = GetTickCount64() + 6000;
++    MSG m;
++    do {
++        while (PeekMessageW(&m, sp.hwnd(), 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
++        store::pages::Pump();
++        Draw(sp);
++        Sleep(5);
++    } while (GetTickCount64() < until && (store::pages::Busy() || !done()));
++}
++void Open(const char* id) {
++    FZ_TRACE();
++    StorePanel& sp = Store();
++    if (!g_none) {
++        g_mine = Clipboard();
++        g_none = std::make_unique<net::TestServer>([](const std::string&, const std::string&, const std::string&, int& status, std::string&, std::vector<std::pair<std::string, std::string>>&) { status = 404; });
++        store::Config cfg = store::GetConfig();
++        cfg.repo = "S/store"; cfg.branch = "main"; cfg.rawBase = cfg.apiBase = cfg.webBase = "http://127.0.0.1:" + std::to_string(g_none->Port());
++        store::SetConfigForTest(&cfg);
++        sp.Open(S.win->hwnd());
++        Settle([] { return true; });
++        std::string err;
++        store::pages::FetchPosts(sp.posts_, err);
++    }
++    sp.Go(StorePanel::Page::Home);
++    sp.OpenPost(id);
++    Settle([&] { return sp.postId_ == id && !sp.postPieces_.empty(); });
++}
++} // namespace
++
++void AddWordSteps() {
++    FZ_TRACE();
++    auto& st = S.steps;
++    st.push_back([] { Open("w-tools"); });
++    st.push_back([] {
++        StorePanel& sp = Store();
++        sp.Scroll(-1e6);
++        Draw(sp);
++        // from the middle of one line to the middle of another further down
++        const TextRun* a = Run(sp, [](const TextRun& r) { return !r.code && r.text.size() > 4 && r.r.l > 240 && r.ink.t > 200; });
++        const TextRun* b = a ? Run(sp, [&](const TextRun& r) { return r.text.size() > 4 && r.ink.t > a->ink.b + 60 && r.clip.t == a->clip.t; }) : nullptr;
++        if (!Check2(a && b, "The page has text to select")) return;
++        std::wstring first = a->text, last = b->text;
++        while (last.back() == L' ') last.pop_back();
++        const Vec2 p{ a->ink.l + 1, a->ink.t + 6 }, q{ b->ink.r - 1, b->ink.b - 6 };
++        Drag(sp, p, q);
++        const std::wstring got = Copied(sp);
++        Check(got.rfind(first, 0) == 0 && got.size() > last.size() && got.compare(got.size() - last.size(), last.size(), last) == 0 && got.find(L"  ") == std::wstring::npos && got.find(L"\r\n") != std::wstring::npos, "Dragging over a post marks its text; Ctrl+C copies it, line by line", Narrow(got.substr(0, 90)));
++        Shot("words_post", sp.hwnd());
++        // part of a line, right to left
++        Draw(sp);
++        Drag(sp, { p.x + 90, p.y }, { p.x + 20, p.y });
++        const std::wstring part = Copied(sp);
++        Check(part.size() > 4 && part.size() < 30 && got.find(part) != std::wstring::npos, "Also only a few letters, and backwards", Narrow(part));
++        // scrolling keeps what is marked
++        sp.Scroll(40);
++        Draw(sp);
++        Check(sp.words.Text() == part, "Scrolling keeps it marked", Narrow(sp.words.Text()));
++        sp.Scroll(-1e6);
++        Draw(sp);
++        // a double-click takes a word
++        Mouse(sp, WM_LBUTTONDBLCLK, { p.x + 6, p.y }, MK_LBUTTON);
++        const std::wstring word = sp.words.Text();
++        Check(word.size() > 3 && word.find(L' ') == std::wstring::npos && first.rfind(word, 0) == 0, "A double-click marks a word", Narrow(word));
++        // the right button's menu
++        g_menuTestPick = "piece";
++        Mouse(sp, WM_RBUTTONDOWN, { p.x + 6, p.y }, MK_RBUTTON);
++        Mouse(sp, WM_RBUTTONUP, { p.x + 6, p.y });
++        Check(Clipboard().size() > first.size() * 3 && Clipboard().find(first) != std::wstring::npos && Clipboard().find(L'\n') == std::wstring::npos && g_menuTestSeen.size() == 3, "The right button copies the whole paragraph", Narrow(Clipboard().substr(0, 60)));
++        WithKeys({ VK_CONTROL }, [&] { Key(sp, 'A'); });
++        const std::wstring all = Copied(sp);
++        Check(all.size() > got.size() && all.find(first) != std::wstring::npos && all.find(last) != std::wstring::npos, "Ctrl+A marks the whole page, also what isn't in view", std::to_string(all.size()));
++    });
++    // a card with text on it: a click still opens it, a drag marks
++    st.push_back([] {
++        StorePanel& sp = Store();
++        sp.Go(StorePanel::Page::Home);
++        Draw(sp);
++        const Hit* card = nullptr;
++        const TextRun* t = nullptr;
++        for (auto& h : sp.ui.Hits()) {
++            if (h.id.rfind("btn:", 0) == 0 || !h.click || h.drag) continue;
++            const Rect box = h.r;
++            if ((t = Run(sp, [&](const TextRun& r) { return r.text.size() > 12 && r.ink.W() > 60 && box.Contains(r.ink.Center()) && sp.ui.At(r.ink.Center()) == &h; }))) { card = &h; break; }
++        }
++        if (!Check2(card && t, "Home has a card with text")) return;
++        const std::wstring text = t->text;
++        const Vec2 m = t->ink.Center(), l{ t->ink.l + 1, m.y }, r{ t->ink.r - 1, m.y };
++        const auto state = [&] { return std::to_string((int)sp.Current()) + sp.postId_ + std::to_string(sp.words.runs.size()); };
++        const std::string before = state();
++        Drag(sp, l, r);
++        const std::wstring got = Copied(sp);
++        Draw(sp);
++        const bool stayed = state() == before;
++        Check(stayed && got == text, "Dragging over a card marks its text and doesn't open it", Narrow(got) + " | " + Narrow(text));
++        Click(sp, m);
++        Settle([] { return true; });
++        Check(state() != before, "Clicking it still opens it", before + " " + state());
++    });
++    st.push_back([] {
++        StorePanel& sp = Store();
++        Open("log-d19");
++        for (auto& h : sp.ui.Hits()) if (h.id.rfind("btn:Code", 0) == 0) { auto f = h.click; f(); break; }
++        Settle([&] { return !sp.codeFiles_.empty(); });
++        sp.OpenCodeFile(0);
++        Settle([&] { return !sp.codeRows_.empty(); });
++    });
++    st.push_back([] {
++        StorePanel& sp = Store();
++        for (int i = 0; i < 60 && !Run(sp, [](const TextRun& r) { return r.code && r.text.size() > 25; }); ++i) { sp.Scroll(150); Draw(sp); }
++        const TextRun* a = Run(sp, [](const TextRun& r) { return r.code && r.text.size() > 25; });
++        const TextRun* b = a ? Run(sp, [&](const TextRun& r) { return r.code && r.r.l == a->r.l && r.r.t > a->r.t + 60 && r.text.size() > 5; }) : nullptr;
++        if (!Check2(a && b, "The change log has code")) return;
++        const std::wstring first = a->text;
++        Drag(sp, { a->r.l + 1, a->r.Center().y }, { b->r.r - 2, b->r.Center().y });
++        const std::wstring got = Copied(sp);
++        Check(got.rfind(first, 0) == 0 && std::count(got.begin(), got.end(), L'\n') >= 2, "Code is copied line by line, without the line numbers", Narrow(got.substr(0, 160)));
++        Shot("words_code", sp.hwnd());
++        const auto scroll = sp.words.Text();
++        sp.Scroll(900);
++        Draw(sp);
++        Check(sp.words.Text() == scroll, "and stays marked when it is scrolled out of view");
++        ShowWindow(sp.hwnd(), SW_HIDE);
++    });
++    // a question's window; a slider is still a slider
++    st.push_back([] {
++        auto old = dialogs::g_testDialog;
++        std::wstring got;
++        dialogs::g_testDialog = [&](Panel& p) { Draw(p); Key(p, 0); WithKeys({ VK_CONTROL }, [&] { Key(p, 'A'); }); got = Copied(p); AnswerDialog(p); };
++        dialogs::Choose(S.win->hwnd(), L"Release", L"The upload didn't work: send: it took too long", { L"OK" });
++        dialogs::g_testDialog = old;
++        Check(got.find(L"it took too long") != std::wstring::npos && got.find(L"OK") == std::wstring::npos, "The text of a message window can be copied, without its buttons", Narrow(got));
++        Panel& p = S.win->props;
++        Draw(p);
++        const Hit* s = nullptr;
++        for (auto& h : p.ui.Hits()) if (h.drag && h.r.W() > 40) { s = &h; break; }
++        if (s) { const Vec2 c = s->r.Center(); Mouse(p, WM_LBUTTONDOWN, c, MK_LBUTTON); Mouse(p, WM_MOUSEMOVE, c + Vec2(12, 0), MK_LBUTTON); }
++        const bool marks = p.words.Marking();
++        if (s) Mouse(p, WM_LBUTTONUP, s->r.Center());
++        Check(!marks && !p.words.Any(), "Dragging a slider or a number marks nothing", s ? "" : "(nothing selected to drag)");
++        if (!g_mine.empty()) CopyText(nullptr, g_mine);
++        Store().ClosePost();
++        Store().posts_.clear();
++        store::SetConfigForTest(nullptr);
++        g_none.reset();
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/Store/Pages.cpp|changed|6|0
+@@ 296|296
+     }).detach();
+ }
+ 
++void Later(std::function<void()> fn) {
++    FZ_TRACE();
++    { std::lock_guard<std::mutex> l(g_jobs); g_done.push_back(std::move(fn)); }
++    if (g_notify) PostMessageW(g_notify, g_msg, 0, 0);
++}
++
+ void Pump() {
+     FZ_TRACE();
+     std::deque<std::function<void()>> todo;
+@file Designer/Store/Pages.h|changed|2|0
+@@ 56|56
+ void Run(std::function<void()> fn, std::function<void()> done = {});
+ // Called by the store window when the worker posts (and by the self-test to wait).
+ void Pump();
++// From a worker thread: runs fn on the UI thread, through Pump().
++void Later(std::function<void()> fn);
+ bool Busy();
+ void SetNotify(void* hwnd, unsigned msg);   // where to post when something finished
+ 
+@file Designer/Store/SafeText.cpp|changed|2|0
+@@ 160|160
+                 Rect r{ cx, cy, cx + ww, cy + lineH };
+                 if (g) {
+                     g->Text(word, r, size, col, Align::Left, bold);
++                    g->goesOn = true;   // (a line that ends at the edge isn't the paragraph's end)
+                     if (!sp.link.empty()) g->Line({ r.l, r.b - 3 }, { r.r, r.b - 3 }, col);
+                 }
+                 if (hits && !sp.link.empty()) hits->push_back({ r, sp.link });
+                 cx += ww;
+             }
+         }
++        if (g) g->goesOn = false;
+         cy += lineH + (head ? size * 0.25 : 4);
+     }
+     return cy - y;
+@file Designer/Ui/CanvasPanel.cpp|changed|1|1
+@@ 40|40
+ }
+ } // namespace
+ 
+>CanvasPanel::CanvasPanel() : Panel(L"Canvas", "canvas", false) { readable_ = false; }
+<CanvasPanel::CanvasPanel() : Panel(L"Canvas", "canvas", false) {}
+ 
+ void CanvasPanel::Resized() {
+     FZ_TRACE();
+@file Designer/Ui/Dialogs.cpp|changed|1|1
+@@ 23|23
+ public:
+     DialogPanel(const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons)
+         : Panel(title, "dialog", false), text_(text), buttons_(buttons),
+>          textH_(std::max(18.f, std::ceil(gfx::MeasureTextHeight(text, W - 2 * Pad, 13.f)))) { reading_ = true; }
+<          textH_(std::max(18.f, std::ceil(gfx::MeasureTextHeight(text, W - 2 * Pad, 13.f)))) {}
+     int result = -1;
+     bool done = false;
+     bool settled = false;   // painted at its final size
+@file Designer/Ui/Panel.cpp|changed|86|0
+@@ 1|1
+ #include "Ui/Panel.h"
+ #include "Ui/Theme.h"
+ #include "Ui/Cursors.h"
++#include "Ui/PopupMenu.h"
+ #include "Core/Trace.h"
++#include <algorithm>
+ #include <windowsx.h>
+ 
+ namespace fz {
+ 
++static const UINT_PTR kWordsTimer = 0x5E1;   // marking text past the window's edge moves the page
+ static const wchar_t* kPanelClass = L"FormalizePanel";
+ 
+ static void RegisterPanelClass() {
+@@ 147|144
+     {
+         Gfx g(rt_);
+         ui.Begin();
++        words.runs.clear();
++        if (readable_ && !collapsed) g.runs = &words.runs;
+         g.Clear(T().panel);
+         if (!collapsed || !showHeader_) {
+             Rect c = Content();
+@@ 157|152
+             g.PopClip();
+         }
+         PaintHeader(g);
++        g.runs = nullptr;
++        words.Paint(g);
+     }
+     if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) SafeRelease(rt_);
+ }
+@@ 177|170
+     }
+ }
+ 
++bool Panel::Words(UINT msg, WPARAM wp, Vec2 p) {
++    FZ_TRACE();
++    if (!readable_ || collapsed) return false;
++    const Hit* h = ui.At(p);
++    switch (msg) {
++    case WM_LBUTTONDOWN:
++        // on something that is dragged (a slider, a number) the drag is its own; on something that is clicked,
++        // letting go without having moved is still the click
++        if (h && h->drag) words.Clear(); else words.Down(p, !h);
++        return false;
++    case WM_MOUSEMOVE:
++        if (!words.Move(p)) return false;
++        ui.Cancel();
++        ui.Move(p);
++        SetTimer(hwnd_, kWordsTimer, 30, nullptr);
++        Invalidate();
++        return true;
++    case WM_TIMER: {
++        if (!words.Marking()) { KillTimer(hwnd_, kWordsTimer); return true; }
++        const Rect c = Content();
++        const double out = p.y < c.t + 8 ? p.y - c.t - 8 : p.y > c.b - 8 ? p.y - c.b + 8 : 0;
++        if (out != 0) {
++            MouseWheel({ c.Center().x, c.Center().y }, (int)std::clamp(-out * 3, -120.0, 120.0), 0);
++            Invalidate();
++            UpdateWindow(hwnd_);
++            words.Move(p);
++        }
++        return true;
++    }
++    case WM_LBUTTONUP:
++        KillTimer(hwnd_, kWordsTimer);
++        if (!words.Up()) return false;
++        Invalidate();
++        return true;
++    case WM_LBUTTONDBLCLK:
++        if (h || !words.Word(p)) return false;
++        Invalidate();
++        return true;
++    case WM_RBUTTONDOWN:
++        if ((h && h->rclick) || (!words.Any() && !words.Over(p))) return false;
++        return true;
++    case WM_RBUTTONUP:
++        if ((h && h->rclick) || (!words.Any() && !words.Over(p))) return false;
++        WordsMenu(p);
++        return true;
++    case WM_KEYDOWN:
++        if (CurrentMods() != (int)Mods::Ctrl) return false;
++        if (wp == 'C' && words.Any()) { CopyText(hwnd_, words.Text()); return true; }
++        if (wp == 'A' && reading_) { words.All(); Invalidate(); return true; }
++        return false;
++    }
++    return false;
++}
++
++void Panel::WordsMenu(Vec2 p) {
++    FZ_TRACE();
++    std::vector<MenuItem> items;
++    auto add = [&](const wchar_t* label, const char* value, const wchar_t* hint, bool on) { MenuItem m; m.label = label; m.value = value; m.hint = hint; m.enabled = on; items.push_back(m); };
++    const std::wstring piece = words.Piece(p);
++    add(L"Copy", "copy", L"Ctrl+C", words.Any());
++    add(L"Copy this text", "piece", L"", !piece.empty());
++    add(L"Select everything here", "all", reading_ ? L"Ctrl+A" : L"", true);
++    std::string picked;
++    if (!ShowMenu(hwnd_, ToScreen({ p.x, p.y, p.x + 1, p.y + 1 }), items, picked)) return;
++    if (picked == "copy") CopyText(hwnd_, words.Text());
++    if (picked == "piece") CopyText(hwnd_, piece);
++    if (picked == "all") words.All();
++    Invalidate();
++}
++
+ LRESULT CALLBACK Panel::Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+     FZ_TRACE();
+     Panel* self = nullptr;
+@@ 300|223
+             const Hit* h = ui.At(d);
+             if (h && h->cursor) c = h->cursor;
+             if (!c && !h) c = Cursor(d);
++            if (!c && !h && readable_ && words.Over(d)) c = cursors::Get(CursorKind::Text);
+             SetCursor(c ? c : cursors::Get(CursorKind::Arrow));
+             return TRUE;
+         }
+@@ 312|234
+             TrackMouseEvent(&tme);
+             tracking_ = true;
+         }
++        if (Words(msg, wp, p)) return 0;
+         bool uiTook = ui.Move(p);
+         UpdateTooltip(p);
+         if (!uiTook) MouseMove(p, CurrentMods());
+@@ 333|254
+         SetCapture(hwnd_);
+         tooltip::Hide();
+         Vec2 p = dip();
++        if (Words(msg, wp, p)) return 0;
+         if (!ui.Down(p, b)) MouseDown(p, b, CurrentMods());
+         Invalidate();
+         return 0;
+@@ 342|262
+         int b = msg == WM_LBUTTONUP ? 0 : msg == WM_RBUTTONUP ? 1 : 2;
+         if (GetCapture() == hwnd_ && !(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) ReleaseCapture();
+         Vec2 p = dip();
++        if (Words(msg, wp, p)) return 0;
+         if (!ui.Up(p, b)) MouseUp(p, b, CurrentMods());
+         Invalidate();
+         return 0;
+     }
+     case WM_LBUTTONDBLCLK: {
+         Vec2 p = dip();
++        if (Words(msg, wp, p)) return 0;
+         if (!ui.Dbl(p)) DoubleClick(p, CurrentMods());
+         Invalidate();
+         return 0;
+@@ 360|278
+         Invalidate();
+         return 0;
+     }
++    case WM_TIMER:
++        if (wp == kWordsTimer) { Words(msg, wp, ui.Mouse()); return 0; }
++        break;
+     case WM_KEYDOWN: case WM_SYSKEYDOWN:
++        if (Words(msg, wp, {})) return 0;
+         if (Key((UINT)wp, CurrentMods(), true)) { Invalidate(); return 0; }
+         if (onUnhandledKey && onUnhandledKey((UINT)wp, CurrentMods())) return 0;
+         break;
+@file Designer/Ui/Panel.h|changed|6|0
+@@ 4|4
+ // a real OS window (any monitor, Windows snapping, resizable edges).
+ #pragma once
+ #include "Render/Gfx.h"
++#include "Ui/TextSelect.h"
+ #include "Ui/UiCtx.h"
+ #include <functional>
+ #include <string>
+@@ 59|58
+     bool Editing() const { return edit_ != nullptr; }
+ 
+     UiCtx ui{ this };
++    TextSelect words;                         // the text marked with the mouse
+ 
+ protected:
+     virtual void Paint(Gfx& g, const Rect& content) = 0;
+@@ 76|74
+     virtual void Resized() {}
+     virtual LRESULT Message(UINT, WPARAM, LPARAM, bool& handled) { handled = false; return 0; }
+     bool showHeader_ = true;
++    bool readable_ = true;                    // its text can be selected (off where dragging means something else)
++    bool reading_ = false;                    // a window to read: Ctrl+A marks its text
+     bool captureMouse_ = false;
+ 
+ public:
+@@ 88|84
+     void PaintHeader(Gfx& g);
+     void UpdateTooltip(Vec2 p);
+     bool EnsureTarget();
++    bool Words(UINT msg, WPARAM wp, Vec2 p);   // selecting text; true: the message was for that
++    void WordsMenu(Vec2 p);
+ 
+     std::wstring title_;
+     std::string section_;
+@file Designer/Ui/StorePages/Posts.cpp|changed|6|3
+@@ 288|288
+             ui.Button(g, { frame.r - 70, y + 3, frame.r - 6, y + 24 }, L"Close", [this, open] { OpenCodeFile(open); });
+             double cy = y + 30;
+             auto put = [&](const std::wstring& s, int number, double x, int chars, Color c) {
+>                if (number && cy + kLine >= body_.t && cy <= body_.b) g.Code(std::to_wstring(number), { x, cy, x + numW - 8, cy + kLine }, Color::Rgb(0x5C6370), true);
+<                if (number) g.Code(std::to_wstring(number), { x, cy, x + numW - 8, cy + kLine }, Color::Rgb(0x5C6370), true);
+                 for (int l = 0; l < lines(s, chars); ++l) {
+                     const double ly = cy + l * kLine;
+>                    const std::wstring piece = s.substr(std::min(s.size(), (size_t)(l * chars)), (size_t)chars);
+<                    if (ly + kLine >= body_.t && ly <= body_.b) g.Code(s.substr(std::min(s.size(), (size_t)(l * chars)), (size_t)chars), { x + numW, ly, x + numW + chars * cw + 6, ly + kLine }, c, false);
++                    const Rect at{ x + numW, ly, x + numW + chars * cw + 6, ly + kLine };
++                    if (ly + kLine >= body_.t && ly <= body_.b) g.Code(piece, at, c, false, l > 0);
++                    else g.Unseen(piece, at, l > 0);
+                 }
+             };
+             for (auto& c : codeRows_) {
+                 using R = store::codelog::Row;
+                 const double h = kLine * (c.kind == R::Changed ? std::max(lines(c.text, halfChars), lines(c.old, halfChars)) : c.kind == R::Gone ? lines(c.old, halfChars) : lines(c.text, fullChars));
+>                {
+<                if (cy + h >= body_.t && cy <= body_.b) {
+                     if (c.kind == R::Place) g.Line({ frame.l + 8, cy + kLine / 2 }, { frame.r - 8, cy + kLine / 2 }, Color::Rgb(0x2E333B));
+                     else if (c.kind == R::Changed || c.kind == R::Gone) {
+                         const double mid = frame.l + half;
+@file Designer/Ui/StorePanel.cpp|changed|1|1
+@@ 7|7
+ // Never destroyed: it would outlive Direct2D and its window at exit (Windows frees it with the process).
+ StorePanel& Store() { FZ_TRACE(); static StorePanel* s = new StorePanel; return *s; }
+ 
+>StorePanel::StorePanel() : Panel(L"Store", "store", false) { reading_ = true; showHeader_ = false; }
+<StorePanel::StorePanel() : Panel(L"Store", "store", false) { showHeader_ = false; }
+ 
+ StorePanel::~StorePanel() {
+     FZ_TRACE();
+@file Designer/Ui/StructurePanel.cpp|changed|1|1
+@@ 25|25
+ }
+ } // namespace
+ 
+>StructurePanel::StructurePanel() : Panel(L"Structure", "structure", true) { readable_ = false; }
+<StructurePanel::StructurePanel() : Panel(L"Structure", "structure", true) {}
+ 
+ Rect StructurePanel::ListRect() const {
+     FZ_TRACE();
+@file Designer/Ui/TextSelect.cpp|new|223|0
+@@ 1|0
++// Selecting text (see TextSelect.h).
++#include "Ui/TextSelect.h"
++#include "Core/Trace.h"
++#include "Ui/Theme.h"
++#include <algorithm>
++#include <cmath>
++#include <cwctype>
++
++namespace fz {
++
++namespace {
++bool Same(const Rect& a, const Rect& b) { FZ_TRACE(); return a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b; }
++
++int Letter(const TextRun& r, Vec2 p) {
++    FZ_TRACE();
++    IDWriteTextLayout* lay = r.Layout();
++    if (!lay) return 0;
++    BOOL behind = FALSE, inside = FALSE;
++    DWRITE_HIT_TEST_METRICS m{};
++    lay->HitTestPoint((float)(p.x - r.r.l), (float)(p.y - r.r.t), &behind, &inside, &m);
++    lay->Release();
++    return std::clamp((int)m.textPosition + (behind ? (int)m.length : 0), 0, (int)r.text.size());
++}
++} // namespace
++
++bool TextSelect::Together(int a, int b) const {
++    FZ_TRACE();
++    const TextRun &x = runs[(size_t)a], &y = runs[(size_t)b];
++    return y.pick && Same(x.clip, y.clip) && (!x.code || (y.code && std::fabs(x.r.l - y.r.l) < 0.5));
++}
++
++int TextSelect::At(Vec2 p) const {
++    FZ_TRACE();
++    for (size_t i = runs.size(); i-- > 0;) if (runs[i].pick && runs[i].seen && runs[i].ink.Contains(p) && runs[i].clip.Contains(p)) return (int)i;
++    return -1;
++}
++
++TextSelect::Spot TextSelect::Near(Vec2 p, int like) const {
++    FZ_TRACE();
++    int best = -1;
++    double least = 1e18;
++    for (size_t i = 0; i < runs.size(); ++i) {
++        const TextRun& r = runs[i];
++        if (!r.pick || !r.seen || (like >= 0 ? !Together(like, (int)i) : !r.clip.Contains(p))) continue;
++        // the line counts more than how far along it is
++        const double dy = p.y < r.ink.t ? r.ink.t - p.y : p.y > r.ink.b ? p.y - r.ink.b : 0, dx = p.x < r.ink.l ? r.ink.l - p.x : p.x > r.ink.r ? p.x - r.ink.r : 0;
++        const double d = dy * 1000 + dx;
++        if (d < least) { least = d; best = (int)i; }
++    }
++    if (best < 0) return {};
++    const TextRun& r = runs[(size_t)best];
++    if (p.y < r.ink.t) return { best, 0 };
++    if (p.y > r.ink.b) return { best, (int)r.text.size() };
++    return { best, Letter(r, p) };
++}
++
++void TextSelect::Set(Spot from, Spot to) {
++    FZ_TRACE();
++    from_ = from;
++    to_ = to;
++    fromText_ = from.run >= 0 ? runs[(size_t)from.run].text : L"";
++    toText_ = to.run >= 0 ? runs[(size_t)to.run].text : L"";
++    fromLeft_ = from.run >= 0 ? runs[(size_t)from.run].r.l : 0;
++    toLeft_ = to.run >= 0 ? runs[(size_t)to.run].r.l : 0;
++}
++
++bool TextSelect::Find(Spot& s, const std::wstring& text, double left) const {
++    FZ_TRACE();
++    auto is = [&](int i) { return i >= 0 && i < (int)runs.size() && runs[(size_t)i].text == text && std::fabs(runs[(size_t)i].r.l - left) < 0.5; };
++    for (int d = 0; d < 400; ++d) for (int i : { s.run - d, s.run + d }) if (is(i)) { s.run = i; return true; }
++    return false;
++}
++
++bool TextSelect::Down(Vec2 p, bool anywhere) {
++    FZ_TRACE();
++    Clear();
++    const int i = At(p);
++    if (i < 0 && !anywhere) return false;
++    const Spot s = i >= 0 ? Spot{ i, Letter(runs[(size_t)i], p) } : Near(p, -1);
++    if (s.run < 0) return false;
++    Set(s, s);
++    down_ = p;
++    return armed_ = true;
++}
++
++bool TextSelect::Move(Vec2 p) {
++    FZ_TRACE();
++    if (!armed_ || from_.run >= (int)runs.size()) return false;
++    if (!marking_ && std::hypot(p.x - down_.x, p.y - down_.y) < 5) return false;
++    marking_ = true;
++    if (const Spot s = Near(p, from_.run); s.run >= 0) Set(from_, s);
++    return true;
++}
++
++bool TextSelect::Up() {
++    FZ_TRACE();
++    const bool was = marking_;
++    armed_ = marking_ = false;
++    return was;
++}
++
++bool TextSelect::Word(Vec2 p) {
++    FZ_TRACE();
++    const int i = At(p);
++    if (i < 0) return false;
++    const std::wstring& s = runs[(size_t)i].text;
++    int a = std::min(Letter(runs[(size_t)i], p), (int)s.size() - 1), b;
++    if (a < 0) return false;
++    if (std::iswspace(s[(size_t)a]) && a > 0) --a;   // (the right half of a word's last letter)
++    for (b = a; b < (int)s.size() && !std::iswspace(s[(size_t)b]); ++b) {}
++    while (a > 0 && !std::iswspace(s[(size_t)a - 1])) --a;
++    Set({ i, a }, { i, b });
++    return Any();
++}
++
++void TextSelect::All() {
++    FZ_TRACE();
++    int like = from_.run >= 0 && from_.run < (int)runs.size() ? from_.run : -1;
++    if (like < 0) {
++        // the part with the most text (the page, not its list or the title)
++        size_t most = 0;
++        for (size_t i = 0; i < runs.size(); ++i) {
++            if (!runs[i].pick || (i > 0 && Same(runs[i].clip, runs[i - 1].clip))) continue;
++            size_t n = 0;
++            for (auto& r : runs) if (r.pick && Same(r.clip, runs[i].clip)) n += r.text.size();
++            if (n > most) { most = n; like = (int)i; }
++        }
++    }
++    if (like < 0) return;
++    int first = -1, last = -1;
++    for (int i = 0; i < (int)runs.size(); ++i) if (Together(like, i)) { if (first < 0) first = i; last = i; }
++    if (first >= 0) Set({ first, 0 }, { last, (int)runs[(size_t)last].text.size() });
++}
++
++bool TextSelect::Range(int i, int& a, int& b) const {
++    FZ_TRACE();
++    Spot x = from_, y = to_;
++    if (y.run < x.run || (y.run == x.run && y.at < x.at)) std::swap(x, y);
++    if (i < x.run || i > y.run || !Together(from_.run, i)) return false;
++    a = i == x.run ? x.at : 0;
++    b = i == y.run ? y.at : (int)runs[(size_t)i].text.size();
++    return a < b || (runs[(size_t)i].code && a == b && x.run != y.run);   // (an empty line of code is a line too)
++}
++
++std::wstring TextSelect::Text() const {
++    FZ_TRACE();
++    std::wstring out;
++    if (!Any()) return out;
++    const TextRun* before = nullptr;
++    for (int i = std::max(0, std::min(from_.run, to_.run)); i <= std::max(from_.run, to_.run) && i < (int)runs.size(); ++i) {
++        int a, b;
++        if (!Range(i, a, b)) continue;
++        const TextRun& r = runs[(size_t)i];
++        if (before && !r.goesOn) {
++            const bool line = std::min(before->ink.b, r.ink.b) - std::max(before->ink.t, r.ink.t) > 0.5 * std::min(before->ink.H(), r.ink.H());
++            const double gap = r.ink.l - before->ink.r;
++            if (!line || r.code) out += L"\r\n";
++            else if ((gap > 1.5 || gap < -1.5) && !out.empty() && !std::iswspace(out.back())) out += L" ";
++        }
++        for (const wchar_t c : r.text.substr((size_t)a, (size_t)(b - a))) {
++            if (c == L'\r') continue;
++            if (c == L'\n') out += L'\r';
++            out += c;
++        }
++        before = &r;
++    }
++    return out;
++}
++
++std::wstring TextSelect::Piece(Vec2 p) const { FZ_TRACE();     int i = At(p);
++    if (i < 0) return L"";
++    while (i > 0 && runs[(size_t)i].goesOn) --i;
++    std::wstring s = runs[(size_t)i].text;
++    while (++i < (int)runs.size() && runs[(size_t)i].goesOn) s += runs[(size_t)i].text;
++    while (!s.empty() && std::iswspace(s.back())) s.pop_back();
++    return s;
++}
++
++void TextSelect::Paint(Gfx& g) {
++    FZ_TRACE();
++    if (from_.run < 0) return;
++    // gone: another page, or what stood here changed
++    if (!Find(from_, fromText_, fromLeft_) || !Find(to_, toText_, toLeft_)) { Clear(); return; }
++    if (!Any()) return;
++    const Color c = T().accent.WithAlpha(0.38f);
++    g.PushClip(runs[(size_t)from_.run].clip);
++    for (int i = std::min(from_.run, to_.run); i <= std::max(from_.run, to_.run); ++i) {
++        int a, b;
++        const TextRun& r = runs[(size_t)i];
++        if (!r.seen || r.ink.b < r.clip.t || r.ink.t > r.clip.b || !Range(i, a, b) || a == b) continue;
++        IDWriteTextLayout* lay = r.Layout();
++        if (!lay) continue;
++        UINT32 n = 0;
++        lay->HitTestTextRange((UINT32)a, (UINT32)(b - a), (float)r.r.l, (float)r.r.t, nullptr, 0, &n);
++        std::vector<DWRITE_HIT_TEST_METRICS> m(n);
++        if (n && SUCCEEDED(lay->HitTestTextRange((UINT32)a, (UINT32)(b - a), (float)r.r.l, (float)r.r.t, m.data(), n, &n)))
++            for (auto& x : m) {
++                const Rect q{ x.left, std::max((double)x.top, r.r.t), std::min((double)x.left + x.width, r.r.r), std::min((double)x.top + x.height, r.wrap ? r.ink.b + 2 : r.r.b) };
++                if (q.r > q.l && q.b > q.t) g.FillRect(q, c);
++            }
++        lay->Release();
++    }
++    g.PopClip();
++}
++
++bool CopyText(HWND owner, const std::wstring& text) {
++    FZ_TRACE();
++    if (text.empty()) return false;
++    for (int tries = 0; !OpenClipboard(owner); ++tries) { if (tries == 5) return false; Sleep(20); }   // (another program has it for a moment)
++    EmptyClipboard();
++    bool ok = false;
++    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
++    if (HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
++        memcpy(GlobalLock(m), text.c_str(), bytes);
++        GlobalUnlock(m);
++        ok = SetClipboardData(CF_UNICODETEXT, m) != nullptr;
++        if (!ok) GlobalFree(m);
++    }
++    CloseClipboard();
++    return ok;
++}
++
++} // namespace fz
+@file Designer/Ui/TextSelect.h|new|44|0
+@@ 1|0
++// Selecting text with the mouse, in every window of Formalize: what a panel draws is remembered as pieces of
++// text; dragging over them marks from here to there, Ctrl+C copies, a double-click takes a word, and the right
++// button offers the rest. Panel does the calling; a panel whose dragging means something else switches it off.
++#pragma once
++#include "Render/Gfx.h"
++#include <string>
++#include <vector>
++#include <windows.h>
++
++namespace fz {
++
++class TextSelect {
++public:
++    std::vector<TextRun> runs;                      // as painted last, in the order they were painted
++    bool Down(Vec2 p, bool anywhere);               // the button went down; anywhere: also beside the text (nothing clickable there)
++    bool Move(Vec2 p);                              // true: text is being marked
++    bool Up();                                      // true: it was, so this was no click
++    bool Word(Vec2 p);                              // marks the word at p
++    void All();                                     // everything in the part of the window that was clicked last (or the one with the most text)
++    void Clear() { from_ = to_ = {}; armed_ = marking_ = false; }
++    bool Any() const { return from_.run >= 0 && (from_.run != to_.run || from_.at != to_.at); }
++    bool Marking() const { return marking_; }
++    bool Over(Vec2 p) const { return At(p) >= 0; }
++    std::wstring Text() const;                      // what is marked
++    std::wstring Piece(Vec2 p) const;               // the whole paragraph at p
++    void Paint(Gfx& g);                             // the marks, over what was painted; forgets them when the text is no longer there
++private:
++    struct Spot { int run = -1; int at = 0; };
++    Spot from_, to_;
++    std::wstring fromText_, toText_;
++    bool Find(Spot& s, const std::wstring& text, double left) const;   // where that piece is now
++    double fromLeft_ = 0, toLeft_ = 0;
++    Vec2 down_{};
++    bool armed_ = false, marking_ = false;
++    int At(Vec2 p) const;                           // the piece at p, -1: none
++    Spot Near(Vec2 p, int like) const;              // the place in the text closest to p, among the pieces that belong with `like`
++    bool Together(int a, int b) const;              // the same part of the window (and the same side of the code)
++    bool Range(int i, int& a, int& b) const;        // which letters of piece i are marked
++    void Set(Spot from, Spot to);
++};
++
++bool CopyText(HWND owner, const std::wstring& text);   // onto the clipboard
++
++} // namespace fz
+@file Designer/Ui/TimelinePanel.cpp|changed|1|1
+@@ 16|16
+ const char* kModes = "once=Once,loop=Loop,continuous=Continuous,endless=Endless";
+ } // namespace
+ 
+>TimelinePanel::TimelinePanel() : Panel(L"Timeline", "timeline", true) { readable_ = false; }
+<TimelinePanel::TimelinePanel() : Panel(L"Timeline", "timeline", true) {}
+ 
+ Rect TimelinePanel::Track() const {
+     FZ_TRACE();
+@file Designer/Ui/Toolbar.cpp|changed|1|1
+@@ 27|27
+ 
+ // ------------------------------------------------------------------ toolbar
+ 
+>ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { readable_ = false; showHeader_ = false; }
+<ToolbarPanel::ToolbarPanel() : Panel(L"Toolbar", "toolbar", true) { showHeader_ = false; }
+ 
+ double ToolbarPanel::NeededWidth() const { return 8 * (kBtn + kGap) + 10 * (kBtn + kGap) + 3 * (kBtn + kGap) + 2 * kDivider + 40; }
+ 
+@file Designer/Ui/TopBar.cpp|changed|1|1
+@@ 21|21
+ 
+ namespace fz {
+ 
+>TopBarPanel::TopBarPanel() : Panel(L"Top", "top", false) { readable_ = false; showHeader_ = false; }
+<TopBarPanel::TopBarPanel() : Panel(L"Top", "top", false) { showHeader_ = false; }
+ 
+ // Between the buttons is empty: a click there deselects.
+ void TopBarPanel::MouseDown(Vec2, int b, int) { if (b == 0) app().SelectNone(); }
+@file Designer/Ui/Tutorial.cpp|changed|1|1
+@@ 39|39
+ // Sections, top to bottom: which step | what to do | (waiting: how long) | the buttons.
+ class Guide : public Panel {
+ public:
+>    Guide() : Panel(L"Tutorial", "tutorial", false) { reading_ = true; showHeader_ = false; }
+<    Guide() : Panel(L"Tutorial", "tutorial", false) { showHeader_ = false; }
+     static constexpr double W = 430, Pad = 14, HeadH = 44, BtnH = 30;
+     std::wstring Words() const {
+         FZ_TRACE();
+@file Designer/Ui/UiCtx.cpp|changed|4|0
+@@ 87|87
+     if (!enabled) bg = t.panel2.Mix(t.panel, 0.5f);
+     g.FillRound(r, 3, bg);
+     g.DrawRound(r, 3, primary ? t.accent : t.border, 1);
++    g.pick = false;
+     g.Text(label, r, 12.5f, enabled ? (primary ? Color::Rgb(0xFFFFFF) : t.text) : t.muted, Align::Center);
++    g.pick = true;
+     Hit& h = Add(r, id);
+     h.click = std::move(onClick);
+     h.enabled = enabled;
+@@ 108|106
+     if (Pressed(id)) g.FillRound(r, 4, t.accentDim);
+     Rect ir{ r.l + 3, r.t + 3, r.r - 3, r.b - 3 };
+     if (!g.Icon(icon, ir, enabled ? 1.f : 0.35f)) {
++        g.pick = false;
+         g.Text(name, r, 10.5f, enabled ? t.text : t.muted, Align::Center);
++        g.pick = true;
+     }
+     Hit& h = Add(r, id);
+     h.click = std::move(onClick);
+@file Designer/Ui/UiCtx.h|changed|1|0
+@@ 62|62
+     bool Up(Vec2 p, int button);
+     bool Move(Vec2 p);
+     bool Dbl(Vec2 p);
++    void Cancel() { pressedId_.clear(); pressed_ = Hit{}; }   // the press became something else
+     void Leave() { mouse_ = { -1e9, -1e9 }; }
+     Vec2 Mouse() const { return mouse_; }
+     bool Dragging() const { return !pressedId_.empty(); }
+@file Designer/Ui/UpdateWindow.cpp|changed|1|1
+@@ 73|73
+ // how it stands and the button.
+ class UpdatePanel : public Panel {
+ public:
+>    UpdatePanel() : Panel(L"Updating", "updating", false) { reading_ = true; showHeader_ = false; }
+<    UpdatePanel() : Panel(L"Updating", "updating", false) { showHeader_ = false; }
+     static constexpr double W = 520, Pad = 16, HeadH = 62, PartH = 76, FootH = 58;
+     static double Need(int parts) { FZ_TRACE(); return Pad + HeadH + 12 + parts * (PartH + 10) + (parts > 1 ? PartH + 10 : 0) + 2 + FootH + Pad; }
+     std::mutex lock;

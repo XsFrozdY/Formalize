@@ -1,0 +1,106 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Fx001597",
+      "level": "effect",
+      "kind": "support",
+      "name": "Plus",
+      "visible": true,
+      "stack": 0,
+      "props": {},
+      "shape": {
+        "points": [
+          {
+            "p": [105.44, 100.64]
+          },
+          {
+            "p": [110.56, 100.64]
+          },
+          {
+            "p": [110.56, 105.44]
+          },
+          {
+            "p": [115.36, 105.44]
+          },
+          {
+            "p": [115.36, 110.56]
+          },
+          {
+            "p": [110.56, 110.56]
+          },
+          {
+            "p": [110.56, 115.36]
+          },
+          {
+            "p": [105.44, 115.36]
+          },
+          {
+            "p": [105.44, 110.56]
+          },
+          {
+            "p": [100.64, 110.56]
+          },
+          {
+            "p": [100.64, 105.44]
+          },
+          {
+            "p": [105.44, 105.44]
+          }
+        ],
+        "closed": true,
+        "fillOn": true,
+        "fill": "#FFFFFF",
+        "strokeOn": true,
+        "stroke": "#0A0F08",
+        "strokeWidth": 1.7,
+        "cap": "rounded"
+      },
+      "children": []
+    },
+    {
+      "id": "Fx001598",
+      "level": "effect",
+      "kind": "effect",
+      "name": "Heal interrupted",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "anim.logic": "if~this~healbroken~~loop~1000~combat",
+        "anim.trigger": "logic",
+        "effect.clip": "1",
+        "effect.color": "#FF8A5A",
+        "effect.kind": "particles",
+        "effect.on": "bar",
+        "fx.area": "shape",
+        "fx.blend": "opaque",
+        "fx.colorb": "#FF1E1E",
+        "fx.drag": "0",
+        "fx.fadein": "5",
+        "fx.fadeout": "40",
+        "fx.graphic": "Fx001597",
+        "fx.graphictint": "tint",
+        "fx.gravity": "0",
+        "fx.halo": "0",
+        "fx.life": "0.9",
+        "fx.rate": "18",
+        "fx.seed": "13",
+        "fx.size0": "17.6",
+        "fx.size1": "17.6",
+        "fx.spread": "30",
+        "fx.tilt": "0",
+        "fx.turnspeed": "100",
+        "fx.vary": "35",
+        "fx.velocity": "0"
+      },
+      "children": []
+    }
+  ]
+}

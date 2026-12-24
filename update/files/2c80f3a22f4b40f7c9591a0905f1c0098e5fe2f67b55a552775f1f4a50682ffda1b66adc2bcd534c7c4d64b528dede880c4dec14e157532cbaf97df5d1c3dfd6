@@ -1,0 +1,2 @@
+-- Written by Formalize Designer on every export: every exported design. Do not edit.
+-- It is always listed in Formalize_Addon.toc, so a new export only needs /reload.

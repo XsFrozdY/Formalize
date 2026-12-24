@@ -1,0 +1,37 @@
+**/formalize**, **/fmlz** and **/flz** are the same command.
+
+- **/flz designs**: choose the design to use: one whole UI, or per widget
+- **/flz conflicts**: compare designs that both provide the same frame or bar
+- **/flz settings**: open or close the settings window
+- **/flz ui, widgets or components**: the settings of the design in use: all of it, one widget, or one part
+- **/flz layout <name>**: switch the UI's layout (Blizzard, Stacked Narrow, Stacked Wide...)
+- **/flz layouts**: use only one design or layout (a window)
+- **/flz list**: list designs and layouts in chat; /flz list <number or name> uses only that one
+- **/flz unlock**: move frames with the mouse
+- **/flz lock**: stop moving frames
+- **/flz reset**: put every frame back where it was designed
+- **/flz blizzard**: show or hide the default Blizzard frames your designs replace
+- **/flz bags**: open or close the bag window
+- **/flz profile**: save the time of slow updates as reports (off by default)
+- **/flz retry <ID>**: try a switched-off element again (no ID: list them; all: every one)
+- **/flz bugs**: the Forever Bugs window: every addon's errors, Formalize's reports and blocked actions, with Copy
+- **/flz taint**: show the last action the game blocked for Formalize (/flz taint clear)
+- **/flz debug**: turn extra messages on or off
+- **/way X Y**: place a map pin (also /waypoint and /point)
+- **/flz addons**: the addon box (other addons' minimap buttons)
+- **/flz alts**: every character: level, gold, professions, lockouts; /flz alts <item> counts an item
+- **/flz gearscore**: gear score, stats against your BiS list, resistances; /flz gearscore bis <item link>
+- **/flz session**: gold, XP, kills and deaths this session
+- **/flz loot [count]**: who got what, and from where
+- **/flz bind**: hover a button and press a key to bind it
+- **/flz keys**: the Key Bindings window
+- **/flz proclaim**: proc highlights: settings (test, check, toast)
+- **/flz cooldowns**: every character's profession cooldowns
+- **/flz raid**: group tools: ready check, roles, markers, pull timer
+- **/flz lfg**: the Group Finder: who looks for a group, and which groups need people
+- **/flz pull**: pull timer: /flz pull [seconds] (0 cancels)
+- **/flz recipes**: recipe search: /flz recipes [text]
+- **/flz shop**: shopping list: /flz shop [add [count] | clear]
+- **/flz checklist**: the in-game test checklist
+- **/flz test**: test mode: fake values on every frame (again to stop)
+- **/flz gear**: gear profiles: /flz gear [save <name> [1|2] | delete <name> | <name>]

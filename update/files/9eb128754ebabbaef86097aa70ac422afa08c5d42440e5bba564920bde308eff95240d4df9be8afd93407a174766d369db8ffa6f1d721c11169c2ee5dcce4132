@@ -1,0 +1,1276 @@
+{
+  "format": "formalize-upload-requirements-1",
+  "about": "Addition.md: what a Widget or UI must hold before it can be uploaded. Edit freely; the store gate uses the copy in the Designer release that judges uploads.",
+  "action_text": "Text Components that show game data (a source or {tokens}) are uploaded without their wording; the Designer and addon supply it.",
+  "status_icon_roles": [
+    "pvpicon",
+    "restedicon"
+  ],
+  "widgets": [
+    {
+      "name": "Player Frame Widget",
+      "types": [
+        "Player Frame"
+      ],
+      "requires": [
+        {
+          "label": "Player Full Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.name"
+            }
+          ]
+        },
+        {
+          "label": "Player Guild",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.guild"
+            }
+          ]
+        },
+        {
+          "label": "Player Level",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.level"
+            }
+          ]
+        },
+        {
+          "label": "Player PvP",
+          "any": [
+            {
+              "role": "pvpicon",
+              "unit": "player"
+            }
+          ]
+        },
+        {
+          "label": "Player Rested",
+          "any": [
+            {
+              "role": "restedicon",
+              "unit": "player"
+            }
+          ]
+        },
+        {
+          "label": "Player HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.player.health"
+            }
+          ]
+        },
+        {
+          "label": "Player HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.player.health.*"
+            }
+          ]
+        },
+        {
+          "label": "Player Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.player.power"
+            }
+          ]
+        },
+        {
+          "label": "Player Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.player.power.*"
+            }
+          ]
+        },
+        {
+          "label": "Player XP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.player.xp"
+            }
+          ]
+        },
+        {
+          "label": "Player XP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.xp"
+            },
+            {
+              "role": "text",
+              "source": "uf.player.xp.*"
+            }
+          ]
+        },
+        {
+          "label": "Player Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.player.cast"
+            }
+          ]
+        },
+        {
+          "label": "Player Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.cast.time"
+            }
+          ]
+        },
+        {
+          "label": "Player Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.cast"
+            }
+          ]
+        },
+        {
+          "label": "Player Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.player.cast.percent"
+            }
+          ]
+        },
+        {
+          "label": "Player Pet Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.name"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Owner Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.owner"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.pet.health"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.pet.health.*"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.pet.power"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.pet.power.*"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet XP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.pet.xp"
+            },
+            {
+              "role": "bar",
+              "source": "pet.xp"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet XP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.xp"
+            },
+            {
+              "role": "text",
+              "source": "uf.pet.xp.*"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.pet.cast"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.cast.time"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.cast"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        },
+        {
+          "label": "Player Pet Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.pet.cast.percent"
+            }
+          ],
+          "also_in": [
+            "Pet Frame"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Target Frame Widget",
+      "types": [
+        "Target Frame"
+      ],
+      "requires": [
+        {
+          "label": "Target Full Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.name"
+            }
+          ]
+        },
+        {
+          "label": "Target Guild",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.guild"
+            }
+          ]
+        },
+        {
+          "label": "Target Level",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.level"
+            }
+          ]
+        },
+        {
+          "label": "Target PvP",
+          "any": [
+            {
+              "role": "pvpicon",
+              "unit": "target"
+            }
+          ]
+        },
+        {
+          "label": "Target Rested",
+          "any": [
+            {
+              "role": "restedicon",
+              "unit": "target"
+            }
+          ]
+        },
+        {
+          "label": "Target HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.target.health"
+            }
+          ]
+        },
+        {
+          "label": "Target HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.target.health.*"
+            }
+          ]
+        },
+        {
+          "label": "Target Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.target.power"
+            }
+          ]
+        },
+        {
+          "label": "Target Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.target.power.*"
+            }
+          ]
+        },
+        {
+          "label": "Target Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.target.cast"
+            }
+          ]
+        },
+        {
+          "label": "Target Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.cast.time"
+            }
+          ]
+        },
+        {
+          "label": "Target Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.cast"
+            }
+          ]
+        },
+        {
+          "label": "Target Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.target.cast.percent"
+            }
+          ]
+        },
+        {
+          "label": "Target of Target Full Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.name"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Level",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.level"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target PvP",
+          "any": [
+            {
+              "role": "pvpicon",
+              "unit": "targettarget"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Rested",
+          "any": [
+            {
+              "role": "restedicon",
+              "unit": "targettarget"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.targettarget.health"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.targettarget.health.*"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.targettarget.power"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.targettarget.power.*"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.targettarget.cast"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.cast.time"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.cast"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        },
+        {
+          "label": "Target of Target Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.targettarget.cast.percent"
+            }
+          ],
+          "also_in": [
+            "Target of Target Frame"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Quest Widget",
+      "types": [
+        "Quest Tracker"
+      ],
+      "requires": [
+        {
+          "label": "Bar Design",
+          "any": [
+            {
+              "role": "bar"
+            },
+            {
+              "role": "questlist"
+            },
+            {
+              "visual": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Chat Widget",
+      "types": [
+        "Chat Widget"
+      ],
+      "requires": [
+        {
+          "label": "Tab Buttons",
+          "any": [
+            {
+              "role": "button"
+            },
+            {
+              "name_has": "tab"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Minimap Widget",
+      "types": [
+        "Mini Map",
+        "Detached Mini Map"
+      ],
+      "requires": [
+        {
+          "label": "Background (at least 1 Static Region)",
+          "any": [
+            {
+              "static_region": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Party Frames Widget",
+      "types": [
+        "Party Frames"
+      ],
+      "requires": [
+        {
+          "label": "Party Member Full Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.name"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Level",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.level"
+            }
+          ]
+        },
+        {
+          "label": "Party Member PvP",
+          "any": [
+            {
+              "role": "pvpicon",
+              "unit": "party*"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Rested",
+          "any": [
+            {
+              "role": "restedicon",
+              "unit": "party*"
+            }
+          ]
+        },
+        {
+          "label": "Party Member HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.party*.health"
+            }
+          ]
+        },
+        {
+          "label": "Party Member HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.party*.health.*"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.party*.power"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.party*.power.*"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.party*.cast"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.cast.time"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.cast"
+            }
+          ]
+        },
+        {
+          "label": "Party Member Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.party*.cast.percent"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Raid Frames Widget",
+      "types": [
+        "Raid Frames"
+      ],
+      "requires": [
+        {
+          "label": "Raid Member Full Name",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.name"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Level",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.level"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member PvP",
+          "any": [
+            {
+              "role": "pvpicon",
+              "unit": "raid*"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Rested",
+          "any": [
+            {
+              "role": "restedicon",
+              "unit": "raid*"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.raid*.health"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member HP Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.health"
+            },
+            {
+              "role": "text",
+              "source": "uf.raid*.health.*"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.raid*.power"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Resource Numbers and/or %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.power"
+            },
+            {
+              "role": "text",
+              "source": "uf.raid*.power.*"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Cast Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.raid*.cast"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Cast Time Remaining",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.cast.time"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Cast",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.cast"
+            }
+          ]
+        },
+        {
+          "label": "Raid Member Cast %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.raid*.cast.percent"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Meter Widget",
+      "types": [
+        "Damage Meter",
+        "Healing Meter"
+      ],
+      "requires": [
+        {
+          "label": "Bar design and/or background",
+          "any": [
+            {
+              "role": "meter"
+            },
+            {
+              "role": "bar"
+            },
+            {
+              "visual": true
+            }
+          ]
+        },
+        {
+          "label": "Button",
+          "any": [
+            {
+              "role": "button"
+            }
+          ]
+        },
+        {
+          "label": "Title bar",
+          "any": [
+            {
+              "role": "text"
+            },
+            {
+              "name_has": "title"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Threat Meter Widget",
+      "types": [
+        "Threat Meter"
+      ],
+      "requires": [
+        {
+          "label": "Bar design and/or background",
+          "any": [
+            {
+              "role": "meter"
+            },
+            {
+              "role": "threatmeter"
+            },
+            {
+              "role": "bar"
+            },
+            {
+              "visual": true
+            }
+          ]
+        },
+        {
+          "label": "Button",
+          "any": [
+            {
+              "role": "button"
+            }
+          ]
+        },
+        {
+          "label": "Title bar",
+          "any": [
+            {
+              "role": "text"
+            },
+            {
+              "name_has": "title"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aura Widget",
+      "types": [
+        "Aura Widget"
+      ],
+      "requires": [
+        {
+          "label": "HP Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.*.health"
+            }
+          ]
+        },
+        {
+          "label": "HP %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.*.health.percent"
+            },
+            {
+              "role": "text",
+              "source": "uf.*.health.full"
+            }
+          ]
+        },
+        {
+          "label": "Resource Bar",
+          "any": [
+            {
+              "role": "bar",
+              "source": "uf.*.power"
+            }
+          ]
+        },
+        {
+          "label": "Resource %",
+          "any": [
+            {
+              "role": "text",
+              "source": "uf.*.power.percent"
+            },
+            {
+              "role": "text",
+              "source": "uf.*.power.full"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Procs Toast Widget",
+      "types": [
+        "Procs Toast"
+      ],
+      "requires": [
+        {
+          "label": "Animation",
+          "any": [
+            {
+              "animated": true
+            }
+          ]
+        },
+        {
+          "label": "Background",
+          "any": [
+            {
+              "visual": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "On Affected Abilities/Spells Procs Widget",
+      "types": [
+        "Proc Overlay"
+      ],
+      "requires": [
+        {
+          "label": "Animation",
+          "any": [
+            {
+              "animated": true
+            }
+          ]
+        },
+        {
+          "label": "Design",
+          "any": [
+            {
+              "visual": true
+            },
+            {
+              "role": "procoverlay"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Action Bars Widget",
+      "types": [
+        "Action Bars",
+        "Pet Bar",
+        "Stance Bar"
+      ],
+      "requires": [
+        {
+          "label": "Action Bar background and/or overlay design",
+          "decorates": {
+            "role": "actionbar",
+            "prop": {
+              "ab.bar": "!pet,stance"
+            }
+          },
+          "also_in": [
+            "Action Bars",
+            "Pet Bar",
+            "Stance Bar"
+          ]
+        },
+        {
+          "label": "Pet Action Bar background and/or overlay design",
+          "decorates": {
+            "role": "actionbar",
+            "prop": {
+              "ab.bar": "pet"
+            }
+          },
+          "also_in": [
+            "Action Bars",
+            "Pet Bar",
+            "Stance Bar"
+          ]
+        },
+        {
+          "label": "Form Action Bar background and/or overlay design",
+          "decorates": {
+            "role": "actionbar",
+            "prop": {
+              "ab.bar": "stance"
+            }
+          },
+          "also_in": [
+            "Action Bars",
+            "Pet Bar",
+            "Stance Bar"
+          ]
+        }
+      ],
+      "about": "Each kind of action bar gets a design of its own behind and/or over its buttons: a Visual Component that overlaps it. The Pet and Form (stance) Action Bars may sit in their own Pet Bar / Stance Bar Widgets."
+    },
+    {
+      "name": "Window Widget",
+      "types": [
+        "Settings Window",
+        "Legacy Window",
+        "Game Menu",
+        "Character Window",
+        "Spellbook",
+        "Talents",
+        "Quest Log",
+        "Social Window",
+        "Guild Window",
+        "Group Finder",
+        "PvP Window",
+        "Collections",
+        "Achievements",
+        "Calendar",
+        "Bag Window",
+        "Bank",
+        "Mail",
+        "Merchant",
+        "Auction House",
+        "Trade",
+        "Gossip",
+        "Quest Dialog",
+        "Loot Window",
+        "Professions",
+        "Macros",
+        "Game Settings",
+        "Dungeon Journal",
+        "Dressing Room",
+        "Inspect",
+        "Help",
+        "Stable",
+        "Trainer",
+        "Alt Overview",
+        "Loot History",
+        "Session Stats",
+        "Shopping List",
+        "Raid and Group Tools",
+        "Key Bindings",
+        "Forever Bugs",
+        "Loot Roll",
+        "Gear Profiles",
+        "Gear Score",
+        "In-game Tests",
+        "Design Chooser",
+        "Prompts",
+        "Guild Bank",
+        "Open Mail",
+        "Book",
+        "Flight Map",
+        "Tabard Designer",
+        "Petition",
+        "Ready Check",
+        "Dungeon Ready",
+        "Colour Picker",
+        "AddOn List",
+        "Chat Settings",
+        "Edit Mode",
+        "Edit Mode Settings",
+        "Raid Info",
+        "Channels",
+        "Item Socketing",
+        "Barber Shop",
+        "Report Player",
+        "Quest Details",
+        "Crafting",
+        "Wardrobe",
+        "Stack Split",
+        "Stopwatch and Alarm",
+        "Friend Request",
+        "Group Invite",
+        "Recipes and Materials",
+        "Action Bar Setup"
+      ],
+      "requires": [
+        {
+          "label": "Background and/or buttons",
+          "any": [
+            {
+              "visual": true
+            },
+            {
+              "role": "button"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "requires_widgets": [
+      "Player Frame Widget",
+      "Target Frame Widget",
+      "Action Bars Widget",
+      "Quest Widget",
+      "Chat Widget",
+      "Minimap Widget",
+      "Party Frames Widget",
+      "Raid Frames Widget",
+      "Meter Widget",
+      "Threat Meter Widget",
+      "Aura Widget",
+      "Procs Toast Widget",
+      "On Affected Abilities/Spells Procs Widget"
+    ],
+    "requires_every_type_of": "Window Widget",
+    "settings_window": {
+      "type": "Settings Window",
+      "label": "The Formalize settings window's backgrounds",
+      "any": [
+        {
+          "visual": true
+        }
+      ]
+    }
+  }
+}

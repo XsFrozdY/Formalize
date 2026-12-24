@@ -1,0 +1,2830 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Wn006641",
+      "level": "window",
+      "name": "Settings Window",
+      "visible": true,
+      "stack": 1,
+      "frameType": "Settings Window",
+      "props": {
+        "window.size": "none"
+      },
+      "children": [
+        {
+          "id": "Wd006640",
+          "level": "widget",
+          "name": "Settings Window",
+          "visible": true,
+          "stack": 0,
+          "frameType": "Custom",
+          "props": {},
+          "children": [
+            {
+              "id": "Cp006590",
+              "level": "component",
+              "kind": "visual",
+              "name": "Window",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "style.part": "panel",
+                "ui.part": "panel"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2812, 100],
+                    "out": [4.418, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2820, 108],
+                    "in": [0, -4.418],
+                    "type": 2
+                  },
+                  {
+                    "p": [2820, 732],
+                    "out": [0, 4.418],
+                    "type": 2
+                  },
+                  {
+                    "p": [2812, 740],
+                    "in": [4.418, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2008, 740],
+                    "out": [-4.418, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2000, 732],
+                    "in": [0, 4.418],
+                    "type": 2
+                  },
+                  {
+                    "p": [2000, 108],
+                    "out": [0, -4.418],
+                    "type": 2
+                  },
+                  {
+                    "p": [2008, 100],
+                    "in": [-4.418, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#252625",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0.5, 0],
+                  "to": [0.5, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#353634",
+                      "opacity": 0.98
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#141515",
+                      "opacity": 0.98
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006591",
+              "level": "component",
+              "kind": "visual",
+              "name": "Window Line",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "ui.part": "decor"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2809.059, 103],
+                    "out": [4.386, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2817, 110.925],
+                    "in": [0, -4.377],
+                    "type": 2
+                  },
+                  {
+                    "p": [2817, 729.075],
+                    "out": [0, 4.377],
+                    "type": 2
+                  },
+                  {
+                    "p": [2809.059, 737],
+                    "in": [4.386, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2010.941, 737],
+                    "out": [-4.386, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2003, 729.075],
+                    "in": [0, 4.377],
+                    "type": 2
+                  },
+                  {
+                    "p": [2003, 110.925],
+                    "out": [0, -4.377],
+                    "type": 2
+                  },
+                  {
+                    "p": [2010.941, 103],
+                    "in": [-4.386, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#494A48",
+                "strokeOn": true,
+                "stroke": "#494A48",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": [
+                {
+                  "id": "Fx006592",
+                  "level": "effect",
+                  "kind": "effect",
+                  "name": "Breathe",
+                  "visible": true,
+                  "stack": 0,
+                  "props": {
+                    "effect.kind": "fade",
+                    "effect.speed": "40",
+                    "fx.low": "55"
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "id": "Cp006593",
+              "level": "component",
+              "kind": "visual",
+              "name": "Window Mark",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "ui.part": "accent"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2006, 100.5]
+                  },
+                  {
+                    "p": [2814, 100.5]
+                  },
+                  {
+                    "p": [2814, 102.5]
+                  },
+                  {
+                    "p": [2006, 102.5]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFD24A",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0.5],
+                  "to": [1, 0.5],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#FFD24A",
+                      "opacity": 0
+                    },
+                    {
+                      "offset": 0.5,
+                      "color": "#FFD24A",
+                      "opacity": 1
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#FFD24A",
+                      "opacity": 0
+                    }
+                  ]
+                },
+                "strokeOn": false,
+                "stroke": "#FFD24A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": [
+                {
+                  "id": "Fx006594",
+                  "level": "effect",
+                  "kind": "effect",
+                  "name": "Breathe",
+                  "visible": true,
+                  "stack": 0,
+                  "props": {
+                    "effect.kind": "fade",
+                    "effect.speed": "40",
+                    "fx.low": "55"
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "id": "Cp006595",
+              "level": "component",
+              "kind": "visual",
+              "name": "Title Bar",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "style.part": "titlebar"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2808, 105],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2812, 109],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2812, 139],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2808, 143],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 143],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 139],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 109],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 105],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": false,
+                "stroke": "#2C2C2C",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": [
+                {
+                  "id": "Fx006596",
+                  "level": "effect",
+                  "kind": "effect",
+                  "name": "Sweep",
+                  "visible": true,
+                  "stack": 0,
+                  "props": {
+                    "effect.kind": "shine",
+                    "fx.intensity": "25",
+                    "fx.pause": "6",
+                    "fx.width": "40"
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "id": "Cp006597",
+              "level": "component",
+              "kind": "visual",
+              "name": "Title Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "role": "text",
+                "text.align": "LEFT",
+                "text.color": "#FFFFFF",
+                "text.size": "18",
+                "text.source": "text",
+                "text.value": "Formalize Settings"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2026, 105]
+                  },
+                  {
+                    "p": [2774, 105]
+                  },
+                  {
+                    "p": [2774, 143]
+                  },
+                  {
+                    "p": [2026, 143]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006598",
+              "level": "component",
+              "kind": "visual",
+              "name": "Close",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "button.does": "close",
+                "role": "button",
+                "style.part": "close"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2802, 112],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 116],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 132],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2802, 136],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2786, 136],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2782, 132],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2782, 116],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2786, 112],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FF5A4A",
+                "strokeOn": false,
+                "stroke": "#FF5A4A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006599",
+              "level": "component",
+              "kind": "visual",
+              "name": "Close Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "11",
+                "text.source": "text",
+                "text.value": "X"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2782, 112]
+                  },
+                  {
+                    "p": [2806, 112]
+                  },
+                  {
+                    "p": [2806, 136]
+                  },
+                  {
+                    "p": [2782, 136]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006600",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab UI",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "UI",
+                "control.part": "box",
+                "role": "control",
+                "style.part": "tab"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2270, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2270, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006601",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab UI Selected",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "UI",
+                "control.part": "selected",
+                "role": "control",
+                "style.part": "tab.selected"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2270, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2270, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2014, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2018, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#786630",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#9A8136",
+                      "opacity": 1
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#564B29",
+                      "opacity": 1
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006602",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab UI Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "UI",
+                "control.part": "text",
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "14",
+                "text.source": "text",
+                "text.value": "UI"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2018, 149]
+                  },
+                  {
+                    "p": [2270, 149]
+                  },
+                  {
+                    "p": [2270, 180]
+                  },
+                  {
+                    "p": [2018, 180]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006603",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Widgets",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Widgets",
+                "control.part": "box",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2536, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2540, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2540, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2536, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2284, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2280, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2280, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2284, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006604",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Widgets Selected",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Widgets",
+                "control.part": "selected",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2536, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2540, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2540, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2536, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2284, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2280, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2280, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2284, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#786630",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#9A8136",
+                      "opacity": 1
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#564B29",
+                      "opacity": 1
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006605",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Widgets Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Widgets",
+                "control.part": "text",
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "14",
+                "text.source": "text",
+                "text.value": "Widgets"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2284, 149]
+                  },
+                  {
+                    "p": [2536, 149]
+                  },
+                  {
+                    "p": [2536, 180]
+                  },
+                  {
+                    "p": [2284, 180]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006606",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Components",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Components",
+                "control.part": "box",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2802, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2802, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2550, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2546, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2546, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2550, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006607",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Components Selected",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Components",
+                "control.part": "selected",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2802, 149],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 153],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2806, 176],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2802, 180],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2550, 180],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2546, 176],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2546, 153],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2550, 149],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#786630",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#9A8136",
+                      "opacity": 1
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#564B29",
+                      "opacity": 1
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006608",
+              "level": "component",
+              "kind": "visual",
+              "name": "Tab Components Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "tab",
+                "control.page": "Components",
+                "control.part": "text",
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "14",
+                "text.source": "text",
+                "text.value": "Components"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2550, 149]
+                  },
+                  {
+                    "p": [2802, 149]
+                  },
+                  {
+                    "p": [2802, 180]
+                  },
+                  {
+                    "p": [2550, 180]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006609",
+              "level": "component",
+              "kind": "visual",
+              "name": "Content Inset",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "style.part": "inset"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2014, 187]
+                  },
+                  {
+                    "p": [2806, 187]
+                  },
+                  {
+                    "p": [2806, 684]
+                  },
+                  {
+                    "p": [2014, 684]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006610",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Button Hover",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "button.hover"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2150, 227],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2154, 231],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2154, 253],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2150, 257],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 257],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 253],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 231],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 227],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#836F32",
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006611",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Menu",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "menu"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2230, 271],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2234, 275],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2234, 387],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2230, 391],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 391],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 387],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 275],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 271],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#1E1E1E",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#1E1E1E",
+                      "opacity": 0.98
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#1E1E1E",
+                      "opacity": 0.98
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006612",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Menu Highlight",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "menu.highlight"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2224, 303],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2228, 307],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2228, 321],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2224, 325],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2044, 325],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2040, 321],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2040, 307],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2044, 303],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#6D5D2D",
+                "strokeOn": false,
+                "stroke": "#6D5D2D",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006613",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Tooltip",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "tooltip"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2470, 271],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 275],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 357],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2470, 361],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2258, 361],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2254, 357],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2254, 275],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2258, 271],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#1E1E1E",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#1E1E1E",
+                      "opacity": 0.96
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#1E1E1E",
+                      "opacity": 0.96
+                    }
+                  ]
+                },
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006614",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Edit Box",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "editbox"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2250, 411],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2254, 415],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2254, 433],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2250, 437],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 437],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 433],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 415],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 411],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006615",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Slot",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "slot"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2312, 403],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2316, 407],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2316, 441],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2312, 445],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2278, 445],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 441],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 407],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2278, 403],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#000000",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006616",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Slot Border",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "slot.border"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2312, 403],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2316, 407],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2316, 441],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2312, 445],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2278, 445],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 441],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2274, 407],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2278, 403],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#1E1E1E",
+                "strokeOn": true,
+                "stroke": "#FFD24A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006617",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Scrollbar Track",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "scrollbar.track"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2498, 227],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2502, 231],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2502, 443],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2498, 447],
+                    "in": [2.209, 0],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2494, 443],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2494, 231],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2498, 227],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": false,
+                "stroke": "#121212",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006618",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Scrollbar Thumb",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "scrollbar.thumb"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2498, 257],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2502, 261],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2502, 323],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2498, 327],
+                    "in": [2.209, 0],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2494, 323],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2494, 261],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2498, 257],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFD24A",
+                "strokeOn": false,
+                "stroke": "#FFD24A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006619",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Checkbox",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "checkbox"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2352, 227],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2356, 231],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2356, 245],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2352, 249],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2338, 249],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2334, 245],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2334, 231],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2338, 227],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006620",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Checkbox Tick",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "checkbox.tick"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2348, 231],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2352, 235],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2352, 241],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2348, 245],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2342, 245],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2338, 241],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2338, 235],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2342, 231],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFD24A",
+                "strokeOn": false,
+                "stroke": "#FFD24A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006621",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Slider Track",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "slider.track"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2321.6, 231],
+                    "out": [1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2324, 233.4],
+                    "in": [0, -1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2324, 236.6],
+                    "out": [0, 1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2321.6, 239],
+                    "in": [1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2176.4, 239],
+                    "out": [-1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2174, 236.6],
+                    "in": [0, 1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2174, 233.4],
+                    "out": [0, -1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2176.4, 231],
+                    "in": [-1.325, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006622",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Slider Fill",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "slider.fill"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2321.6, 245],
+                    "out": [1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2324, 247.4],
+                    "in": [0, -1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2324, 250.6],
+                    "out": [0, 1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2321.6, 253],
+                    "in": [1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2176.4, 253],
+                    "out": [-1.325, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2174, 250.6],
+                    "in": [0, 1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2174, 247.4],
+                    "out": [0, -1.325],
+                    "type": 2
+                  },
+                  {
+                    "p": [2176.4, 245],
+                    "in": [-1.325, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFD24A",
+                "strokeOn": false,
+                "stroke": "#FFD24A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006623",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Slider Knob",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "slider.knob"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2384, 229],
+                    "in": [-4.971, 0],
+                    "out": [4.971, 0],
+                    "type": 3
+                  },
+                  {
+                    "p": [2393, 238],
+                    "in": [0, -4.971],
+                    "out": [0, 4.971],
+                    "type": 3
+                  },
+                  {
+                    "p": [2384, 247],
+                    "in": [4.971, 0],
+                    "out": [-4.971, 0],
+                    "type": 3
+                  },
+                  {
+                    "p": [2375, 238],
+                    "in": [0, 4.971],
+                    "out": [0, -4.971],
+                    "type": 3
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFFFFF",
+                "strokeOn": false,
+                "stroke": "#FFFFFF",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006624",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Dropdown",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "dropdown"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2730, 411],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2734, 415],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2734, 433],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2730, 437],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2518, 437],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2514, 433],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2514, 415],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2518, 411],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#6B6757",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006625",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Dropdown Arrow",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "dropdown.arrow"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2710, 421]
+                  },
+                  {
+                    "p": [2724, 421]
+                  },
+                  {
+                    "p": [2717, 428]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#FFD24A",
+                "strokeOn": false,
+                "stroke": "#FFD24A",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006626",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Row",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "row"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2470, 499],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 503],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 523],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2470, 527],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 527],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 523],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 503],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 499],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": false,
+                "stroke": "#121212",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006627",
+              "level": "component",
+              "kind": "visual",
+              "name": "Kit Row Alt",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.shownon": "Style Kit",
+                "style.part": "row.alt"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2470, 463],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 467],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2474, 487],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2470, 491],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 491],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 487],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2034, 467],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2038, 463],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": false,
+                "stroke": "#2C2C2C",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006628",
+              "level": "component",
+              "kind": "visual",
+              "name": "Components Page",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "page",
+                "control.page": "Components",
+                "control.shownon": "Components",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2014, 187]
+                  },
+                  {
+                    "p": [2806, 187]
+                  },
+                  {
+                    "p": [2806, 684]
+                  },
+                  {
+                    "p": [2014, 684]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006629",
+              "level": "component",
+              "kind": "visual",
+              "name": "Components Settings",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "list",
+                "control.list": "components",
+                "control.part": "box",
+                "control.shownon": "Components",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2022, 195]
+                  },
+                  {
+                    "p": [2798, 195]
+                  },
+                  {
+                    "p": [2798, 676]
+                  },
+                  {
+                    "p": [2022, 676]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    }
+                  ]
+                },
+                "strokeOn": false,
+                "stroke": "#121212",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006630",
+              "level": "component",
+              "kind": "visual",
+              "name": "Widgets Page",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "page",
+                "control.page": "Widgets",
+                "control.shownon": "Widgets",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2014, 187]
+                  },
+                  {
+                    "p": [2806, 187]
+                  },
+                  {
+                    "p": [2806, 684]
+                  },
+                  {
+                    "p": [2014, 684]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006631",
+              "level": "component",
+              "kind": "visual",
+              "name": "Widgets Settings",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "list",
+                "control.list": "widgets",
+                "control.part": "box",
+                "control.shownon": "Widgets",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2022, 195]
+                  },
+                  {
+                    "p": [2798, 195]
+                  },
+                  {
+                    "p": [2798, 676]
+                  },
+                  {
+                    "p": [2022, 676]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    }
+                  ]
+                },
+                "strokeOn": false,
+                "stroke": "#121212",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006632",
+              "level": "component",
+              "kind": "visual",
+              "name": "UI Page",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "page",
+                "control.page": "UI",
+                "control.shownon": "UI",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2014, 187]
+                  },
+                  {
+                    "p": [2806, 187]
+                  },
+                  {
+                    "p": [2806, 684]
+                  },
+                  {
+                    "p": [2014, 684]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "strokeOn": true,
+                "stroke": "#3C3C3C",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006633",
+              "level": "component",
+              "kind": "visual",
+              "name": "UI Settings",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "control.kind": "list",
+                "control.list": "ui",
+                "control.part": "box",
+                "control.shownon": "UI",
+                "role": "control"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2022, 195]
+                  },
+                  {
+                    "p": [2798, 195]
+                  },
+                  {
+                    "p": [2798, 676]
+                  },
+                  {
+                    "p": [2022, 676]
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#121212",
+                "gradient": {
+                  "type": "linear",
+                  "from": [0, 0],
+                  "to": [0, 1],
+                  "stops": [
+                    {
+                      "offset": 0,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    },
+                    {
+                      "offset": 1,
+                      "color": "#121212",
+                      "opacity": 0.01
+                    }
+                  ]
+                },
+                "strokeOn": false,
+                "stroke": "#121212",
+                "strokeWidth": 0,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006634",
+              "level": "component",
+              "kind": "visual",
+              "name": "Reset Button",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "button.does": "reset",
+                "role": "button"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2138, 694],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2142, 698],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2142, 720],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2138, 724],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2026, 724],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2022, 720],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2022, 698],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2026, 694],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#565656",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006635",
+              "level": "component",
+              "kind": "visual",
+              "name": "Reset Button Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "13",
+                "text.source": "text",
+                "text.value": "Reset"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2022, 694]
+                  },
+                  {
+                    "p": [2142, 694]
+                  },
+                  {
+                    "p": [2142, 724]
+                  },
+                  {
+                    "p": [2022, 724]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006636",
+              "level": "component",
+              "kind": "visual",
+              "name": "Cancel Button",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "button.does": "cancel",
+                "role": "button",
+                "style.part": "button"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2668, 694],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2672, 698],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2672, 720],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2668, 724],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2556, 724],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2552, 720],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2552, 698],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2556, 694],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#2C2C2C",
+                "strokeOn": true,
+                "stroke": "#565656",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006637",
+              "level": "component",
+              "kind": "visual",
+              "name": "Cancel Button Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "13",
+                "text.source": "text",
+                "text.value": "Cancel"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2552, 694]
+                  },
+                  {
+                    "p": [2672, 694]
+                  },
+                  {
+                    "p": [2672, 724]
+                  },
+                  {
+                    "p": [2552, 724]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006638",
+              "level": "component",
+              "kind": "visual",
+              "name": "OK Button",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "button.does": "ok",
+                "role": "button"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2794, 694],
+                    "out": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2798, 698],
+                    "in": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2798, 720],
+                    "out": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2794, 724],
+                    "in": [2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2684, 724],
+                    "out": [-2.209, 0],
+                    "type": 2
+                  },
+                  {
+                    "p": [2680, 720],
+                    "in": [0, 2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2680, 698],
+                    "out": [0, -2.209],
+                    "type": 2
+                  },
+                  {
+                    "p": [2684, 694],
+                    "in": [-2.209, 0],
+                    "type": 2
+                  }
+                ],
+                "closed": true,
+                "fillOn": true,
+                "fill": "#389A55",
+                "strokeOn": true,
+                "stroke": "#60AE77",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            },
+            {
+              "id": "Cp006639",
+              "level": "component",
+              "kind": "visual",
+              "name": "OK Button Text",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "role": "text",
+                "text.align": "CENTER",
+                "text.color": "#FFFFFF",
+                "text.size": "13",
+                "text.source": "text",
+                "text.value": "OK"
+              },
+              "shape": {
+                "points": [
+                  {
+                    "p": [2680, 694]
+                  },
+                  {
+                    "p": [2798, 694]
+                  },
+                  {
+                    "p": [2798, 724]
+                  },
+                  {
+                    "p": [2680, 724]
+                  }
+                ],
+                "closed": true,
+                "fillOn": false,
+                "fill": "#12161C",
+                "strokeOn": false,
+                "stroke": "#8A8A8A",
+                "strokeWidth": 1,
+                "cap": "rounded"
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

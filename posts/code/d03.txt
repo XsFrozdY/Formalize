@@ -1,0 +1,3764 @@
+@file Designer/App.h|changed|1|0
+@@ 101|101
+ private:
+     std::vector<std::unique_ptr<Tool>> tools_;
+     std::vector<std::string> clipboard_;        // copied items as JSON
++    friend struct SelfTestAccess;
+ };
+ 
+ App& app();
+@file Designer/Core/Report.cpp|changed|4|0
+@@ 81|81
+     CloseHandle(h);
+ }
+ 
++static bool g_quiet = false;
++void report::SetQuiet(bool on) { g_quiet = on; }
++
+ void report::Show(const Report& r) {
+     Save(r);
++    if (g_quiet) return;   // (self-test and command-line runs: saved only)
+     std::wstring body = Widen(r.Format());
+     MessageBoxW(GetActiveWindow(), body.c_str(), L"Formalize Designer - problem report", MB_OK | MB_ICONWARNING);
+ }
+@file Designer/Core/Report.h|changed|1|0
+@@ 33|33
+ Report Make(const std::string& message);   // filled with the current trail
+ void Save(const Report& r);                // Support Files\Logs\reports.log
+ void Show(const Report& r);                // saved + shown to the user
++void SetQuiet(bool on);                    // reports are only saved (automated runs)
+ void Error(const std::string& message, const std::string& elementPath = "", const std::string& elementId = "");
+ void Missing(const std::string& what, const std::string& elementPath = "", const std::string& elementId = "");
+ void Timing(const TraceFrame& f, double ms);
+@file Designer/Core/Trace.cpp|changed|2|0
+@@ 34|34
+ 
+ namespace trace {
+ std::vector<TraceFrame> Snapshot() { return t_stack; }
++size_t Depth() { return t_stack.size(); }
++void Truncate(size_t depth) { if (t_stack.size() > depth) t_stack.resize(depth); }
+ void SetProfiling(bool on) { g_profiling = on; }
+ bool Profiling() { return g_profiling; }
+ bool Lookup(const std::string& id, TraceFrame& out) {
+@file Designer/Core/Trace.h|changed|2|0
+@@ 31|31
+ 
+ namespace trace {
+ std::vector<TraceFrame> Snapshot();              // innermost last
++size_t Depth();                                  // how many functions are on the trail
++void Truncate(size_t depth);                     // drops frames a crash-guarded call skipped
+ void SetProfiling(bool on);
+ bool Profiling();
+ // Every traced function (listed at build time by FnIdGen), for "Go to ID".
+@file Designer/Doc/LookFx.cpp|new|43|0
+@@ 1|1
++#include "Doc/LookFx.h"
++#include "Core/Trace.h"
++#include <algorithm>
++#include <cstdlib>
++
++namespace fz::look {
++
++double Fx::Pad() const {
++    double p = 0;
++    if (shadow) p = std::max(p, shadowSize / 2 + shadowSize);
++    if (outer) p = std::max(p, outerSize);
++    return p;
++}
++
++Fx Read(const std::function<std::string(const std::string&)>& prop) {
++    FZ_TRACE();
++    Fx f;
++    auto on = [&](const char* k) { std::string v = prop(k); return v == "1" || v == "true"; };
++    auto num = [&](const char* k, double def, double lo, double hi) {
++        std::string v = prop(k);
++        return v.empty() ? def : std::clamp(std::atof(v.c_str()), lo, hi);
++    };
++    auto col = [&](const char* k, Color def) { std::string v = prop(k); return v.empty() ? def : Color::Hex(v, def); };
++    f.shadow = on("shadow");
++    f.outer = on("glow.outer");
++    f.inner = on("glow.inner");
++    f.shadowColor = col("shadow.color", f.shadowColor);
++    if (prop("shadow.color").size() == 7) f.shadowColor.a = 0.6f;   // "#RRGGBB": a soft shadow by default
++    f.outerColor = col("glow.outer.color", f.outerColor);
++    f.innerColor = col("glow.inner.color", f.innerColor);
++    f.shadowSize = num("shadow.size", 4, 0, 40);
++    f.outerSize = num("glow.outer.size", 8, 0, 40);
++    f.innerSize = num("glow.inner.size", 6, 0, 40);
++    f.blend = prop("blend");
++    if (f.blend == "BLEND") f.blend.clear();
++    return f;
++}
++
++double StepWidth(double size, int k) { return 2 * size * k / kSteps; }
++// The steps stack, so each is fainter than the whole: the overlap near the edge adds up to about `alpha`.
++float StepAlpha(float alpha, int) { return std::min(1.f, alpha * 1.6f / kSteps); }
++
++} // namespace fz::look
+@file Designer/Doc/LookFx.h|new|35|0
+@@ 1|1
++// Drop shadow, outer and inner glow and blend mode: plain Component settings (checklist 1.7).
++// Drawn the same way on the canvas and in the exported SVG, from plain shapes only (no SVG
++// filters, so any SVG renderer and the game draw them; 100 % vector):
++//   drop shadow  kSteps copies of the shape behind it, moved down-right by half its size, each a
++//                little wider (a stroke round it) and faint, so the edge fades out
++//   outer glow   kSteps strokes behind the shape, from wide and faint to narrow
++//   inner glow   kSteps strokes on top, clipped to the shape, so only the inner half shows
++#pragma once
++#include "Doc/Color.h"
++#include "Doc/Vec.h"
++#include <functional>
++#include <string>
++
++namespace fz::look {
++
++constexpr int kSteps = 4;
++
++struct Fx {
++    bool shadow = false, outer = false, inner = false;
++    Color shadowColor = Color::Rgb(0x000000, 0.6f), outerColor = Color::Rgb(0xFFE08A), innerColor = Color::Rgb(0xFFFFFF);
++    double shadowSize = 4, outerSize = 8, innerSize = 6;
++    std::string blend;                  // BLEND (normal), ADD, MOD, ALPHAKEY, DISABLE; "" = normal
++    bool Any() const { return shadow || outer || inner; }
++    double Pad() const;                 // how far the effects reach outside the shape
++    Vec2 ShadowOffset() const { return { shadowSize / 2, shadowSize / 2 }; }
++};
++
++// Reads the settings through a "prop by key" function (a Node's or an exported item's).
++Fx Read(const std::function<std::string(const std::string&)>& prop);
++
++// One soft step k (1 = narrowest .. kSteps = widest): its stroke width and its opacity.
++double StepWidth(double size, int k);
++float StepAlpha(float alpha, int k);
++
++} // namespace fz::look
+@file Designer/Doc/ShapeGen.cpp|changed|16|0
+@@ 10|10
+ const double kK = 0.5522847498;   // cubic circle constant
+ 
+ void Clear(Shape& s, bool closed) {
++    FZ_TRACE();
+     s.points.clear();
+     s.closed = closed;
+     s.pathStart = {};
+@@ 19|18
+ }
+ void Corner(Shape& s, Vec2 p) { PathPoint q; q.p = p; s.points.push_back(q); }
+ void Smooth(Shape& s, Vec2 p, Vec2 in, Vec2 out) {
++    FZ_TRACE();
+     PathPoint q; q.p = p; q.in = in; q.out = out; q.type = PointType::Smooth; s.points.push_back(q);
+ }
+ // An ellipse made of four smooth points.
+ void Ellipse(Shape& s, const Rect& b) {
++    FZ_TRACE();
+     Vec2 c = b.Center();
+     double rx = b.W() / 2, ry = b.H() / 2;
+     Smooth(s, { c.x, b.t }, { -rx * kK, 0 }, { rx * kK, 0 });
+@@ 34|31
+ }
+ // A rectangle whose corners are quarter-ellipses of radius r (per corner; 0 = sharp).
+ void RoundRect(Shape& s, const Rect& b, double tl, double tr, double br, double bl, double k = kK) {
++    FZ_TRACE();
+     double m = std::min(b.W(), b.H()) / 2;
+     tl = std::clamp(tl, 0.0, m); tr = std::clamp(tr, 0.0, m); br = std::clamp(br, 0.0, m); bl = std::clamp(bl, 0.0, m);
+     auto arc = [&](Vec2 a, Vec2 aOut, Vec2 z, Vec2 zIn) {
+@@ 55|51
+ }
+ // Points on an ellipse arc, as smooth cubic segments of at most 90 degrees.
+ void Arc(Shape& s, Vec2 c, double rx, double ry, double a0, double a1, bool startCorner, bool endCorner) {
++    FZ_TRACE();
+     int n = std::max(1, (int)std::ceil(std::fabs(a1 - a0) / (kPi / 2) - 1e-9));
+     double step = (a1 - a0) / n;
+     double h = 4.0 / 3.0 * std::tan(step / 4);
+@@ 73|68
+ } // namespace
+ 
+ const std::vector<Kind>& Kinds() {
++    FZ_TRACE();
+     static const std::vector<Kind> k = {
+         { "square", L"Square" }, { "rectangle", L"Rectangle" }, { "rounded", L"Rounded rectangle" },
+         { "squircle", L"Squircle" }, { "recle", L"Recle (round ends)" }, { "oval", L"Oval" }, { "circle", L"Circle" },
+@@ 86|80
+ }
+ 
+ bool Make(Shape& s, const std::string& kind, const Rect& box, const Params& p) {
++    FZ_TRACE();
+     Rect b = box;
+     if (b.W() < 1) b.r = b.l + 1;
+     if (b.H() < 1) b.b = b.t + 1;
+@@ 151|144
+         s.points = { a, z };
+     }
+     else return false;
++    // Keep the box: shapes made on an ellipse inside it (star tips, hexagon, arc band, C shape) are
++    // stretched to fill it exactly, so a new parameter never makes the Component smaller.
++    if (kind == "star" || kind == "hexagon" || kind == "arcband" || kind == "ring") {
++        Rect got = s.Bounds();
++        if (got.W() > 1e-6 && got.H() > 1e-6) s.Transform(got, b);
++    }
+     return true;
+ }
+ 
+ void CopyOutline(const Shape& from, Shape& to, CopyMode mode) {
++    FZ_TRACE();
+     Rect tb = to.Bounds();
+     Rect fb = from.Bounds();
+     std::vector<PathPoint> pts = from.points;
+@@ 186|172
+ }
+ 
+ void MakeWave(Shape& s, const Rect& b, const Wave& w) {
++    FZ_TRACE();
+     Clear(s, false);
+     std::mt19937 rng((unsigned)w.seed);
+     std::uniform_real_distribution<double> jit(-1, 1);
+@@ 207|192
+ }
+ 
+ void SplineThrough(Shape& s, const std::vector<Vec2>& pts, bool closed) {
++    FZ_TRACE();
+     Clear(s, closed);
+     size_t n = pts.size();
+     for (size_t i = 0; i < n; ++i) {
+@file Designer/Export/Export.cpp|changed|119|21
+@@ 23|23
+ namespace {
+ bool g_diag = false;
+ void Diag(const std::string& s) {
++    FZ_TRACE();
+     if (!g_diag) return;
+     std::string p;
+     std::wstring log = paths::Support(L"Logs\\export.log");
+@@ 35|34
+ bool SameNoCase(const std::wstring& a, const wchar_t* b) { return _wcsicmp(a.c_str(), b) == 0; }
+ 
+ std::wstring ChildNoCase(const std::wstring& dir, const wchar_t* name) {
++    FZ_TRACE();
+     WIN32_FIND_DATAW fd;
+     HANDLE h = FindFirstFileW(paths::Join(dir, L"*").c_str(), &fd);
+     if (h == INVALID_HANDLE_VALUE) return L"";
+@@ 48|46
+ }
+ 
+ std::string TocVersion(const std::wstring& toc) {
++    FZ_TRACE();
+     std::string text;
+     if (!paths::ReadFile(toc, text)) return "";
+     for (auto& line : Split(text, '\n')) {
+@@ 60|57
+ 
+ // Compares dotted versions: -1, 0, 1.
+ int CompareVersions(const std::string& a, const std::string& b) {
++    FZ_TRACE();
+     auto pa = Split(a, '.'), pb = Split(b, '.');
+     for (size_t i = 0; i < std::max(pa.size(), pb.size()); ++i) {
+         int x = i < pa.size() ? std::atoi(pa[i].c_str()) : 0, y = i < pb.size() ? std::atoi(pb[i].c_str()) : 0;
+@@ 69|65
+     return 0;
+ }
+ 
+>// True when every file under `from` (but the skipped names) is in `to` with the same bytes.
+>bool SameFiles(const std::wstring& from, const std::wstring& to, const std::vector<std::wstring>& skip) {
+<bool CopyTree(const std::wstring& from, const std::wstring& to, const std::vector<std::wstring>& skip, std::vector<std::wstring>& later) {
+<    paths::EnsureDir(to);
++    FZ_TRACE();
++    WIN32_FIND_DATAW fd;
++    HANDLE h = FindFirstFileW(paths::Join(from, L"*").c_str(), &fd);
++    if (h == INVALID_HANDLE_VALUE) return true;
++    bool same = true;
++    do {
++        std::wstring n = fd.cFileName;
++        if (n == L"." || n == L"..") continue;
++        bool skipIt = false;
++        for (auto& s : skip) if (SameNoCase(n, s.c_str())) skipIt = true;
++        if (skipIt) continue;
++        std::wstring a = paths::Join(from, n), b = paths::Join(to, n);
++        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { same = SameFiles(a, b, {}); continue; }
++        std::string x, y;
++        same = paths::ReadFile(a, x) && paths::ReadFile(b, y) && x == y;
++    } while (same && FindNextFileW(h, &fd));
++    FindClose(h);
++    return same;
++}
++
++// Removes a folder of Formalize's own (staging or backup) with everything in it.
++void DeleteTree(const std::wstring& dir) {
++    FZ_TRACE();
++    WIN32_FIND_DATAW fd;
++    HANDLE h = FindFirstFileW(paths::Join(dir, L"*").c_str(), &fd);
++    if (h != INVALID_HANDLE_VALUE) {
++        do {
++            std::wstring n = fd.cFileName;
++            if (n == L"." || n == L"..") continue;
++            std::wstring p = paths::Join(dir, n);
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) DeleteTree(p);
++            else { SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(p.c_str()); }
++        } while (FindNextFileW(h, &fd));
++        FindClose(h);
++    }
++    RemoveDirectoryW(dir.c_str());
++}
++
++// Copies a tree into the staging folder and lists the files by their path inside it
++// (.toc files last, so the game never sees a .toc before the files it lists).
++bool StageTree(const std::wstring& from, const std::wstring& stage, const std::wstring& rel,
++               const std::vector<std::wstring>& skip, std::vector<std::wstring>& files, std::vector<std::wstring>& tocs) {
++    FZ_TRACE();
++    paths::EnsureDir(rel.empty() ? stage : paths::Join(stage, rel));
+     WIN32_FIND_DATAW fd;
+     HANDLE h = FindFirstFileW(paths::Join(from, L"*").c_str(), &fd);
+     if (h == INVALID_HANDLE_VALUE) return true;
+@@ 125|77
+         bool skipIt = false;
+         for (auto& s : skip) if (SameNoCase(n, s.c_str())) skipIt = true;
+         if (skipIt) continue;
+>        std::wstring r = rel.empty() ? n : paths::Join(rel, n);
+>        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { ok &= StageTree(paths::Join(from, n), stage, r, {}, files, tocs); continue; }
+>        ok &= CopyFileW(paths::Join(from, n).c_str(), paths::Join(stage, r).c_str(), FALSE) != 0;
+>        (EndsWith(ToLower(Narrow(n)), ".toc") ? tocs : files).push_back(r);
+<        std::wstring a = paths::Join(from, n), b = paths::Join(to, n);
+<        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok &= CopyTree(a, b, {}, later);
+<        else if (EndsWith(ToLower(Narrow(n)), ".toc")) later.push_back(a + L"|" + b);   // .toc last
+<        else ok &= CopyFileW(a.c_str(), b.c_str(), FALSE) != 0;
+     } while (FindNextFileW(h, &fd));
+     FindClose(h);
+     return ok;
+ }
+ 
+ std::string LuaStr(const std::string& s) {
++    FZ_TRACE();
+     std::string o = "\"";
+     for (char c : s) {
+         if (c == '\\' || c == '"') { o += '\\'; o += c; }
+@@ 149|100
+ std::string Num(double v) { return FormatNumber(v, 3); }
+ 
+ void NodeToLua(const Node* n, std::ostringstream& o, int ind, bool deactivateHidden) {
++    FZ_TRACE();
+     std::string pad(ind * 2, ' ');
+     o << pad << "{ id=" << LuaStr(n->id) << ", level=" << LuaStr(LevelKey(n->level)) << ", name=" << LuaStr(n->name);
+     if (n->level == Level::Component) o << ", action=" << (n->action ? "true" : "false");
+@@ 237|187
+     std::wstring dst = paths::Join(addons, kAddonFolder);
+     std::string have = TocVersion(paths::Join(dst, L"Formalize_Addon.toc")), want = TocVersion(srcToc);
+     Diag("addon installed " + have + ", shipped " + want);
+>    // Up to date = a newer version, or the same version with the very same files (a build
+>    // with the same version number but changed files still updates).
+>    if (!have.empty() && CompareVersions(have, want) == 0 && SameFiles(src, dst, { L"Export.lua" })) {
+>        ok = true;
+>        std::wstring slots;
+>        if (!sx::EnsureSlotPool(dst, slots)) { ok = false; return slots; }
+>        return L"Up to date";
+<    if (!have.empty() && CompareVersions(have, want) >= 0) { ok = true; return L"Up to date"; }
+<    std::vector<std::wstring> later;
+<    // Never touch exported designs: Export.lua is written separately.
+<    bool copied = CopyTree(src, dst, { L"Export.lua" }, later);
+<    // A first install gets the empty Export.lua the .toc lists; an existing one keeps its designs.
+<    if (!paths::Exists(paths::Join(dst, L"Export.lua")))
+<        copied &= CopyFileW(paths::Join(src, L"Export.lua").c_str(), paths::Join(dst, L"Export.lua").c_str(), TRUE) != 0;
++    }
++    // 1. Everything is copied into a staging folder inside the addon first (the game only loads
++    //    what the .toc lists, so it never sees it). Exported designs are never touched.
++    const std::wstring stage = paths::Join(dst, L"_fzstage"), aside = paths::Join(dst, L"_fzold");
++    DeleteTree(stage);
++    DeleteTree(aside);
++    std::vector<std::wstring> files, tocs;
++    bool staged = StageTree(src, stage, L"", { L"Export.lua" }, files, tocs);
+     // Addon plugins (.fapi) from Plugins\Addon go into the addon's Plugins folder.
+     std::wstring plug = paths::Plugins(L"Addon");
+     WIN32_FIND_DATAW fd;
+     HANDLE h = FindFirstFileW(paths::Join(plug, L"*.fapi").c_str(), &fd);
+     if (h != INVALID_HANDLE_VALUE) {
+>        paths::EnsureDir(paths::Join(stage, L"Plugins"));
+>        do {
+>            std::wstring r = paths::Join(L"Plugins", fd.cFileName);
+<        paths::EnsureDir(paths::Join(dst, L"Plugins"));
+<        do { copied &= CopyFileW(paths::Join(plug, fd.cFileName).c_str(), paths::Join(paths::Join(dst, L"Plugins"), fd.cFileName).c_str(), FALSE) != 0; }
+<        while (FindNextFileW(h, &fd));
++            staged &= CopyFileW(paths::Join(plug, fd.cFileName).c_str(), paths::Join(stage, r).c_str(), FALSE) != 0;
++            files.push_back(r);
++        } while (FindNextFileW(h, &fd));
+         FindClose(h);
+     }
+>    if (!staged) {
+>        DeleteTree(stage);
+>        return L"The addon files could not be prepared, so nothing was changed (is the disk full?).";
+<    for (auto& pair : later) {
+<        auto bar = pair.find(L'|');
+<        copied &= CopyFileW(pair.substr(0, bar).c_str(), pair.substr(bar + 1).c_str(), FALSE) != 0;
+     }
+>    // A first install gets the empty Export.lua the .toc lists; an existing one keeps its designs.
+<    if (!copied) return L"Some addon files could not be copied (is the game running?).";
++    if (!paths::Exists(paths::Join(dst, L"Export.lua")) &&
++        !CopyFileW(paths::Join(src, L"Export.lua").c_str(), paths::Join(dst, L"Export.lua").c_str(), TRUE)) {
++        DeleteTree(stage);
++        return L"Export.lua could not be made, so nothing was changed.";
++    }
++    // 2. Swap in, .toc last. Each old file is moved aside first, so a failure puts every one back.
++    files.insert(files.end(), tocs.begin(), tocs.end());
++    std::vector<std::wstring> done;
++    bool swapped = true;
++    for (auto& r : files) {
++        std::wstring target = paths::Join(dst, r), old = paths::Join(aside, r);
++        paths::EnsureDir(paths::Parent(target));
++        if (paths::Exists(target)) {
++            paths::EnsureDir(paths::Parent(old));
++            if (!MoveFileExW(target.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) { swapped = false; break; }
++        }
++        done.push_back(r);
++        if (!MoveFileExW(paths::Join(stage, r).c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { swapped = false; break; }
++    }
++    if (!swapped) {
++        for (auto it = done.rbegin(); it != done.rend(); ++it) {
++            std::wstring target = paths::Join(dst, *it), old = paths::Join(aside, *it);
++            if (paths::Exists(old)) MoveFileExW(old.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING);
++            else DeleteFileW(target.c_str());
++        }
++        DeleteTree(stage);
++        DeleteTree(aside);
++        Diag("addon update failed while swapping files; the previous version was put back");
++        return L"Some addon files are in use (is the game running?), so the addon was left as it was.";
++    }
++    DeleteTree(stage);
++    DeleteTree(aside);
+     ok = true;
+     std::wstring slots;
+     if (!sx::EnsureSlotPool(dst, slots)) { ok = false; return slots; }
+@@ 310|217
+ }
+ 
+ std::string DesignToLua(const Document& doc, const std::string& name, bool deactivateHidden) {
++    FZ_TRACE();
+     std::ostringstream o;
+     o << "FormalizeExport[" << LuaStr(name) << "] = {\n  format=1, name=" << LuaStr(name) << ", exported=" << LuaStr(report::TimeStamp())
+       << ",\n  screen={ width=" << doc.screen.width << ", height=" << doc.screen.height << ", aspect=" << LuaStr(doc.screen.aspect) << " },\n  tree={\n";
+@@ 320|226
+ }
+ 
+ std::vector<std::wstring> Describe(const Document& doc) {
++    FZ_TRACE();
+     std::vector<std::wstring> out;
+     doc.Walk([&](Node* n) {
+         int depth = 0;
+@@ 362|267
+ }
+ 
+ int Silent(const std::wstring& project, const std::wstring& wow, const std::wstring& name) {
++    FZ_TRACE();
+     std::string text, err;
+     if (!paths::ReadFile(project, text)) return 2;
+     Json j;
+@@ 379|283
+         if (f.severity == Finding::Blocker) { blocked = true; Diag("can't export: " + f.text); }
+     if (blocked) return 6;
+     std::wstring msg;
+>    if (Write(doc, addons, Narrow(name.empty() ? paths::Stem(project) : name), true, msg)) return 0;
+<    return Write(doc, addons, Narrow(name.empty() ? paths::Stem(project) : name), true, msg) ? 0 : 7;
++    Diag("export failed: " + Narrow(msg));
++    return 7;
+ }
+ 
+ } // namespace fz::exporter
+@file Designer/Export/Layout/Build.cpp|changed|1|0
+@@ 1169|1169
+                 pad = std::max(pad, s->strokeWidth / 2 + 1);
+                 if (s->strokeWidth > 0) l.hasStroke = true;
+             }
++            pad = std::max(pad, LayerLook(&li).Pad() + 1);   // room for the drop shadow and the outer glow
+             if (box.empty) {
+                 if (l.role == Role::Custom) {
+                     l.x0 = l.y0 = 0;
+@file Designer/Export/Layout/FromDocument.cpp|changed|6|1
+@@ 3|3
+ // UIs, Windows and Widgets become (nested) parents, Components become Visual
+ // or Action layers with their one shape, and a bar's path becomes the open
+ // Pathing line the exporter cuts the bar along.
++#include "LineStretch.h"
+ #include "Export/Layout/Model.h"
+ #include "Core/Trace.h"
+ #include "Core/Text.h"
+@@ 147|146
+         it.parent = parent;
+         it.visible = n->visible;
+         it.name = W(n->name);
+>        for (const auto& kv : n->props) {
+<        for (const auto& kv : n->props) it.props.push_back(Translate(*n, kv.first, kv.second));
++            if (kv.first == "stretch.lines") continue;   // Designer only: becomes the corners below
++            it.props.push_back(Translate(*n, kv.first, kv.second));
++        }
++        if (std::wstring m; n->level == fz::Level::Component && LineStretchMargins(*n, m)) it.props.push_back({ L"style.margin", m });
+         // Stack level: 0 is the bottom (0.8). sUIte has no 0: unset is the bottom and 1, 2, ... go above it.
+         if (n->stack > 0) it.props.push_back({ L"stack.level", std::to_wstring(n->stack) });
+         it.props.push_back({ L"fz.id", W(n->id) });   // the permanent ID, carried into the addon (0.7)
+@file Designer/Export/Layout/Geometry.cpp|changed|1|14
+@@ 145|145
+         for (size_t i = 0; i < path.size(); ++i) {
+             if (keep[i]) s.push_back(path[i]);
+         }
+>                double best = 1e18;
+<        path.swap(s);
+-    }
+-    const size_t segs = path.size() - 1;
+-    std::vector<double> at(path.size(), 0.0);   // arc length at each point
+-    std::vector<Pt> dir(segs);
+-    for (size_t j = 0; j < segs; ++j) {
+-        double l = Dist(path[j], path[j + 1]);
+-        at[j + 1] = at[j] + l;
+-        dir[j] = {(path[j + 1].x - path[j].x) / l, (path[j + 1].y - path[j].y) / l};
+-    }
+-    length = at.back();
+-    if (length < 4) {
+-        note = L"its Pathing line is shorter than 4 pixels";
+-        return false;
+     }
+ 
+     std::vector<Poly> polys;
+@file Designer/Export/Layout/LineStretch.cpp|new|65|0
+@@ 1|1
++// Per-line stretch modes (checklist 1.3, Stretch tool) for the game. The Stretch tool keeps
++// "stretch.lines" = "segment=mode;..." on a Component. When its window or frame changes size in
++// game, the picture is stretched nine-slice style (Build.cpp, stretch = fit); the modes pick
++// which columns and rows of it stretch:
++//   horizontal         the line's left-right span stretches
++//   vertical           the line's up-down span stretches
++//   both.exclusive     only along the line's own direction (mostly level = left-right)
++//   both.nonexclusive  both ways
++//   static             nothing (the default for lines without a mode)
++// Lines on the same axis adapt together: their spans are joined into one stretching band.
++// The result is written as the layer's corners (style.margin "L,T,R,B"); corners the designer
++// typed in by hand win.
++#include "LineStretch.h"
++#include "Core/Trace.h"
++#include "Core/Text.h"
++#include <algorithm>
++#include <cmath>
++
++namespace sx {
++
++bool LineStretchMargins(const fz::Node& n, std::wstring& margin) {
++    FZ_TRACE();
++    if (!n.shape || n.shape->points.size() < 2 || !n.Prop("style.margin").empty()) return false;
++    const std::string spec = n.Prop("stretch.lines");
++    if (spec.empty()) return false;
++    const fz::Shape& s = *n.shape;
++    const int segs = s.SegmentCount();
++    double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
++    bool anyX = false, anyY = false;
++    for (const std::string& part : fz::Split(spec, ';')) {
++        auto kv = fz::Split(part, '=');
++        if (kv.size() != 2) continue;
++        int seg = std::atoi(kv[0].c_str());
++        const std::string& mode = kv[1];
++        if (seg < 0 || seg >= segs || mode == "static") continue;
++        double a0 = 1e18, a1 = -1e18, b0 = 1e18, b1 = -1e18;
++        for (int k = 0; k <= 16; ++k) {
++            fz::Vec2 p = s.SegmentPoint(seg, k / 16.0);
++            a0 = std::min(a0, p.x); a1 = std::max(a1, p.x);
++            b0 = std::min(b0, p.y); b1 = std::max(b1, p.y);
++        }
++        bool level = (a1 - a0) >= (b1 - b0);
++        bool sx = mode == "horizontal" || mode == "both.nonexclusive" || (mode == "both.exclusive" && level);
++        bool sy = mode == "vertical" || mode == "both.nonexclusive" || (mode == "both.exclusive" && !level);
++        if (sx) { x0 = std::min(x0, a0); x1 = std::max(x1, a1); anyX = true; }
++        if (sy) { y0 = std::min(y0, b0); y1 = std::max(y1, b1); anyY = true; }
++    }
++    if (!anyX && !anyY) {
++        // Every picked line is static: keep the whole picture as it is (only a 1 px middle stretches).
++        x0 = x1 = y0 = y1 = 0;
++    }
++    fz::Rect b = s.Bounds();
++    const int w = (int)std::lround(b.W()), h = (int)std::lround(b.H());
++    auto fixedSide = [](int side, int& lo, int& hi) { lo = std::max(1, (side - 1) / 2); hi = std::max(1, side - 1 - lo); };
++    int l, r, t, bt;
++    if (anyX) { l = (int)std::floor(x0 - b.l); r = (int)std::floor(b.r - x1); }
++    else fixedSide(w, l, r);
++    if (anyY) { t = (int)std::floor(y0 - b.t); bt = (int)std::floor(b.b - y1); }
++    else fixedSide(h, t, bt);
++    l = std::max(1, l); r = std::max(1, r); t = std::max(1, t); bt = std::max(1, bt);
++    margin = std::to_wstring(l) + L"," + std::to_wstring(t) + L"," + std::to_wstring(r) + L"," + std::to_wstring(bt);
++    return true;
++}
++
++} // namespace sx
+@file Designer/Export/Layout/LineStretch.h|new|9|0
+@@ 1|1
++// Per-line stretch modes -> nine-slice corners for the game (see LineStretch.cpp).
++#pragma once
++#include "Doc/Node.h"
++#include <string>
++
++namespace sx {
++// "L,T,R,B" from the Component's stretch.lines; false when it has none (or set its corners by hand).
++bool LineStretchMargins(const fz::Node& n, std::wstring& margin);
++}
+@file Designer/Export/Layout/LookSvg.cpp|new|64|0
+@@ 1|1
++// Drop shadow, outer and inner glow in an exported layer's SVG (checklist 1.7), built from plain
++// shapes only, exactly as the canvas draws them (Doc/LookFx.h): soft stacked strokes behind the
++// shape for the shadow and the outer glow, and clipped strokes on top for the inner glow.
++#include "Model.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include <cstdio>
++
++namespace sx {
++
++namespace {
++
++std::wstring N(double v) {
++    wchar_t b[32];
++    swprintf(b, 32, L"%.2f", v);
++    std::wstring s = b;
++    while (!s.empty() && s.back() == L'0') s.pop_back();
++    if (!s.empty() && s.back() == L'.') s.pop_back();
++    return s.empty() ? L"0" : s;
++}
++
++std::wstring Hex(const fz::Color& c) { return fz::Widen(c.ToHex(false)); }
++
++// kSteps soft strokes (and, for a shadow, a fill under the narrowest), widest first.
++std::wstring Soft(const std::wstring& d, const fz::Color& c, double size, bool fill, const std::wstring& extra) {
++    std::wstring out;
++    for (int k = fz::look::kSteps; k >= 1; --k) {
++        std::wstring a = N(fz::look::StepAlpha(c.a, k));
++        out += L"  <path d=\"" + d + L"\" fill=\"" + (fill && k == 1 ? Hex(c) : L"none") + L"\" fill-opacity=\"" + a +
++               L"\" stroke=\"" + Hex(c) + L"\" stroke-opacity=\"" + a + L"\" stroke-width=\"" + N(fz::look::StepWidth(size, k)) +
++               L"\" stroke-linejoin=\"round\" stroke-linecap=\"round\"" + extra + L"/>\n";
++    }
++    return out;
++}
++
++} // namespace
++
++fz::look::Fx LayerLook(const TreeItem* item) {
++    FZ_TRACE();
++    if (!item) return {};
++    return fz::look::Read([item](const std::string& k) { return fz::Narrow(item->Prop(fz::Widen(k))); });
++}
++
++std::wstring LookBehind(const fz::look::Fx& fx, const Shape& s, double ox, double oy) {
++    FZ_TRACE();
++    if (s.nodes.size() < 2) return L"";
++    std::wstring d = PathData(s, ox, oy), out;
++    if (fx.shadow) {
++        fz::Vec2 o = fx.ShadowOffset();
++        out += Soft(d, fx.shadowColor, fx.shadowSize, s.closed, L" transform=\"translate(" + N(o.x) + L" " + N(o.y) + L")\"");
++    }
++    if (fx.outer) out += Soft(d, fx.outerColor, fx.outerSize, false, L"");
++    return out;
++}
++
++std::wstring LookOnTop(const fz::look::Fx& fx, const Shape& s, double ox, double oy, std::wstring& defs, int& counter) {
++    FZ_TRACE();
++    if (!fx.inner || !s.closed || s.nodes.size() < 3) return L"";
++    std::wstring d = PathData(s, ox, oy), id = L"fzclip" + std::to_wstring(++counter);
++    defs += L"<clipPath id=\"" + id + L"\"><path d=\"" + d + L"\"/></clipPath>";
++    return L"  <g clip-path=\"url(#" + id + L")\">\n" + Soft(d, fx.innerColor, fx.innerSize, false, L"") + L"  </g>\n";
++}
++
++} // namespace sx
+@file Designer/Export/Layout/Model.h|changed|11|0
+@@ 11|11
+ // The contract is AddOns/sUIte/EXPORT_FORMAT.md (format 2).
+ 
+ #include <windows.h>
++#include "Doc/LookFx.h"
+ 
+ #include <cstdint>
+ #include <map>
+@@ 315|314
+ namespace fz { class Document; }
+ namespace sx {
+ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error);
++}  // namespace sx
++namespace sx {
+ 
+ // ---------------------------------------------------------------- Collect.cpp (old hosts: no snapshot)
+ 
+@@ 352|349
+ std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& tint);   // mode as above; tint for bg
+ // 2.3.0: piece 1..9 of a nine-slice cut of the layer's picture (the same drawing, cut with a viewBox sub-rectangle).
+ std::wstring NinePieceSvg(const OutLayer& l, const NineSlice& n, int piece);
++
++// The SVG path data of a shape, moved by (-ox, -oy).
++std::wstring PathDataOf(const Shape& s, double ox, double oy);
++// Drop shadow, outer and inner glow (LookSvg.cpp, Doc/LookFx.h): read from a layer's settings,
++// drawn behind and on top of each of its shapes.
++fz::look::Fx LayerLook(const TreeItem* item);
++std::wstring LookBehind(const fz::look::Fx& fx, const Shape& s, double ox, double oy);
++std::wstring LookOnTop(const fz::look::Fx& fx, const Shape& s, double ox, double oy, std::wstring& defs, int& counter);
+ // Default nine-slice corners: min(24, 30 % of the side); `margin` (style.margin, -1 = default) wins. false when too small.
+ bool NineMargins(int w, int h, const int margin[4], NineSlice& out);
+ std::wstring DesignSvg(const Design& d);
+@file Designer/Export/Layout/Svg.cpp|changed|9|2
+@@ 143|143
+ 
+ }  // namespace
+ 
++std::wstring PathDataOf(const Shape& s, double ox, double oy) { return PathData(s, ox, oy); }
++
+ // mode 0: as drawn, 1: fill only, 2: stroke only, 3: darker copy of the fill (a bar's empty background)
+ std::wstring ShapeElements(const Shape& s, double ox, double oy, std::wstring& defs, int& counter, int mode) {
+     if (s.nodes.size() < 2) return L"";
+@@ 203|201
+ std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring&) {
+     std::wstring defs, body;
+     int counter = 0;
+>    const fz::look::Fx fx = mode == 0 ? LayerLook(l.item) : fz::look::Fx{};
+<    for (const Shape* s : l.shapes) body += ShapeElements(*s, l.x0, l.y0, defs, counter, mode);
++    for (const Shape* s : l.shapes) {
++        body += LookBehind(fx, *s, l.x0, l.y0);
++        body += ShapeElements(*s, l.x0, l.y0, defs, counter, mode);
++        body += LookOnTop(fx, *s, l.x0, l.y0, defs, counter);
++    }
+     return SvgDocument(l.x1 - l.x0, l.y1 - l.y0, defs, body);
+ }
+ 
+@@ 239|232
+     const int vx = xs[col], vy = ys[row], vw = std::max(1, ws[col]), vh = std::max(1, hs[row]);
+     std::wstring defs, body;
+     int counter = 0;
+>    for (const Shape* s : l.shapes) {
+<    for (const Shape* s : l.shapes) body += ShapeElements(*s, l.x0, l.y0, defs, counter, 0);
+     std::wstring svg = L"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + std::to_wstring(vw) + L"\" height=\"" +
+                        std::to_wstring(vh) + L"\" viewBox=\"" + std::to_wstring(vx) + L" " + std::to_wstring(vy) + L" " +
+                        std::to_wstring(vw) + L" " + std::to_wstring(vh) + L"\" preserveAspectRatio=\"none\">\n";
+@file Designer/Export/Layout/Writer.cpp|changed|1|0
+@@ 470|470
+     if (l.nine.on && !l.nine.file.empty()) s += L"," + ind + NineLua(l.nine);
+     if (l.control.Any()) s += L"," + ind + ControlLua(l.control);
+     if (l.alpha < 1) s += L", alpha = " + Num3(std::max(0.0, l.alpha));
++    if (std::string b = LayerLook(l.item).blend; !b.empty()) s += L", blend = " + LuaString(fz::Widen(b));   // ADD, MOD, ALPHAKEY, DISABLE
+     if (!l.collapse.empty()) s += L", collapse = " + LuaString(l.collapse);   // 2.4.0
+     if (l.disabled) s += L", disabled = true";
+     return s + L" },\n";
+@file Designer/Main.cpp|changed|20|1
+@@ 34|34
+     inside = true;
+     // Recovery copy first (the most valuable thing), then the report.
+     try { paths::WriteFileAtomic(RecoveryPath(), app().doc.ToJson().Dump()); } catch (...) {}
++    try { paths::WriteFileAtomic(paths::Support(L"Cache\\recovery.txt"), Narrow(app().filePath)); } catch (...) {}   // which file it was
+     try {
+         char code[32];
+         snprintf(code, sizeof code, "0x%08lX", ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0UL);
+@@ 96|95
+     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return 1;
+     SetUnhandledExceptionFilter(CrashGuard);
++    // Windows hides crashes inside timer callbacks by default; let them reach the crash guard.
++    {
++        BOOL suppress = FALSE;
++        SetUserObjectInformationW(GetCurrentProcess(), 7 /* UOI_TIMERPROC_EXCEPTION_SUPPRESSION */, &suppress, sizeof suppress);
++    }
+     paths::Init();
+     defaults::Restore();           // puts back any missing Support file from the copies built into the program
+     settings::Load();
+@@ 156|150
+             DestroyWindow(h);
+         });
+     }
++    // --crash-test <project.fpf>: loads it, then crashes on purpose, to check the crash guard
++    // (recovery copy, report, restart with --recover). Never used otherwise.
++    if (!args.empty() && args[0] == L"--crash-test" && args.size() >= 2) {
++        theApp.Load(args[1]);
++        theApp.Changed("Unsaved change");
++        SetTimer(win.hwnd(), 76, 800, [](HWND, UINT, UINT_PTR, DWORD) {
++            volatile int* nothing = nullptr;
++            *nothing = 1;
++        });
++    }
+     // --selftest <folder> [project.fpf]: scripted check of the running Designer.
+     if (!args.empty() && args[0] == L"--selftest" && args.size() >= 2) {
+         if (args.size() >= 3) theApp.Load(args[2]);
+@@ 175|159
+     if (recover && paths::Exists(RecoveryPath())) {
+         if (dialogs::Confirm(win.hwnd(), L"Formalize Designer", L"The Designer closed unexpectedly. A report was saved.\n\nRestore the work you had open?")) {
+             theApp.Load(RecoveryPath());
+>            std::string was;
+<            theApp.filePath.clear();
++            paths::ReadFile(paths::Support(L"Cache\\recovery.txt"), was);
++            theApp.filePath = Widen(was);   // back to its own file (empty: it was never saved)
+             theApp.Changed("Restored");
+         }
+         DeleteFileW(RecoveryPath().c_str());
++        DeleteFileW(paths::Support(L"Cache\\recovery.txt").c_str());
+     } else if (!args.empty() && args[0].rfind(L"--", 0) != 0) {
+         theApp.Load(args[0]);
+     }
+@file Designer/Plugins/PluginHost.cpp|changed|11|0
+@@ 91|91
+     return EXCEPTION_CONTINUE_EXECUTION;
+ }
+ 
++#ifdef _MSC_VER
++#define FZ_NOINLINE __declspec(noinline)
++#else
++#define FZ_NOINLINE __attribute__((noinline))
++#endif
++template <class F> FZ_NOINLINE bool SafeCall(F&& f, DWORD& code) {
+     if (!g_veh) g_veh = AddVectoredExceptionHandler(1, PluginFault);
+     Guarded g;
+     Guarded* outer = t_guard;
+@@ 151|145
+     FzPluginInfo pi{};
+     int ok = 0;
+     DWORD code = 0;
++    if (!SafeCall([&] { ok = init(&g_host, &pi); }, code)) { Fail(info, fns, "start", code); return; }
+     if (!ok) { FreeLibrary(m); info.error = L"failed to start and was switched off"; info.enabled = false; return; }
+     pi.name[sizeof pi.name - 1] = 0;
+     pi.description[sizeof pi.description - 1] = 0;
+@@ 166|159
+     FZ_TRACE();
+     if (!info.module) return;
+     DWORD code = 0;
++    if (fns.shutdown && !SafeCall([&] { fns.shutdown(); }, code)) { Fail(info, fns, "shutdown", code); return; }
+     FreeLibrary((HMODULE)info.module);
+     info.module = nullptr;
+     fns = {};
+@@ 218|210
+     for (size_t i = 0; i < g_list.size(); ++i) {
+         if (!g_list[i].module || !g_fns[i].event) continue;
+         DWORD code = 0;
++        auto fn = g_fns[i].event;
++        if (!SafeCall([&] { fn(name, data); }, code))
++            Fail(g_list[i], g_fns[i], (std::string("the \"") + (name ? name : "") + "\" event").c_str(), code);
+     }
+ }
+ 
+@file Designer/Render/NanoSvgImpl.cpp|changed|3|0
+@@ 1|1
+ #include <cstdio>
++#include <cstring>
++#include <cstdlib>
++#include <cmath>
+@file Designer/Render/ShapeGeo.cpp|changed|59|0
+@@ 5|5
+ namespace fz {
+ 
+ ID2D1PathGeometry* BuildGeometry(const Shape& s) {
++    FZ_TRACE();
+     if (s.points.size() < 2) return nullptr;
+     ID2D1PathGeometry* geo = nullptr;
+     if (FAILED(gfx::Factory()->CreatePathGeometry(&geo))) return nullptr;
+@@ 26|25
+ }
+ 
+ ID2D1PathGeometry* BuildPolyline(const std::vector<Vec2>& pts, bool closed) {
++    FZ_TRACE();
+     if (pts.size() < 2) return nullptr;
+     ID2D1PathGeometry* geo = nullptr;
+     if (FAILED(gfx::Factory()->CreatePathGeometry(&geo))) return nullptr;
+@@ 41|39
+ }
+ 
+ static ID2D1Brush* GradientBrush(ID2D1RenderTarget* rt, const Shape& s, float opacity) {
++    FZ_TRACE();
+     if (s.gradient.type == GradientType::None || s.gradient.stops.size() < 2) return nullptr;
+     std::vector<D2D1_GRADIENT_STOP> stops;
+     for (auto& st : s.gradient.stops)
+@@ 68|65
+ }
+ 
+ void DrawShape(Gfx& g, const Shape& s, float opacity) {
++    FZ_TRACE();
+     ID2D1PathGeometry* geo = BuildGeometry(s);
+     if (!geo) return;
+     if (s.closed && s.fillOn) {
+@@ 91|87
+ }
+ 
+ void DrawPointedEnds(Gfx& g, const Shape& s, float opacity) {
++    FZ_TRACE();
+     auto flat = s.Flatten(0.5);
+     if (flat.size() < 2) return;
+     auto tip = [&](Vec2 end, Vec2 prev) {
+@@ 108|103
+ 
+ namespace fz {
+ 
++void DrawShapeWithLook(Gfx& g, const Shape& s, float opacity, const look::Fx& fx) {
++    FZ_TRACE();
++    // Blend mode preview: Add draws additively, Opaque ignores opacity, Multiply shows as darken
++    // (Direct2D has no multiply here; the game uses the real one).
++    ID2D1DeviceContext* dc = nullptr;
++    if (!fx.blend.empty()) g.rt()->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
++    D2D1_PRIMITIVE_BLEND oldBlend = D2D1_PRIMITIVE_BLEND_SOURCE_OVER;
++    if (dc) {
++        oldBlend = dc->GetPrimitiveBlend();
++        if (fx.blend == "ADD") dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
++        else if (fx.blend == "MOD") dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_MIN);
++    }
++    if (fx.blend == "DISABLE") opacity = 1;
++    struct Restore { ID2D1DeviceContext* dc; D2D1_PRIMITIVE_BLEND b; ~Restore() { if (dc) { dc->SetPrimitiveBlend(b); dc->Release(); } } } restore{ dc, oldBlend };
++    if (!fx.Any()) { DrawShape(g, s, opacity); return; }
++    ID2D1PathGeometry* geo = BuildGeometry(s);
++    if (!geo) { DrawShape(g, s, opacity); return; }
++    ID2D1RenderTarget* rt = g.rt();
++    ID2D1StrokeStyle* round = nullptr;
++    gfx::Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
++                                                                  D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
++    auto soft = [&](Color c, double size, bool fill) {
++        for (int k = look::kSteps; k >= 1; --k) {
++            Color step = c.WithAlpha(look::StepAlpha(c.a, k) * opacity);
++            if (fill && k == 1) rt->FillGeometry(geo, g.Brush(step));
++            rt->DrawGeometry(geo, g.Brush(step), (float)look::StepWidth(size, k), round);
++        }
++    };
++    // Behind: drop shadow (moved down-right), then the outer glow.
++    if (fx.shadow) {
++        D2D1_MATRIX_3X2_F old;
++        rt->GetTransform(&old);
++        Vec2 o = fx.ShadowOffset();
++        rt->SetTransform(D2D1::Matrix3x2F::Translation((float)o.x, (float)o.y) * old);
++        soft(fx.shadowColor, fx.shadowSize, s.closed);
++        rt->SetTransform(old);
++    }
++    if (fx.outer) soft(fx.outerColor, fx.outerSize, false);
++    DrawShape(g, s, opacity);
++    // On top: the inner glow, clipped to the shape.
++    if (fx.inner && s.closed) {
++        ID2D1Layer* layer = nullptr;
++        rt->CreateLayer(nullptr, &layer);
++        if (layer) {
++            rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
++            soft(fx.innerColor, fx.innerSize, false);
++            rt->PopLayer();
++            layer->Release();
++        }
++    }
++    SafeRelease(round);
++    geo->Release();
++}
++
+ } // namespace fz
+@file Designer/Render/ShapeGeo.h|changed|3|0
+@@ 2|2
+ #pragma once
+ #include "Doc/Shape.h"
+ #include "Render/Gfx.h"
++#include "Doc/LookFx.h"
+ 
+ namespace fz {
+ 
+@@ 13|12
+ void DrawShape(Gfx& g, const Shape& s, float opacity);
+ // Pointed line ends are drawn as a flat end plus a triangle (as SVG export does).
+ void DrawPointedEnds(Gfx& g, const Shape& s, float opacity);
++// DrawShape with the Component's drop shadow, outer and inner glow (Doc/LookFx.h) round it.
++void DrawShapeWithLook(Gfx& g, const Shape& s, float opacity, const look::Fx& fx);
+ 
+ } // namespace fz
+@file Designer/SelfTest.cpp|changed|73|32
+@@ 1|1
+ #include "SelfTest.h"
++#include "SelfTestKit.h"
+ #include "Core/Trace.h"
+ #include "App.h"
+ #include "Core/Paths.h"
++#include "Core/Report.h"
++#include "Core/Settings.h"
+ #include "Core/Text.h"
+ #include "Plugins/PluginHost.h"
+ #include "Render/ImageOut.h"
+ #include "Ui/MainWindow.h"
+ #include "Ui/GoToId.h"
+ #include <cmath>
++#include <cstring>
++#include <stdexcept>
+ #include <functional>
+ #include <vector>
+ 
+ namespace fz {
+ 
+-// MainWindow lets the self-test reach its dock manager.
+-struct SelfTestAccess {
+-    static void Float(MainWindow& w, Panel* p) { w.Float(p); }
+-    static void Dock(MainWindow& w, Panel* p) { w.Dock(p); }
+-    static void Collapse(MainWindow& w, Panel* p) { w.ToggleCollapse(p); }
+-    static RECT LeftR(MainWindow& w) { return w.leftR_; }
+-    static HWND EditBox(Panel& p) { return p.edit_; }
+-    // Middle of a Structure row, and of its eye, in panel DIPs.
+-    static bool Row(StructurePanel& t, const std::string& name, Vec2& mid, Vec2& eye) {
+-        for (auto& r : t.rows_) if (r.node->name == name) {
+-            double cy = (r.r.t + r.r.b) / 2;
+-            mid = { r.r.l + 6 + r.depth * 16 + 70, cy };
+-            eye = { r.r.l + 6 + r.depth * 16 + 24, cy };
+-            return true;
+-        }
+-        return false;
+-    }
+-};
+ 
+ namespace selftest {
+ 
+ bool CaptureWindow(HWND h, const std::wstring& pngPath) {
++    FZ_TRACE();
+     RECT r; GetWindowRect(h, &r);
+     int w = r.right - r.left, hh = r.bottom - r.top;
+     if (w <= 0 || hh <= 0) return false;
+@@ 44|56
+     return ok;
+ }
+ 
+>namespace kit {
+<namespace {
+ 
+-struct Script {
+-    MainWindow* win = nullptr;
+-    std::wstring folder;
+-    std::vector<std::function<void()>> steps;
+-    size_t next = 0;
+-    std::string results;
+-    int passed = 0, failed = 0;
+-    int shotNo = 0;
+-};
+ Script S;
+ 
+>void Check(bool ok, const std::string& name, const std::string& detail) {
+<void Check(bool ok, const std::string& name, const std::string& detail = "") {
++    FZ_TRACE();
+     (ok ? S.passed : S.failed)++;
+     S.results += (ok ? "PASS " : "FAIL ") + name + (detail.empty() ? "" : "  (" + detail + ")") + "\n";
+ }
+ 
+>void Shot(const std::string& name, HWND h) {
+<void Shot(const std::string& name, HWND h = nullptr) {
++    FZ_TRACE();
+     HWND target = h ? h : S.win->hwnd();
+     RedrawWindow(target, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+     char num[8]; snprintf(num, sizeof num, "%02d_", ++S.shotNo);
+@@ 64|83
+ 
+ int CountNodes() { int n = 0; app().doc.Walk([&](Node*) { ++n; }); return n; }
+ Node* ByName(const std::string& name) {
++    FZ_TRACE();
+     Node* f = nullptr;
+     app().doc.Walk([&](Node* n) { if (!f && n->name == name) f = n; });
+     return f;
+ }
+ 
+ // Mouse in a panel, at panel DIP coordinates.
+>void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys) {
+<void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys = 0) {
++    FZ_TRACE();
+     float s = p.Scale();
+     SendMessageW(p.hwnd(), msg, keys, MAKELPARAM((int)std::lround(dip.x * s), (int)std::lround(dip.y * s)));
+ }
+ void Click(Panel& p, Vec2 dip) {
++    FZ_TRACE();
+     Mouse(p, WM_MOUSEMOVE, dip);
+     Mouse(p, WM_LBUTTONDOWN, dip, MK_LBUTTON);
+     Mouse(p, WM_LBUTTONUP, dip);
+ }
+ void Drag(Panel& p, Vec2 a, Vec2 b) {
++    FZ_TRACE();
+     Mouse(p, WM_MOUSEMOVE, a);
+     Mouse(p, WM_LBUTTONDOWN, a, MK_LBUTTON);
+     for (int i = 1; i <= 8; ++i) Mouse(p, WM_MOUSEMOVE, a + (b - a) * (i / 8.0), MK_LBUTTON);
+@@ 91|106
+ }
+ Vec2 W(double x, double y) { return S.win->canvas.ToScreen({ x, y }); }   // world -> canvas DIPs
+ void Key(Panel& p, UINT vk) {
++    FZ_TRACE();
+     SendMessageW(p.hwnd(), WM_KEYDOWN, vk, 0);
+     SendMessageW(p.hwnd(), WM_KEYUP, vk, 0xC0000000);
+ }
+ Rect Bounds(Node* n) { return n && n->shape ? n->shape->Bounds() : Rect{}; }
++void WithKeys(std::initializer_list<int> keys, const std::function<void()>& fn) {
++    FZ_TRACE();
++    BYTE st[256];
++    GetKeyboardState(st);
++    BYTE saved[256];
++    memcpy(saved, st, sizeof st);
++    for (int k : keys) {
++        st[k] |= 0x80;
++        if (k == VK_SHIFT) st[VK_LSHIFT] |= 0x80;
++        if (k == VK_CONTROL) st[VK_LCONTROL] |= 0x80;
++        if (k == VK_MENU) st[VK_LMENU] |= 0x80;
++    }
++    SetKeyboardState(st);
++    fn();
++    SetKeyboardState(saved);
++}
++
+ 
+ void Finish() {
+     S.results += "\n" + std::to_string(S.passed) + " passed, " + std::to_string(S.failed) + " failed\n";
+@@ 122|119
+ }
+ 
+ void Build() {
++    FZ_TRACE();
+     MainWindow& w = *S.win;
+     auto& st = S.steps;
+ 
+@@ 436|432
+         Check(ByName("Renamed By Plugin") != nullptr, "Plugin: changes the design through the host interface");
+         app().Undo();
+         Check(ByName("Back") != nullptr, "Plugin: its change is one undo step");
++        // A plugin that crashes is switched off and reported with its ID; the Designer keeps running.
++        int before = CountNodes();
++        plugins::SendEvent("selftest.crash", "");
++        plugins::Info* me = nullptr;
++        for (auto& p : plugins::List()) if (p.name == L"Self-test Plugin") me = &p;
++        bool off = me && !me->enabled && me->error.find(L"crashed (0xC0000005)") == 0;
++        bool reported = false;
++        for (auto& r : report::Recent()) if (r.find("A Designer plugin crashed") != std::string::npos && r.find("Plugin: Self-test Plugin (") != std::string::npos) reported = true;
++        plugins::SendEvent("start", "");   // other events still go out
++        // A failed action is rolled back to the last good state, reported, and work carries on.
++        Node* back = ByName("Back");
++        bool rolled = false, actionReported = false;
++        if (back) {
++            int nodes = CountNodes();
++            bool ok = app().Guard("Test action", [&] {
++                back->name = "Half Done";
++                app().doc.Create(Level::Widget, nullptr, -1, "Half Made");
++                throw std::runtime_error("test failure (on purpose)");
++            });
++            rolled = !ok && ByName("Back") && !ByName("Half Done") && !ByName("Half Made") && CountNodes() == nodes;
++            for (auto& r : report::Recent()) if (r.find("\"Test action\" failed and was undone: test failure") != std::string::npos) actionReported = true;
++        }
++        Check(rolled && actionReported, "Failed action: rolled back through undo, reported, work carries on");
++        Check(off && reported && CountNodes() == before, "Plugin: a crash switches only it off, with a report and its ID",
++              me ? Narrow(me->error) : "not listed");
++        if (me) settings::Set("plugins.off." + Narrow(paths::FileName(me->file)), false);   // (on again for the next run)
+         settings::Save();
+     });
++    AddToolSteps();      // SelfTestTools.cpp
++    AddPathingSteps();   // SelfTestPathing.cpp
++    AddStretchSteps();   // SelfTestStretch.cpp
++    AddProjectSteps();   // SelfTestProject.cpp
++    AddOptionsSteps();   // SelfTestOptions.cpp
++    AddTreeSteps();      // SelfTestTree.cpp
++    AddShapeSteps();     // SelfTestShapes.cpp
++    AddPanelSteps();     // SelfTestPanels.cpp
+     // Save and load back
+     st.push_back([&] {
+         std::wstring out = paths::Join(S.folder, L"saved.fpf");
+@@ 485|447
+     st.push_back([&] { Shot("end"); Finish(); });
+ }
+ 
+>} // namespace kit
+<} // namespace
++using namespace kit;
+ 
+ void Start(MainWindow& win, const std::wstring& folder) {
++    FZ_TRACE();
+     S.win = &win;
+     S.folder = folder;
++    report::SetQuiet(true);
+     paths::EnsureDir(folder);
+     Build();
+     SetTimer(win.hwnd(), 78, 1200, [](HWND h, UINT, UINT_PTR, DWORD) {
+@file Designer/SelfTestKit.h|new|87|0
+@@ 1|1
++// Shared pieces of the scripted self-test (--selftest): the step list, results, and helpers
++// that send real mouse and key messages to the Designer's panels. Steps live in SelfTest.cpp
++// and SelfTestTools.cpp (each file stays small, checklist 0.12).
++#pragma once
++#include "App.h"
++#include "Ui/MainWindow.h"
++#include <functional>
++#include <string>
++#include <vector>
++#include <windows.h>
++
++namespace fz {
++
++// The Designer's classes let the self-test reach a few private parts.
++struct SelfTestAccess {
++    static void Float(MainWindow& w, Panel* p) { w.Float(p); }
++    static void Dock(MainWindow& w, Panel* p) { w.Dock(p); }
++    static void Collapse(MainWindow& w, Panel* p) { w.ToggleCollapse(p); }
++    static RECT LeftR(MainWindow& w) { return w.leftR_; }
++    static RECT CanvasR(MainWindow& w) { return w.canvasR_; }
++    static double& LeftW(MainWindow& w) { return w.leftW_; }
++    static void PanelMoved(MainWindow& w, Panel* p, POINT c) { w.PanelMoved(p, c); }
++    static void RestoreFloating(MainWindow& w) { w.RestoreFloating(); }
++    static HWND EditBox(Panel& p) { return p.edit_; }
++    static std::vector<std::string>& Clip(App& a) { return a.clipboard_; }
++    static HCURSOR CursorAt(Panel& p, Vec2 dip) { return p.Cursor(dip); }   // what WM_SETCURSOR would show there
++    static size_t RowCount(StructurePanel& t) { t.BuildRows(); return t.rows_.size(); }
++    static double TreeScroll(StructurePanel& t) { return t.scroll_; }
++    static Rect TreeList(StructurePanel& t) { return t.ListRect(); }
++    // A Structure row's box and depth (false when it isn't shown).
++    static bool RowBox(StructurePanel& t, const std::string& name, Rect& r, int& depth) {
++        t.BuildRows();
++        for (auto& row : t.rows_) if (row.node->name == name) { r = row.r; depth = row.depth; return true; }
++        return false;
++    }
++    // Middle of a Structure row, and of its eye, in panel DIPs.
++    static bool Row(StructurePanel& t, const std::string& name, Vec2& mid, Vec2& eye) {
++        for (auto& r : t.rows_) if (r.node->name == name) {
++            double cy = (r.r.t + r.r.b) / 2;
++            mid = { r.r.l + 6 + r.depth * 16 + 70, cy };
++            eye = { r.r.l + 6 + r.depth * 16 + 24, cy };
++            return true;
++        }
++        return false;
++    }
++};
++
++namespace selftest::kit {
++
++struct Script {
++    MainWindow* win = nullptr;
++    std::wstring folder;
++    std::vector<std::function<void()>> steps;
++    size_t next = 0;
++    std::string results;
++    int passed = 0, failed = 0;
++    int shotNo = 0;
++};
++extern Script S;
++
++void Check(bool ok, const std::string& name, const std::string& detail = "");
++void Shot(const std::string& name, HWND h = nullptr);
++int CountNodes();
++Node* ByName(const std::string& name);
++void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys = 0);
++void Click(Panel& p, Vec2 dip);
++void Drag(Panel& p, Vec2 a, Vec2 b);
++Vec2 W(double x, double y);   // world -> canvas DIPs
++void Key(Panel& p, UINT vk);
++Rect Bounds(Node* n);
++// Holds modifier keys (VK_SHIFT, VK_CONTROL, VK_MENU) down for this thread while fn runs.
++void WithKeys(std::initializer_list<int> keys, const std::function<void()>& fn);
++// The colour a panel shows at a point (panel DIPs), drawn into a bitmap.
++COLORREF PixelAt(Panel& p, Vec2 dip);
++
++bool ClickButton(Panel& p, const std::string& icon);   // a toolbar button by its icon name
++void AddToolSteps();      // SelfTestTools.cpp
++void AddPathingSteps();   // SelfTestPathing.cpp
++void AddStretchSteps();   // SelfTestStretch.cpp
++void AddProjectSteps();   // SelfTestProject.cpp
++void AddOptionsSteps();   // SelfTestOptions.cpp
++void AddTreeSteps();      // SelfTestTree.cpp
++void AddShapeSteps();     // SelfTestShapes.cpp
++void AddPanelSteps();     // SelfTestPanels.cpp
++
++} // namespace selftest::kit
++} // namespace fz
+@file Designer/SelfTestOptions.cpp|new|137|0
+@@ 1|1
++// Self-test steps (--selftest) for the Utilities toolbar (checklist 1.5): Help bubbles on/off
++// (remembered), the Options in the right panel (theme, snapping, tolerance, hide others), and
++// "Hide others while editing" on the canvas (checklist 1.2), read from real canvas pixels.
++#include "SelfTestKit.h"
++#include "Core/Settings.h"
++#include "Core/Trace.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/Theme.h"
++#include <algorithm>
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++bool HasHit(Panel& p, const std::string& id) {   // by the start of its id ("Snap Height (linked)")
++    for (auto& h : p.ui.Hits()) if (h.id.rfind(id, 0) == 0) return true;
++    return false;
++}
++
++const Hit* FindHit(Panel& p, const std::string& id) {
++    for (auto& h : p.ui.Hits()) if (h.id == id) return &h;
++    return nullptr;
++}
++
++} // namespace
++
++COLORREF PixelAt(Panel& p, Vec2 dip) {
++    RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    RECT r; GetClientRect(p.hwnd(), &r);
++    HDC sdc = GetDC(p.hwnd());
++    HDC mdc = CreateCompatibleDC(sdc);
++    HBITMAP bmp = CreateCompatibleBitmap(sdc, r.right, r.bottom);
++    HGDIOBJ old = SelectObject(mdc, bmp);
++    PrintWindow(p.hwnd(), mdc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
++    float s = p.Scale();
++    COLORREF c = GetPixel(mdc, (int)std::lround(dip.x * s), (int)std::lround(dip.y * s));
++    SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); ReleaseDC(p.hwnd(), sdc);
++    return c;
++}
++
++namespace {
++
++double Hue(Color c) {
++    double r = c.r, g = c.g, b = c.b, mx = std::max({ r, g, b }), mn = std::min({ r, g, b }), d = mx - mn;
++    if (d <= 0) return 0;
++    double h = mx == r ? std::fmod((g - b) / d, 6.0) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
++    h *= 60;
++    return h < 0 ? h + 360 : h;
++}
++
++} // namespace
++
++void AddOptionsSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    st.push_back([&] {
++        Options keep = app().opt;
++        // Help: the top bar button turns the bubbles off and on; the choice is saved.
++        bool was = app().opt.help;
++        ClickButton(w.top, "help");
++        bool flipped = app().opt.help == !was && settings::Bool("help", !was) == !was;
++        ClickButton(w.top, "help");
++        bool back = app().opt.help == was && settings::Bool("help", !was) == was;
++        Check(flipped && back, "Help: the button turns help bubbles on and off; the choice is remembered");
++
++        // Options: shown in the right panel with every setting.
++        bool shownBefore = w.props.showOptions;
++        if (!shownBefore) ClickButton(w.top, "options");
++        RedrawWindow(w.props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        std::string missing;
++        for (const char* id : { "chk:Grid Snap", "sld:Snap Width", "sld:Snap Height", "chk:Link Width / Height",
++                                "sld:Snap tolerance", "chk:Hide others while editing", "chk:Help bubbles" })
++            if (!HasHit(w.props, id)) missing += std::string(id) + " ";
++        bool theme = false;
++        for (auto& h : w.props.ui.Hits()) if (h.id.rfind("dd:Theme", 0) == 0) theme = true;
++        if (!theme) missing += "theme ";
++        Check(w.props.showOptions && missing.empty(), "Options: shown in the right panel (theme, Grid Snap, Snap Width / Height, Link, tolerance, Hide others)", missing);
++
++        // Snap Width can be dragged down to 0 (= off), and the setting is saved.
++        app().opt.snapLink = false;
++        RedrawWindow(w.props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        bool zero = false;
++        if (const Hit* h = FindHit(w.props, "sld:Snap Width")) {
++            Vec2 from{ (h->r.l + h->r.r) / 2, h->r.t + 9 }, to{ h->r.l - 40, h->r.t + 9 };
++            Drag(w.props, from, to);
++            zero = app().opt.snapW == 0 && (int)settings::Num("snap.width", -1) == 0;
++        }
++        Check(zero, "Options: Snap Width goes down to 0 (= off) and is saved", "snapW " + std::to_string(app().opt.snapW));
++        app().opt = keep;
++        app().opt.Save();
++        if (!shownBefore) ClickButton(w.top, "options");
++
++        // Themes: Dark (default), Light, Vivid, Muted, Faded, Custom; Dark leans blue, not teal.
++        std::string ids;
++        for (auto& th : Themes()) ids += th.id + " ";
++        const Theme* dark = nullptr;
++        for (auto& th : Themes()) if (th.id == "dark") dark = &th;
++        double hue = dark ? Hue(dark->accent) : 0;
++        bool allThemes = ids.find("dark ") == 0 && ids.find("light ") != std::string::npos && ids.find("vivid ") != std::string::npos &&
++                         ids.find("muted ") != std::string::npos && ids.find("faded ") != std::string::npos && ids.find("custom ") != std::string::npos;
++        Check(allThemes && hue >= 200 && hue <= 225, "Theme: Dark (default), Light, Vivid, Muted, Faded and Custom; Dark leans blue (not teal)",
++              ids + "| dark accent hue " + std::to_string((int)hue));
++    });
++
++    // Hide others while editing (solo): with a Component selected, the rest of its Widget isn't drawn.
++    st.push_back([&] {
++        Options keep = app().opt;
++        Node* bar = ByName("Health Bar");
++        Node* back = ByName("Back");
++        if (!bar || !back || bar->parent != back->parent) { Check(false, "Solo: Health Bar and Back in one Widget"); return; }
++        app().SetTool(ToolId::Select);
++        c.ResetView();
++        Rect bb = Bounds(back), hb = Bounds(bar);
++        // A point inside Back but away from the Health Bar.
++        Vec2 at{ bb.l + 4, bb.t + 4 };
++        for (double y = bb.t + 3; y < bb.b - 3; y += 3)
++            for (double x = bb.l + 3; x < bb.r - 3; x += 3)
++                if (!(x >= hb.l - 4 && x <= hb.r + 4 && y >= hb.t - 4 && y <= hb.b + 4) && c.ComponentAt({ x, y }) == back) { at = { x, y }; y = bb.b; break; }
++        app().SetSelection({ bar });
++        app().opt.solo = false;
++        COLORREF shown = PixelAt(c, W(at.x, at.y));
++        app().opt.solo = true;
++        COLORREF hidden = PixelAt(c, W(at.x, at.y));
++        app().opt.solo = false;
++        COLORREF again = PixelAt(c, W(at.x, at.y));
++        char d[96];
++        snprintf(d, sizeof d, "%06lX / %06lX / %06lX", (unsigned long)shown, (unsigned long)hidden, (unsigned long)again);
++        Check(shown != hidden && shown == again, "Hide others while editing: the rest of the Widget isn't drawn", d);
++        app().opt = keep;
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestPanels.cpp|new|92|0
+@@ 1|1
++// Self-test steps (--selftest) for floating panels (checklist 1.1/1.2): the dock icon, real OS
++// windows (resizable, Windows snapping), dragging back onto the edge to dock, remembered place
++// and size, a missing monitor docking the panel back, docking restoring the default size, and
++// the canvas growing into the space an undocked panel leaves.
++#include "SelfTestKit.h"
++#include "Core/Settings.h"
++#include "Core/Trace.h"
++
++namespace fz::selftest::kit {
++
++
++namespace {
++
++int Width(RECT r) { return r.right - r.left; }
++// The same {x, y, w, h} form the main window keeps floating places in.
++Json RectJson(const RECT& r) {
++    Json j = Json::Object();
++    j.Set("x", (int)r.left); j.Set("y", (int)r.top); j.Set("w", (int)(r.right - r.left)); j.Set("h", (int)(r.bottom - r.top));
++    return j;
++}
++bool JsonRect(const Json& j, RECT& r) {
++    if (!j.IsObject()) return false;
++    r.left = j.Get("x").AsInt(); r.top = j.Get("y").AsInt();
++    r.right = r.left + j.Get("w").AsInt(); r.bottom = r.top + j.Get("h").AsInt();
++    return true;
++}
++
++} // namespace
++
++void AddPanelSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++
++    // The dock icon floats Structure; it is a real, resizable top-level window that Windows snaps.
++    st.push_back([&] {
++        int canvasDocked = Width(SelfTestAccess::CanvasR(w));
++        bool clicked = ClickButton(w.tree, "undock");
++        HWND h = w.tree.hwnd();
++        LONG style = GetWindowLongW(h, GWL_STYLE);
++        bool real = w.tree.floating && GetParent(h) == nullptr && IsWindowVisible(h);
++        bool resizable = (style & WS_THICKFRAME) && (style & WS_MAXIMIZEBOX) && (style & WS_CAPTION);   // edges, Aero Snap, Win+arrow
++        int canvasFloat = Width(SelfTestAccess::CanvasR(w));
++        Check(clicked && real && resizable, "Floating panels: dock icon; a real OS window, resizable, Windows snapping",
++              std::string(clicked ? "" : "no undock icon ") + (real ? "" : "not a window ") + (resizable ? "" : "style"));
++        Check(canvasFloat > canvasDocked, "The canvas grows into the space an undocked section leaves",
++              std::to_string(canvasDocked) + " -> " + std::to_string(canvasFloat));
++
++        // Move and resize it (as Windows would), then let go: its place is remembered.
++        RECT mr; GetWindowRect(w.hwnd(), &mr);
++        RECT want{ mr.left + 300, mr.top + 200, mr.left + 300 + 420, mr.top + 200 + 360 };
++        SetWindowPos(h, nullptr, want.left, want.top, Width(want), want.bottom - want.top, SWP_NOZORDER);
++        SelfTestAccess::PanelMoved(w, &w.tree, { want.left + 50, want.top + 10 });   // let go in the middle: stays floating
++        RECT saved{};
++        bool stored = JsonRect(settings::Root().Get("float." + w.tree.Section()), saved) && saved.left == want.left && saved.top == want.top &&
++                      Width(saved) == Width(want) && settings::Bool("float." + w.tree.Section() + ".on", false);
++        Check(stored && w.tree.floating, "Each floating panel remembers its monitor, position and size (Support Files\\Settings)");
++
++        // Dragged back onto the left edge (where Structure lives): it docks, with its default size.
++        SelfTestAccess::LeftW(w) = 450;
++        SelfTestAccess::PanelMoved(w, &w.tree, { mr.left + 20, (mr.top + mr.bottom) / 2 });
++        bool docked = !w.tree.floating && GetParent(h) == w.hwnd();
++        bool defaultSize = SelfTestAccess::LeftW(w) == 280;
++        int canvasBack = Width(SelfTestAccess::CanvasR(w));
++        RECT kept{};
++        bool setAside = JsonRect(settings::Root().Get("float." + w.tree.Section()), kept) && kept.left == want.left;
++        Check(docked, "A floating panel docks back by dragging it to its edge or clicking its dock icon");
++        Check(defaultSize && setAside, "Docking restores the panel's default; its floating place is set aside");
++        Check(canvasBack == canvasDocked, "...and the canvas shrinks back when it is docked again",
++              std::to_string(canvasBack) + " vs " + std::to_string(canvasDocked));
++
++        // Undock again: it comes back where it was left.
++        SelfTestAccess::Float(w, &w.tree);
++        RECT again; GetWindowRect(h, &again);
++        bool samePlace = again.left == want.left && again.top == want.top && Width(again) == Width(want);
++        ClickButton(w.tree, "dock");
++        Check(samePlace && !w.tree.floating, "Undocking again uses the remembered floating place; the dock icon docks it",
++              std::to_string(again.left) + "," + std::to_string(again.top));
++
++        // A remembered monitor that is gone at startup: the panel stays docked in the main window.
++        settings::Root().Set("float." + w.tree.Section(), RectJson(RECT{ -40000, -40000, -39600, -39600 }));
++        settings::Set("float." + w.tree.Section() + ".on", true);
++        SelfTestAccess::RestoreFloating(w);
++        bool stayed = !w.tree.floating && GetParent(h) == w.hwnd();
++        settings::Set("float." + w.tree.Section() + ".on", false);
++        settings::Root().Erase("float." + w.tree.Section());
++        settings::Save();
++        Check(stayed, "If a remembered monitor is gone at startup, the panel docks back instead of floating off-screen");
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestPathing.cpp|new|202|0
+@@ 1|1
++// Self-test steps (--selftest) for Pathing (checklist 1.3): the tool through real clicks
++// on a bar, and the path builder on straight, slanted, zig-zag, curved and round bars.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Tools/BarPath.h"
++#include "Tools/ToolHelpers.h"
++#include "Ui/CanvasPanel.h"
++#include "Core/Paths.h"
++#include <algorithm>
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++constexpr double kPi = 3.14159265358979323846;
++
++bool Inside(const std::vector<Vec2>& poly, Vec2 p) {
++    bool in = false;
++    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
++        if ((poly[i].y > p.y) != (poly[j].y > p.y) &&
++            p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) in = !in;
++    return in;
++}
++
++double DistToLine(const std::vector<Vec2>& line, Vec2 p) {
++    double best = 1e18;
++    for (size_t i = 0; i + 1 < line.size(); ++i) {
++        Vec2 a = line[i], b = line[i + 1], ab = b - a;
++        double t = std::clamp(((p - a).x * ab.x + (p - a).y * ab.y) / std::max(1e-12, ab.x * ab.x + ab.y * ab.y), 0.0, 1.0);
++        best = std::min(best, Dist(p, a + ab * t));
++    }
++    return best;
++}
++
++// A band of the given width around a centre line: top chain forward, bottom chain back.
++Shape Band(const std::vector<Vec2>& centre, double width) {
++    Shape s;
++    s.closed = true;
++    std::vector<Vec2> top, bottom;
++    for (size_t i = 0; i < centre.size(); ++i) {
++        Vec2 d = i + 1 < centre.size() ? centre[i + 1] - centre[i] : centre[i] - centre[i - 1];
++        if (i > 0 && i + 1 < centre.size()) d = centre[i + 1] - centre[i - 1];
++        double l = std::max(1e-9, d.Len());
++        Vec2 nrm{ -d.y / l, d.x / l };
++        // Mitre so the band keeps its width at the bends.
++        double scale = 1;
++        if (i > 0 && i + 1 < centre.size()) {
++            Vec2 a = centre[i] - centre[i - 1];
++            double la = std::max(1e-9, a.Len());
++            Vec2 na{ -a.y / la, a.x / la };
++            scale = 1 / std::max(0.3, na.x * nrm.x + na.y * nrm.y);
++        }
++        top.push_back(centre[i] + nrm * (width / 2 * scale));
++        bottom.push_back(centre[i] - nrm * (width / 2 * scale));
++    }
++    for (auto& p : top) { PathPoint q; q.p = p; s.points.push_back(q); }
++    for (auto it = bottom.rbegin(); it != bottom.rend(); ++it) { PathPoint q; q.p = *it; s.points.push_back(q); }
++    return s;
++}
++
++    std::vector<Vec2> top, bottom;
++    s.closed = true;
++struct PathScore { bool inside = true; double offCentre = 0, jump = 0; size_t n = 0; Vec2 worst{}; };
++
++PathScore Score(const std::vector<Vec2>& centre, double width) {
++    Shape s = Band(centre, width);
++    int n = (int)centre.size();
++    OutlinePos a{ 2 * n - 1, 0.5 }, b{ n - 1, 0.5 };   // the two short ends
++    auto path = MakeBarPath(s, a, b);
++    PathScore r;
++    r.n = path.size();
++    std::vector<Vec2> poly;
++    for (auto& p : s.points) poly.push_back(p.p);
++    for (size_t i = 1; i + 1 < path.size(); ++i) {
++        if (!Inside(poly, path[i])) r.inside = false;
++        double dc = DistToLine(centre, path[i]);
++        if (dc > r.offCentre) { r.offCentre = dc; r.worst = path[i]; }
++    }
++    // Steadiness: nudge one outline point by 1 unit; no part of the path may jump far.
++    Shape s2 = s;
++    s2.points[(size_t)n / 2].p = s2.points[(size_t)n / 2].p + Vec2{ 1, 1 };
++    auto path2 = MakeBarPath(s2, a, b);
++    for (size_t i = 0; i < std::min(path.size(), path2.size()); ++i) r.jump = std::max(r.jump, Dist(path[i], path2[i]));
++    return r;
++}
++
++std::string Fmt(const Rect& r, const std::vector<Vec2>& bp, bool busy) {
++    char d[200];
++    snprintf(d, sizeof d, "box %.0f,%.0f-%.0f,%.0f; path %zu from %.1f,%.1f to %.1f,%.1f; busy %d", r.l, r.t, r.r, r.b, bp.size(),
++             bp.empty() ? 0.0 : bp.front().x, bp.empty() ? 0.0 : bp.front().y, bp.empty() ? 0.0 : bp.back().x, bp.empty() ? 0.0 : bp.back().y, busy ? 1 : 0);
++    return d;
++}
++
++} // namespace
++
++void AddPathingSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    // The path builder on every kind of bar: inside the region, through the middle, steady.
++    st.push_back([&] {
++        struct Case { const char* name; std::vector<Vec2> centre; };
++        std::vector<Case> cases;
++        cases.push_back({ "straight", { { 0, 0 }, { 100, 0 }, { 200, 0 }, { 300, 0 } } });
++        cases.push_back({ "slanted", { { 0, 0 }, { 100, 40 }, { 200, 80 }, { 300, 120 } } });
++        cases.push_back({ "zig-zag", { { 0, 0 }, { 80, 60 }, { 160, 0 }, { 240, 60 }, { 320, 0 } } });
++        std::vector<Vec2> curve, round;
++        for (int i = 0; i <= 24; ++i) { double a = kPi * i / 24; curve.push_back({ 200 - 150 * std::cos(a), -80 * std::sin(a) }); }
++        for (int i = 0; i <= 40; ++i) { double a = kPi * 0.75 + kPi * 1.5 * i / 40; round.push_back({ 150 * std::cos(a), 150 * std::sin(a) }); }
++        cases.push_back({ "curved", curve });
++        cases.push_back({ "round (RPM meter)", round });
++        const double width = 24;
++        for (auto& k : cases) {
++            PathScore r = Score(k.centre, width);
++            char d[160];
++            snprintf(d, sizeof d, "%zu samples, off centre %.2f, jump %.2f%s", r.n, r.offCentre, r.jump, r.inside ? "" : ", LEFT THE REGION");
++            Check(r.n > 8 && r.inside && r.offCentre <= width * 0.2,
++                  std::string("Bar path, ") + k.name + ": made through the middle, inside the region", d);
++            Check(r.jump <= 2.0, std::string("Bar path, ") + k.name + ": steady when the shape changes a little", d);
++        }
++    });
++
++    st.push_back([&] {
++        std::vector<Case> cases;
++        for (auto& k : cases) {
++    // path, one undo step, and the path follows the bar when it's moved, stretched or turned.
++    st.push_back([&] {
++        Node* bar = nullptr;
++        app().doc.Walk([&](Node* n) { if (!bar && n->level == Level::Component && n->action && n->shape && n->shape->closed) bar = n; });
++        if (!bar) { Check(false, "Pathing: a bar in the test project"); return; }
++        const std::string bid = bar->id;
++        auto B = [&]() { return app().doc.Find(bid); };
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        app().selected = { bid };
++        c.ResetView();
++        app().SetTool(ToolId::Pathing);
++        Rect r = Bounds(B());
++        double my = (r.t + r.b) / 2, px = 1 / c.zoom;
++        std::vector<Vec2> old = B()->shape->barPath;
++        Click(c, W(r.l + 4 * px, my + 3 * px));       // near the left side middle: snaps there
++        bool busy = app().ActiveTool()->Busy();
++        Click(c, W(r.r - 4 * px, my - 3 * px));       // near the right side middle
++        auto& bp = B()->shape->barPath;
++        bool snapped = !bp.empty() && Dist(bp.front(), { r.l, my }) < 1.0 && Dist(bp.back(), { r.r, my }) < 1.0;
++        bool level = true;
++        for (auto& p : B()->shape->barPath) if (std::fabs(p.y - my) > 1.0 || p.x < r.l - 0.5 || p.x > r.r + 0.5) level = false;
++        Check(busy && snapped && level, "Pathing: click 1 = start, click 2 = end, snaps to side middles; straight bar = straight path");
++
++            Click(c, W(lm.x, lm.y));
++            Click(c, W(lm.x, lm.y));
++        c.ResetView();
++
++        std::vector<Vec2> before = B()->shape->barPath;
++        Click(c, W(lm.x, lm.y));
++        Key(c, VK_ESCAPE);
++        bool kept = B()->shape->barPath == before && !app().ActiveTool()->Busy();
++        app().Undo();
++        bool undone = B()->shape->barPath.size() == made.size();   // undo reloads: compare with a tolerance
++        for (size_t i = 0; undone && i < made.size(); ++i) undone = Dist(B()->shape->barPath[i], made[i]) < 0.01;
++        Check(kept && undone, "Pathing: clicking again starts over, Esc keeps the old path, one undo step", std::string(kept ? "" : "not kept ") + (undone ? "" : "not undone"));
++
++        // The path follows the shape: move, stretch (scale) and turn.
++        auto follows = [&](const char* what, const std::function<void(Shape&)>& change) {
++            Node* n = B();
++            Shape s = *n->shape;
++            change(*n->shape);
++            RebuildBarPath(n);
++            Shape expect = s;
++            change(expect);
++            auto want = MakeBarPath(expect, expect.pathStart, expect.pathEnd);
++            bool same = want.size() == n->shape->barPath.size();
++            for (size_t i = 0; same && i < want.size(); ++i) same = Dist(want[i], n->shape->barPath[i]) < 1e-6;
++            *n->shape = s;
++            RebuildBarPath(n);
++            return same ? std::string() : std::string(what) + " ";
++        };
++        std::string bad;
++        bad += follows("move", [](Shape& s) { s.Translate({ 50, 20 }); });
++        bad += follows("scale", [&](Shape& s) { s.Transform(r, Rect{ r.l, r.t, r.r + 80, r.b + 10 }); });
++        bad += follows("rotate", [&](Shape& s) { s.RotateAround({ (r.l + r.r) / 2, my }, 0.4); });
++        // And through the Select tool: drag the bar; its path moves with it.
++        app().SetTool(ToolId::Select);
++        app().selected = { bid };
++        Vec2 f0 = B()->shape->barPath.front();
++        Drag(c, W((r.l + r.r) / 2, my), W((r.l + r.r) / 2 + 60, my + 30));
++        Vec2 f1 = B()->shape->barPath.front();
++        bool dragged = Dist(f1 - f0, { 60, 30 }) < 2.5;
++        app().Undo();
++        Check(bad.empty() && dragged, "Pathing: the path follows the shape after move, scale, rotate and a drag",
++              bad + (dragged ? "" : "drag"));
++        app().opt = keep;
++    });
++
++            s.closed = true;
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestProject.cpp|new|192|0
+@@ 1|1
++// Self-test steps (--selftest) for the Project toolbar (checklist 1.4): New asks first when
++// there are unsaved changes, Save / Save As, Load Latest / Load From Disk / recent saves, and
++// Undo / Redo. Dialogs answer through their self-test hooks; the user's recent list and
++// projects folder are put back afterwards.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Paths.h"
++#include "Core/Settings.h"
++#include "Core/Text.h"
++#include "Ui/Dialogs.h"
++#include "Ui/PopupMenu.h"
++#include <functional>
++
++namespace fz::selftest::kit {
++
++// Clicks a toolbar button by its icon name; false when it isn't there or is greyed out.
++bool ClickButton(Panel& p, const std::string& icon) {
++    RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    for (auto& h : p.ui.Hits())
++        if (h.id == "icon:" + icon) {
++            if (!h.enabled) return false;
++            Click(p, { (h.r.l + h.r.r) / 2, (h.r.t + h.r.b) / 2 });
++            return true;
++        }
++    return false;
++}
++
++namespace {
++
++std::string FileText(const std::wstring& p) { std::string t; paths::ReadFile(p, t); return t; }
++
++} // namespace
++
++void AddProjectSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    st.push_back([&] {
++        const std::wstring orig = app().filePath;
++        const Json savedRecent = settings::Root().Get("recent");
++        const std::string savedFolder = settings::Str("folder.projects");
++        const int n0 = CountNodes();
++        auto ctrl = [&](UINT vk, bool shift = false) {
++            if (shift) WithKeys({ VK_CONTROL, VK_SHIFT }, [&] { Key(c, vk); });
++            else WithKeys({ VK_CONTROL }, [&] { Key(c, vk); });
++        };
++        auto rename = [&](const std::string& from, const std::string& to) {
++            if (Node* n = ByName(from)) { n->name = to; app().Changed("Rename"); }
++        };
++
++        // New with unsaved changes: Cancel keeps everything.
++        rename("Health Bar", "Dirty Name");
++        dialogs::g_testUnsaved = (int)dialogs::Unsaved::Cancel;
++        ctrl('N');
++        bool cancelKept = CountNodes() == n0 && ByName("Dirty Name") && app().hist.Dirty();
++
++        // Undo / Redo (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) for a rename.
++        ctrl('Z');
++        bool undo = ByName("Health Bar") && !ByName("Dirty Name");
++        ctrl('Y');
++        bool redo = ByName("Dirty Name") != nullptr;
++        ctrl('Z'); ctrl('Z', true);
++        bool redo2 = ByName("Dirty Name") != nullptr;
++        Check(undo && redo && redo2, "Undo / Redo: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z");
++
++        // New -> Save As: saves to the picked file, then clears.
++        const std::wstring p1 = paths::Join(S.folder, L"project_saveas.fpf"), p2 = paths::Join(S.folder, L"project_save.fpf");
++        DeleteFileW(p1.c_str()); DeleteFileW(p2.c_str());
++        dialogs::g_testUnsaved = (int)dialogs::Unsaved::SaveAs;
++        dialogs::g_testFile = p1;
++        ctrl('N');
++        bool savedAs = paths::Exists(p1) && FileText(p1).find("Dirty Name") != std::string::npos;
++        bool cleared = CountNodes() < n0 && app().ProjectName() == L"Untitled" && !app().hist.Dirty();
++        Check(cancelKept && savedAs && cleared, "New: asks first when there are unsaved changes (Cancel keeps them, Save As saves, then it clears)",
++              std::string(cancelKept ? "" : "cancel ") + (savedAs ? "" : "saveas ") + (cleared ? "" : "cleared"));
++
++        // First Save of an untitled project: asks a name, goes to the projects folder.
++        settings::Set("folder.projects", Json(savedFolder));
++        dialogs::g_testText = L"selftest_first_save";
++        ctrl('S');
++        std::wstring first = paths::Join(app().DefaultFolder(), L"selftest_first_save.fpf");
++        bool firstSave = paths::Exists(first) && app().filePath == first;
++        DeleteFileW(first.c_str());
++
++        // Load Latest from the toolbar's Load menu: p1 is no longer the newest; load it from disk.
++        dialogs::g_testFile = p1;
++        ctrl('O');
++        bool fromDisk = app().filePath == p1 && ByName("Dirty Name") != nullptr && CountNodes() == n0;
++        // Save As (Ctrl+Shift+S) then Save (Ctrl+S) writes to that file.
++        dialogs::g_testFile = p2;
++        ctrl('S', true);
++        rename("Dirty Name", "Saved Name");
++        ctrl('S');
++        bool saveAs = app().filePath == p2 && FileText(p2).find("Saved Name") != std::string::npos && !app().hist.Dirty();
++        bool folderMade = settings::Str("folder.projects") == Narrow(paths::Parent(p2));
++        // New -> Clear discards without saving.
++        rename("Saved Name", "Not Saved");
++        dialogs::g_testUnsaved = (int)dialogs::Unsaved::Clear;
++        ctrl('N');
++        bool clearOk = FileText(p2).find("Not Saved") == std::string::npos && CountNodes() < n0;
++        // Load Latest through the toolbar menu: the newest save, p2.
++        g_menuTestPick = "#latest";
++        bool clicked = ClickButton(w.toolbar, "load");
++        bool latest = clicked && app().filePath == p2 && ByName("Saved Name") != nullptr;
++        // The recent list: newest first, at most 5; a recent entry loads that file.
++        auto recent = settings::RecentFiles();
++        bool recentOk = !recent.empty() && recent.size() <= 5 && _wcsicmp(recent[0].c_str(), p2.c_str()) == 0;
++        g_menuTestPick = Narrow(p1);
++        ClickButton(w.toolbar, "load");
++        bool recentLoads = app().filePath == p1;
++        Check(firstSave, "Save: an untitled project asks a name and goes to the projects folder");
++        Check(fromDisk && saveAs && folderMade, "Save As picks the file and folder (the new default); Save (Ctrl+S) writes there; Load From Disk (Ctrl+O)",
++              std::string(fromDisk ? "" : "fromdisk ") + (saveAs ? "" : "saveas ") + (folderMade ? "" : "folder"));
++        Check(clearOk, "New: Clear discards the changes without saving");
++        Check(latest && recentOk && recentLoads, "Load: Load Latest and the recent saves (newest first, at most 5)",
++              std::string(latest ? "" : "latest ") + (recentOk ? "" : "recent ") + (recentLoads ? "" : "recent-load"));
++
++        // Put everything back: the test project, the user's recent list and projects folder.
++        g_menuTestPick.clear();
++        app().hist.MarkSaved();
++        app().Load(orig);
++        settings::Set("recent", savedRecent);
++        settings::Set("folder.projects", Json(savedFolder));
++        settings::Save();
++        DeleteFileW(p1.c_str()); DeleteFileW(p2.c_str());
++    });
++
++    // Element menu (1.10): folder-based (re-read each time), saved selections show up, each entry
++    // says what it adds, the top line says where, the inserted part is selected, one undo removes it.
++    st.push_back([&] {
++        const std::wstring root = paths::Support(L"Presets\\Elements"), mine = paths::Join(root, L"Selftest");
++        const int n0 = CountNodes();
++        Node* bar = ByName("Health Bar");
++        Node* widget = bar ? bar->parent : nullptr;
++        if (!bar || !widget || widget->level != Level::Widget) { Check(false, "Element menu: Health Bar in a Widget"); return; }
++        const std::string wname = widget->name;
++        // Save the selection as an Element (Element menu -> Save the selection as an Element...).
++        app().SetSelection({ bar });
++        g_menuTestPick = "#save";
++        dialogs::g_testText = L"Selftest/Parts/Test Bar";
++        ClickButton(w.toolbar, "element");
++        app().SetSelection({ widget });
++        g_menuTestPick = "#save";
++        dialogs::g_testText = L"Selftest/Test Widget";
++        ClickButton(w.toolbar, "element");
++        const std::wstring barFile = paths::Join(mine, L"Parts\\Test Bar.fpf"), widFile = paths::Join(mine, L"Test Widget.fpf");
++        bool saved = paths::Exists(barFile) && paths::Exists(widFile);
++
++        // Insert the bar with the Health Bar selected: Components go into its Widget.
++        app().SetSelection({ bar });
++        g_menuTestPick = Narrow(barFile);
++        ClickButton(w.toolbar, "element");
++        auto seen = g_menuTestSeen;
++        bool topLine = !seen.empty() && seen[0].header && seen[0].label.find(Widen(wname)) != std::wstring::npos;
++        const MenuItem* entry = nullptr;
++        for (auto& m : seen) if (m.label == L"Selftest")
++            for (auto& s : m.sub) if (s.label == L"Parts") for (auto& e : s.sub) if (e.label == L"Test Bar") entry = &e;
++        const MenuItem* wentry = nullptr;
++        for (auto& m : seen) if (m.label == L"Selftest") for (auto& s : m.sub) if (s.label == L"Test Widget") wentry = &s;
++        bool says = entry && entry->hint == L"Components" && wentry && wentry->hint == L"a Widget";
++        bool open = false;
++        for (auto& m : seen) if (m.label == L"Open the Elements folder") open = true;
++        Node* added = app().Primary();
++        bool selected = added && added != bar && added->parent && added->parent->name == wname && CountNodes() == n0 + 1;
++        app().Undo();
++        bool oneUndo = CountNodes() == n0;
++        // A Widget Element goes into the UI, with everything inside it; one undo removes all of it.
++        int inside = 0;
++        if (Node* wn = ByName(wname)) app().doc.Walk([&](Node* n) { if (wn->IsAncestorOf(n)) ++inside; });
++        app().SetSelection({ ByName("Health Bar") });
++        g_menuTestPick = Narrow(widFile);
++        ClickButton(w.toolbar, "element");
++        Node* addedW = app().Primary();
++        bool widgetIn = addedW && addedW->level == Level::Widget && addedW->parent && addedW->parent->level == Level::UI &&
++                        CountNodes() == n0 + inside + 1;
++        app().Undo();
++        bool oneUndoW = CountNodes() == n0;
++        Check(saved && entry && wentry && open, "Element menu: folder-based (3 levels), your saved parts show up, \"Open the Elements folder\"",
++              std::string(saved ? "" : "not saved ") + (entry ? "" : "no bar entry ") + (wentry ? "" : "no widget entry ") + (open ? "" : "no open"));
++        Check(says && topLine, "Element menu: each entry says what it adds; the top line says where it goes",
++              seen.empty() ? "no menu" : Narrow(seen[0].label));
++        Check(selected && oneUndo && widgetIn && oneUndoW, "Element menu: the inserted part is selected, and one undo removes all of it",
++              std::string(selected ? "" : "not selected ") + (oneUndo ? "" : "undo ") + (widgetIn ? "" : "widget ") + (oneUndoW ? "" : "undo-widget"));
++        // Remove the test Elements again.
++        DeleteFileW(barFile.c_str()); DeleteFileW(widFile.c_str());
++        RemoveDirectoryW(paths::Join(mine, L"Parts").c_str()); RemoveDirectoryW(mine.c_str());
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestShapes.cpp|new|230|0
+@@ 1|1
++// Self-test steps (--selftest) for shapes and appearance (checklist 1.7): parametric shapes,
++// Copy shape to (plain, mirrored, upside down, turned around), the wave generator and spline,
++// fill / gradients / line on the canvas, the right panel's rows (line width buttons, line ends,
++// path), Opacity with Limit Break, and drop shadow / glows / blend mode on the canvas.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Doc/Document.h"
++#include "Doc/ShapeGen.h"
++#include "Doc/LookFx.h"
++#include "Ui/CanvasPanel.h"
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++bool HitStarts(Panel& p, const std::string& prefix) {
++    RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    for (auto& h : p.ui.Hits()) if (h.id.rfind(prefix, 0) == 0) return true;
++    return false;
++}
++
++int R(COLORREF c) { return GetRValue(c); }
++int G(COLORREF c) { return GetGValue(c); }
++int B(COLORREF c) { return GetBValue(c); }
++
++Shape Square(double l, double t, double r, double b) {
++    Shape s;
++    for (Vec2 p : { Vec2{ l, t }, Vec2{ r, t }, Vec2{ r, b }, Vec2{ l, b } }) { PathPoint q; q.p = p; s.points.push_back(q); }
++    s.closed = true;
++    return s;
++}
++
++} // namespace
++
++void AddShapeSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    // Parametric shapes: every kind is made inside the box and fills it ("keeps the box").
++    st.push_back([&] {
++        const Rect box{ 100, 100, 300, 220 };
++        std::string ids, bad;
++        for (auto& k : shapegen::Kinds()) {
++            ids += std::string(k.id) + " ";
++            Shape s;
++            shapegen::Params p;
++            if (!shapegen::Make(s, k.id, box, p) || s.points.size() < 2) { bad += std::string(k.id) + "(none) "; continue; }
++            Rect b = s.Bounds();
++            bool inside = b.l >= box.l - 0.5 && b.t >= box.t - 0.5 && b.r <= box.r + 0.5 && b.b <= box.b + 0.5;
++            // Fills the box along at least one side (a circle or square centres in a wide box; a star's tips
++            // or a C shape's gap need not touch every edge).
++            bool line = std::string(k.id) == "line" || std::string(k.id) == "curve";
++            bool wide = (std::fabs(b.W() - box.W()) < 0.5 || std::fabs(b.H() - box.H()) < 0.5) && (line || (b.W() > box.W() * 0.5 && b.H() > box.H() * 0.5));
++            if (!inside || !wide) {
++                char d[96];
++                snprintf(d, sizeof d, "%s(%.0f,%.0f-%.0f,%.0f) ", k.id, b.l, b.t, b.r, b.b);
++                bad += d;
++            }
++        }
++        const char* want[] = { "square", "rectangle", "rounded", "squircle", "recle", "oval", "circle", "star", "cs.dr", "cs.dl",
++                               "cs.ul", "cs.ur", "parallelogram", "chevron", "hexagon", "arcband", "ring", "line", "curve" };
++        for (const char* k : want) if (ids.find(std::string(k) + " ") == std::string::npos) bad += std::string("missing:") + k + " ";
++        // Star: 3-100 points, inner size 0.1-0.95.
++        Shape star;
++        shapegen::Params sp; sp.points = 100; sp.inner = 0.1;
++        shapegen::Make(star, "star", box, sp);
++        Shape star3;
++        sp.points = 3; sp.inner = 0.95;
++        shapegen::Make(star3, "star", box, sp);
++        bool stars = star.points.size() == 200 && star3.points.size() == 6;
++        Check(bad.empty() && stars, "Parametric shapes: every kind, made inside its box (the box is kept); star 3-100 points",
++              bad + (stars ? "" : "star points " + std::to_string(star.points.size()) + "/" + std::to_string(star3.points.size())));
++    });
++
++    // Copy shape to...: the target keeps its colour, its Component and its top-left corner.
++    st.push_back([&] {
++        Shape from;
++        for (Vec2 p : { Vec2{ 0, 0 }, Vec2{ 100, 0 }, Vec2{ 0, 50 } }) { PathPoint q; q.p = p; from.points.push_back(q); }
++        from.closed = true;
++        auto test = [&](shapegen::CopyMode m, Vec2 wantCorner) {
++            Shape to = Square(500, 500, 540, 540);
++            to.fill = Color::Rgb(0x123456);
++            shapegen::CopyOutline(from, to, m);
++            Rect b = to.Bounds();
++            bool corner = false;   // where the right angle went (relative to the top-left corner)
++            for (auto& p : to.points) if (std::fabs(p.p.x - (500 + wantCorner.x)) < 0.01 && std::fabs(p.p.y - (500 + wantCorner.y)) < 0.01) corner = true;
++            return std::fabs(b.l - 500) < 0.01 && std::fabs(b.t - 500) < 0.01 && to.fill.ToHex() == Color::Rgb(0x123456).ToHex() && corner && to.points.size() == 3;
++        };
++        bool plain = test(shapegen::CopyMode::Plain, { 0, 0 });
++        bool mirrored = test(shapegen::CopyMode::Mirrored, { 100, 0 });
++        bool upside = test(shapegen::CopyMode::UpsideDown, { 0, 50 });
++        bool turned = test(shapegen::CopyMode::TurnedAround, { 100, 50 });
++        Check(plain && mirrored && upside && turned, "Copy shape to / mirrored / upside down / turned around: keeps colour and top-left corner",
++              std::string(plain ? "" : "plain ") + (mirrored ? "" : "mirrored ") + (upside ? "" : "upside ") + (turned ? "" : "turned"));
++    });
++
++    // Wave generator and spline through points.
++    st.push_back([&] {
++        const Rect box{ 0, 0, 400, 100 };
++        shapegen::Wave wv;
++        Shape a, b, s1, s2, straight;
++        shapegen::MakeWave(a, box, wv);
++        wv.amplitude = 30;
++        shapegen::MakeWave(b, box, wv);
++        wv.seed = 7;
++        shapegen::MakeWave(s1, box, wv);
++        wv.seed = 8;
++        shapegen::MakeWave(s2, box, wv);
++        wv.seed = 0; wv.curved = false;
++        shapegen::MakeWave(straight, box, wv);
++        bool spans = a.points.size() > 4 && std::fabs(a.Bounds().l - box.l) < 1 && std::fabs(a.Bounds().r - box.r) < 1;
++        bool amp = b.Bounds().H() > a.Bounds().H() + 20;
++        bool seeded = s1.points.size() == s2.points.size() && s1.points.size() > 0 && Dist(s1.points[2].p, s2.points[2].p) > 0.01;
++        bool curvedHandles = false, straightNone = true;
++        for (auto& p : b.points) if (p.out.Len() > 0.01) curvedHandles = true;
++        for (auto& p : straight.points) if (p.out.Len() > 0.01 || p.in.Len() > 0.01) straightNone = false;
++        std::vector<Vec2> pts{ { 0, 0 }, { 50, 40 }, { 120, 10 }, { 200, 60 } };
++        Shape open, closed;
++        shapegen::SplineThrough(open, pts, false);
++        shapegen::SplineThrough(closed, pts, true);
++        bool through = open.points.size() == pts.size() && !open.closed && closed.closed;
++        for (size_t i = 0; through && i < pts.size(); ++i) through = Dist(open.points[i].p, pts[i]) < 1e-6;
++        bool smooth = open.points.size() > 2 && open.points[1].out.Len() > 0.01;
++        Check(spans && amp && seeded && curvedHandles && straightNone, "Wave generator: amplitude, seeded random, curved or straight",
++              std::string(spans ? "" : "span ") + (amp ? "" : "amplitude ") + (seeded ? "" : "seed ") + (curvedHandles ? "" : "curved ") + (straightNone ? "" : "straight"));
++        Check(through && smooth, "Spline through points (open or closed)");
++    });
++
++    // On the canvas: fill on/off and colour, linear and radial gradients with several stops, the line.
++    st.push_back([&] {
++        Options keep = app().opt;
++        app().opt.solo = false;
++        int n0 = CountNodes();
++        Node* ui = nullptr;
++        app().doc.Walk([&](Node* n) { if (!ui && n->level == Level::UI) ui = n; });
++        Node* wid = app().doc.Create(Level::Widget, ui, -1, "Look Test");
++        Node* sq = app().doc.Create(Level::Component, wid, -1, "Look Square");
++        sq->shape = std::make_unique<Shape>(Square(1300, 300, 1500, 500));
++        sq->shape->fill = Color::Rgb(0xFF0000);
++        sq->shape->fillOn = true;
++        sq->shape->strokeOn = false;
++        const std::string id = sq->id;
++        app().Changed("Look test");
++        app().SelectNone();
++        c.ResetView();
++        auto S_ = [&]() { return app().doc.Find(id); };
++        auto px = [&](double x, double y) { return PixelAt(c, W(x, y)); };
++        COLORREF red = px(1400, 400);
++        S_()->shape->fillOn = false;
++        COLORREF off = px(1400, 400);
++        S_()->shape->fillOn = true;
++        S_()->shape->gradient.type = GradientType::Linear;
++        S_()->shape->gradient.from = { 0, 0.5 }; S_()->shape->gradient.to = { 1, 0.5 };
++        S_()->shape->gradient.stops = { { 0, Color::Rgb(0xFF0000), 1 }, { 0.5, Color::Rgb(0x00FF00), 1 }, { 1, Color::Rgb(0x0000FF), 1 } };
++        COLORREF gl = px(1305, 400), gm = px(1400, 400), gr = px(1495, 400);
++        S_()->shape->gradient.type = GradientType::Radial;
++        S_()->shape->gradient.from = { 0.5, 0.5 }; S_()->shape->gradient.to = { 1, 0.5 };
++        COLORREF rc = px(1400, 400), re = px(1495, 400);
++        S_()->shape->gradient.type = GradientType::None;
++        S_()->shape->strokeOn = true; S_()->shape->stroke = Color::Rgb(0x00FF00); S_()->shape->strokeWidth = 8;
++        COLORREF line = px(1300, 400);
++        bool fillOk = R(red) > 200 && G(red) < 60 && !(R(off) > 200 && G(off) < 60);
++        bool linear = R(gl) > 180 && G(gm) > 180 && B(gr) > 180;
++        bool radial = R(rc) > 180 && B(re) > 120;
++        bool lineOk = G(line) > 180 && R(line) < 80;
++        Check(fillOk, "Fill colour; fill on/off");
++        Check(linear && radial, "Linear and radial gradients with several stops");
++        Check(lineOk, "Line colour and width on the canvas");
++
++        // The right panel: line width buttons 1/2/3/5/8 px, line ends, path (Region / Stroke).
++        app().SetSelection({ S_() });
++        bool showProps = w.props.showOptions;
++        w.props.showOptions = false;
++        std::string missing;
++        for (const char* b : { "btn:1 px", "btn:2 px", "btn:3 px", "btn:5 px", "btn:8 px", "dd:Line ends", "dd:Path", "dd:Gradient" })
++            if (!HitStarts(w.props, b)) missing += std::string(b) + " ";
++        Check(missing.empty(), "Right panel: line width 1/2/3/5/8 px buttons, line ends, path, gradient", missing);
++
++        // Opacity multiplied down the chain; Limit Break only shown while what holds it is below 100.
++        bool noBreakRow = !HitStarts(w.props, "chk:Limit Break");
++        app().doc.Find(wid->id)->PutProp("opacity", "50");
++        S_()->PutProp("opacity", "80");
++        double chained = EffectiveOpacity(S_());
++        bool breakRow = HitStarts(w.props, "chk:Limit Break");
++        S_()->PutProp("opacity.break", "1");
++        double broken = EffectiveOpacity(S_());
++        Check(std::fabs(chained - 0.4) < 1e-9 && std::fabs(broken - 0.8) < 1e-9 && noBreakRow && breakRow,
++              "Opacity multiplied down the chain; Limit Break (only shown below 100) ignores what holds it",
++              std::to_string(chained) + " / " + std::to_string(broken) + (noBreakRow ? "" : " row-too-early") + (breakRow ? "" : " no-row"));
++        S_()->PutProp("opacity.break", "");
++        S_()->PutProp("opacity", "");
++        app().doc.Find(wid->id)->PutProp("opacity", "");
++
++        // Drop shadow, outer and inner glow and blend mode: rows in the panel, drawn on the canvas.
++        S_()->shape->strokeOn = false;
++        S_()->shape->fill = Color::Rgb(0x2050A0);
++        app().SelectNone();   // no selection handles in the way
++        COLORREF outS = px(1400, 507), outG = px(1294, 300 + 60), inG = px(1305, 360), mid = px(1400, 400);
++        S_()->PutProp("shadow", "1"); S_()->PutProp("shadow.size", "10"); S_()->PutProp("shadow.color", "#FF0000");
++        COLORREF outS2 = px(1400, 507);
++        S_()->PutProp("glow.outer", "1"); S_()->PutProp("glow.outer.color", "#FFFF00"); S_()->PutProp("glow.outer.size", "10");
++        COLORREF outG2 = px(1294, 300 + 60);
++        S_()->PutProp("glow.inner", "1"); S_()->PutProp("glow.inner.color", "#FFFFFF"); S_()->PutProp("glow.inner.size", "8");
++        COLORREF inG2 = px(1305, 360), mid2 = px(1400, 400);
++        Shot("look_fx");
++        app().SetSelection({ S_() });
++        look::Fx fxNow = look::Read([&](const std::string& k) { return S_()->Prop(k); });
++        S_()->PutProp("blend", "ADD");
++        COLORREF added = px(1400, 400);
++        std::string rows;
++        for (const char* b : { "dd:Blend mode", "chk:Drop shadow", "sld:Shadow size", "chk:Outer glow", "sld:Outer glow size", "chk:Inner glow", "sld:Inner glow size" })
++            if (!HitStarts(w.props, b)) rows += std::string(b) + " ";
++        bool shadowDrawn = outS2 != outS, outerDrawn = outG2 != outG, innerDrawn = inG2 != inG && mid2 == mid;
++        bool blendDrawn = added != mid2;
++        char d[160];
++        snprintf(d, sizeof d, "fx %d%d%d shadow %06lX->%06lX outer %06lX->%06lX inner %06lX->%06lX mid %06lX/%06lX add %06lX %s",
++                 (int)fxNow.shadow, (int)fxNow.outer, (int)fxNow.inner, (unsigned long)outS, (unsigned long)outS2, (unsigned long)outG, (unsigned long)outG2, (unsigned long)inG, (unsigned long)inG2,
++                 (unsigned long)mid, (unsigned long)mid2, (unsigned long)added, rows.c_str());
++        Check(rows.empty() && shadowDrawn && outerDrawn && innerDrawn && blendDrawn,
++              "Blend modes, drop shadow, inner and outer glow: Component settings, drawn on the canvas", d);
++        w.props.showOptions = showProps;
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        app().opt = keep;
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestStretch.cpp|new|187|0
+@@ 1|1
++// Self-test steps (--selftest) for the Stretch tool and copy / paste (checklist 1.3):
++// resize by a handle, a Window stretching everything in it, per-line stretch modes
++// (and the corners they give the game), and Ctrl+C / Ctrl+V with Paste greyed out.
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Text.h"
++#include "Export/Layout/LineStretch.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/Cursors.h"
++#include "Ui/PopupMenu.h"
++#include <cmath>
++#include <set>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++// A Component with a closed shape through the given points (one undo step with the caller's Changed).
++Node* MakeShape(Node* holder, const std::string& name, std::initializer_list<Vec2> pts) {
++    Node* n = app().doc.Create(Level::Component, holder, -1, name);
++    n->shape = std::make_unique<Shape>();
++    for (Vec2 p : pts) { PathPoint q; q.p = p; n->shape->points.push_back(q); }
++    n->shape->closed = true;
++    return n;
++}
++
++} // namespace
++
++void AddStretchSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    // Resize a shape or bar by a handle; its bar path follows; one undo step.
++    st.push_back([&] {
++        Node* bar = ByName("Health Bar");
++        if (!bar) { Check(false, "Stretch: Health Bar in the test project"); return; }
++        const std::string bid = bar->id;
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        c.ResetView();
++        app().selected = { bid };
++        app().SetTool(ToolId::Stretch);
++        Rect b0 = c.NodeBounds(app().doc.Find(bid));
++        double my = (b0.t + b0.b) / 2;
++        Vec2 end0 = app().doc.Find(bid)->shape->barPath.back();
++        Drag(c, W(b0.r, my), W(b0.r + 100, my));
++        Rect b1 = c.NodeBounds(app().doc.Find(bid));
++        Vec2 end1 = app().doc.Find(bid)->shape->barPath.back();
++        bool wider = std::fabs(b1.W() - (b0.W() + 100)) < 3 && std::fabs(b1.H() - b0.H()) < 0.5;
++        bool pathFollows = end1.x > end0.x + 80;
++        app().Undo();
++        Rect b2 = c.NodeBounds(app().doc.Find(bid));
++        bool undone = std::fabs(b2.W() - b0.W()) < 0.01;
++        Check(wider && pathFollows && undone, "Stretch: drag a handle to resize a bar (its path follows), one undo step",
++              std::to_string((int)b0.W()) + " -> " + std::to_string((int)b1.W()) + " -> " + std::to_string((int)b2.W()));
++        app().opt = keep;
++    });
++
++    // A Window selected: a click inside keeps the Window, and a handle stretches all its shapes.
++    st.push_back([&] {
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        int n0 = CountNodes();
++        Node* ui = nullptr;
++        app().doc.Walk([&](Node* n) { if (!ui && n->level == Level::UI) ui = n; });
++        if (!ui) { Check(false, "Stretch: a UI in the test project"); return; }
++        Node* win = app().doc.Create(Level::Window, ui, -1, "Stretch Window");
++        Node* wid = app().doc.Create(Level::Widget, win, -1, "Stretch Widget");
++        Node* a = MakeShape(wid, "Left Part", { { 1300, 300 }, { 1400, 300 }, { 1400, 400 }, { 1300, 400 } });
++        Node* b = MakeShape(wid, "Right Part", { { 1450, 300 }, { 1550, 300 }, { 1550, 400 }, { 1450, 400 } });
++        const std::string wn = win->id, an = a->id, bn = b->id;
++        app().Changed("Test window");
++        app().selected = { wn };
++        app().SetTool(ToolId::Stretch);
++        Click(c, W(1350, 350));                                  // inside: the Window stays selected
++        bool keptWindow = app().Primary() && app().Primary()->id == wn;
++        Rect wb = c.NodeBounds(app().doc.Find(wn));
++        Drag(c, W(wb.r, (wb.t + wb.b) / 2), W(wb.r + 125, (wb.t + wb.b) / 2));
++        Rect ra = Bounds(app().doc.Find(an)), rb = Bounds(app().doc.Find(bn));
++        bool both = std::fabs(ra.W() - 150) < 3 && std::fabs(rb.W() - 150) < 3 && std::fabs(rb.r - 1675) < 3;
++        Check(keptWindow && both, "Stretch: with a Window selected, a click inside keeps it and all its shapes stretch at once",
++              std::string(keptWindow ? "" : "selection changed ") + std::to_string((int)ra.W()) + " / " + std::to_string((int)rb.W()));
++
++        // Per-line stretch modes: click a line, pick from the menu at the pointer; Shift = several.
++        Node* tab = MakeShape(app().doc.Find(wid->id), "Tab",
++                              { { 1300, 500 }, { 1360, 500 }, { 1440, 500 }, { 1500, 500 }, { 1500, 600 }, { 1300, 600 } });
++        const std::string tn = tab->id;
++        app().Changed("Test tab");
++        app().selected = { tn };
++        g_menuTestPick = "horizontal";
++        Click(c, W(1375, 500));                                  // line 1 (top middle part; not on a handle)
++        std::string one = app().doc.Find(tn)->Prop("stretch.lines");
++        g_menuTestPick = "both.exclusive";
++        Click(c, W(1500, 575));                                  // line 3 (the right side, upright)
++        std::string two = app().doc.Find(tn)->Prop("stretch.lines");
++        std::wstring m1;
++        bool got1 = sx::LineStretchMargins(*app().doc.Find(tn), m1);
++        g_menuTestPick = "horizontal";
++        WithKeys({ VK_SHIFT }, [&] { Click(c, W(1470, 500)); });  // line 2 with Shift: several at once
++        std::wstring m2;
++        sx::LineStretchMargins(*app().doc.Find(tn), m2);
++        Check(one == "1=horizontal" && two == "1=horizontal;3=both.exclusive",
++              "Stretch: click a line and pick its mode from the menu at the pointer", one + " | " + two);
++        Check(got1 && m1 == L"60,1,60,1" && m2 == L"60,1,1,1",
++              "Stretch: line modes give the game's stretch corners; lines on the same axis adapt together",
++              Narrow(m1) + " then " + Narrow(m2));
++        g_menuTestPick.clear();
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        app().opt = keep;
++    });
++
++    // Copy / paste: Ctrl+C / Ctrl+V, a Widget copies everything inside it; Paste greyed out when empty.
++    st.push_back([&] {
++        app().SetTool(ToolId::Select);
++        auto& clip = SelfTestAccess::Clip(app());
++        auto saved = clip;
++        clip.clear();
++        app().Refresh();
++        RedrawWindow(w.toolbar.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        bool greyed = false, found = false;
++        for (auto& h : w.toolbar.ui.Hits()) if (h.id == "icon:paste") { found = true; greyed = !h.enabled; }
++        int n0 = CountNodes();
++        Node* widget = nullptr;
++        app().doc.Walk([&](Node* n) { if (!widget && n->level == Level::Widget && !n->children.empty()) widget = n; });
++        int inside = 0;
++        if (widget) app().doc.Walk([&](Node* n) { if (widget->IsAncestorOf(n)) ++inside; });
++        app().selected = { widget ? widget->id : "" };
++        Mouse(c, WM_MOUSEMOVE, W(960, 540));
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'C'); });
++        RedrawWindow(w.toolbar.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        bool enabledNow = false;
++        for (auto& h : w.toolbar.ui.Hits()) if (h.id == "icon:paste") enabledNow = h.enabled;
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'V'); });
++        int added = CountNodes() - n0;
++        Check(found && greyed && enabledNow, "Paste is greyed out while the Formalize clipboard is empty",
++              std::string(found ? "" : "no paste button ") + (greyed ? "" : "not greyed ") + (enabledNow ? "" : "not enabled after copy"));
++        Check(widget && added == inside + 1, "Ctrl+C / Ctrl+V: copying a Widget copies everything inside it",
++              std::to_string(added) + " added, " + std::to_string(inside + 1) + " expected");
++        app().Undo();
++        clip = saved;
++    });
++
++    // The cursor shows what the next click will do: one drawn cursor per kind, picked by tool and target.
++    st.push_back([&] {
++        std::set<HCURSOR> seen;
++        bool allDrawn = true;
++        for (int k = 0; k < (int)CursorKind::Count; ++k) {
++            HCURSOR h = cursors::Get((CursorKind)k);
++            if (!h) allDrawn = false;
++            seen.insert(h);
++        }
++        Check(allDrawn && (int)seen.size() == (int)CursorKind::Count, "Cursors: a drawn cursor for every interaction",
++              std::to_string(seen.size()) + " of " + std::to_string((int)CursorKind::Count));
++        Node* bar = ByName("Health Bar");
++        if (!bar) return;
++        c.ResetView();
++        Rect b = c.NodeBounds(bar);
++        auto is = [&](Vec2 world, CursorKind k) { return SelfTestAccess::CursorAt(c, W(world.x, world.y)) == cursors::Get(k); };
++        std::string bad;
++        app().SelectNone();
++        app().SetTool(ToolId::Select);
++        if (!is({ (b.l + b.r) / 2, (b.t + b.b) / 2 }, CursorKind::Move)) bad += "select-over-bar ";
++        app().selected = { bar->id };
++        if (!is({ b.r, (b.t + b.b) / 2 }, CursorKind::ResizeEW)) bad += "resize-handle ";
++        app().SetTool(ToolId::Navigate);
++        if (!is({ 200, 1000 }, CursorKind::Pan)) bad += "navigate ";
++        app().SetTool(ToolId::Pathing);
++        if (!is({ b.l, (b.t + b.b) / 2 }, CursorKind::PathStart)) bad += "pathing ";
++        app().SetTool(ToolId::Draw);
++        Vec2 corner = bar->shape->points[1].p;
++        Mouse(c, WM_MOUSEMOVE, W(corner.x, corner.y));
++        if (!is(corner, CursorKind::MovePoint)) bad += "draw-point ";
++        app().SetTool(ToolId::Stretch);
++        if (!is({ b.r, b.b }, CursorKind::ResizeNWSE)) {
++            HCURSOR got = SelfTestAccess::CursorAt(c, W(b.r, b.b));
++            int kind = -1;
++            for (int k = 0; k < (int)CursorKind::Count; ++k) if (cursors::Get((CursorKind)k) == got) kind = k;
++            bad += "stretch-corner(got " + std::to_string(kind) + ", primary " + (app().Primary() ? app().Primary()->name : "none") + ") ";
++        }
++        app().SetTool(ToolId::Select);
++        Check(bad.empty(), "Cursors: the cursor shows what the next click will do (tool and what is under the pointer)", bad);
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestTools.cpp|new|389|0
+@@ 1|1
++// More self-test steps (--selftest): canvas navigation, snapping, and the Draw tool's
++// gestures, each through real mouse and key messages (checklist 1.2 and 1.3).
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Text.h"
++#include "Ui/CanvasPanel.h"
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++bool Near(Vec2 a, Vec2 b, double tol = 0.75) { return std::fabs(a.x - b.x) <= tol && std::fabs(a.y - b.y) <= tol; }
++
++// The Component being drawn or the primary selection.
++Node* Selected() {
++    auto sel = app().Selection();
++    return sel.empty() ? nullptr : sel.front();
++}
++
++std::string Pts(const Node* n) {
++    if (!n || !n->shape) return "no shape";
++    std::string s = std::to_string(n->shape->points.size()) + " points:";
++    for (auto& p : n->shape->points) s += " (" + std::to_string((int)p.p.x) + "," + std::to_string((int)p.p.y) + ")";
++    return s + (n->shape->closed ? " closed" : " open");
++}
++
++} // namespace
++
++void AddToolSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    CanvasPanel& c = w.canvas;
++
++    // 1.2 Pan and zoom: wheel, middle-mouse drag, Navigate drag, reset (Ctrl+0).
++    st.push_back([&] {
++        app().SetTool(ToolId::Select);
++        c.ResetView();
++        double z0 = c.zoom;
++        Vec2 at = W(960, 540);
++        float s = c.Scale();
++        POINT sp{ (LONG)std::lround(at.x * s), (LONG)std::lround(at.y * s) };
++        ClientToScreen(c.hwnd(), &sp);
++        SendMessageW(c.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(sp.x, sp.y));
++        bool zoomed = c.zoom > z0 * 1.1;
++        Vec2 a{ 400, 300 }, b{ 460, 340 };
++        Vec2 o1 = c.offset;
++        Mouse(c, WM_MOUSEMOVE, a);
++        Mouse(c, WM_MBUTTONDOWN, a, MK_MBUTTON);
++        Mouse(c, WM_MOUSEMOVE, b, MK_MBUTTON);
++        Mouse(c, WM_MBUTTONUP, b);
++        bool middle = Near(c.offset - o1, b - a, 1.5);
++        app().SetTool(ToolId::Navigate);
++        Vec2 o2 = c.offset;
++        Drag(c, a, b);
++        bool nav = Near(c.offset - o2, b - a, 1.5);
++        app().SetTool(ToolId::Select);
++        WithKeys({ VK_CONTROL }, [&] { Key(c, '0'); });
++        bool reset = std::fabs(c.zoom - z0) < 1e-9;
++        Check(zoomed && middle && nav && reset, "Canvas: wheel zooms, middle mouse and Navigate pan, Ctrl+0 resets",
++              std::string(zoomed ? "" : "no zoom ") + (middle ? "" : "no middle pan ") + (nav ? "" : "no Navigate pan ") + (reset ? "" : "no reset"));
++    });
++
++    // 1.2 Snapping: "+" marks within 3 screen px, Shift = free, separate width/height with link, 0 = off, on/off.
++    st.push_back([&] {
++        Options& o = app().opt;
++        Options keep = o;
++        o.snapOn = true; o.snapW = 100; o.snapH = 100; o.snapLink = true; o.snapTolerance = 3;   // marks far apart at any zoom
++        double px = 1.0 / c.zoom;                       // one screen pixel in world units
++        bool closeBy = Near(c.Snap({ 100 + 2 * px, 200 - 2 * px }, 0), { 100, 200 }, 1e-6);
++        Vec2 far0{ 100 + 4.5 * px, 200 };
++        bool farAway = Near(c.Snap(far0, 0), far0, 1e-6);
++        bool shift = Near(c.Snap({ 100 + 2 * px, 200 }, (int)Mods::Shift), { 100 + 2 * px, 200 }, 1e-6);
++        o.snapLink = false; o.snapH = 250;
++        bool sepY = Near(c.Snap({ 100, 250 + 2 * px }, 0), { 100, 250 }, 1e-6);
++        bool notOnY = std::fabs(c.Snap({ 100, 125 + 2 * px }, 0).y - (125 + 2 * px)) < 1e-6;
++        o.snapW = 0;
++        bool zeroOff = std::fabs(c.Snap({ 100 + 2 * px, 250 }, 0).x - (100 + 2 * px)) < 1e-6;
++        o.snapW = 100; o.snapOn = false;
++        bool off = Near(c.Snap({ 100 + 2 * px, 200 }, 0), { 100 + 2 * px, 200 }, 1e-6);
++        o = keep;
++        Check(closeBy && farAway && shift, "Snap: to a \"+\" within 3 px, not further, Shift turns it off",
++              std::string(closeBy ? "" : "near ") + (farAway ? "" : "far ") + (shift ? "" : "shift"));
++        Check(sepY && notOnY && zeroOff && off, "Snap: separate width and height, 0 = off, Grid Snap off",
++              std::string(sepY ? "" : "sepY ") + (notOnY ? "" : "notOnY ") + (zeroOff ? "" : "zeroOff ") + (off ? "" : "off"));
++    });
++
++    // 1.3 Draw: drag = smooth point with matching handles, near-level is made level, Ctrl+Z
++    // takes back the last point, double-click ends an open Stroke, the gesture is one undo step.
++    st.push_back([&] {
++        c.ResetView();
++        app().SelectNone();
++        app().SetTool(ToolId::Draw);
++        int n0 = CountNodes();
++        Drag(c, W(1300, 200), W(1340, 200));            // smooth first point, handle 40 to the right
++        Click(c, W(1400, 203));                         // 3 px off level over 100: made level
++        Click(c, W(1450, 300));
++        Node* d = Selected();
++        size_t three = d && d->shape ? d->shape->points.size() : 0;
++        WithKeys({ VK_CONTROL }, [&] { Key(c, 'Z'); });
++        size_t two = d && d->shape ? d->shape->points.size() : 0;
++        Click(c, W(1450, 300));
++        Mouse(c, WM_LBUTTONDBLCLK, W(1450, 300), MK_LBUTTON);
++        Mouse(c, WM_LBUTTONUP, W(1450, 300));
++        d = ByName(d ? d->name : "");
++        bool smooth = false, level = false, open = false;
++        std::string detail = Pts(d);
++        if (d && d->shape && d->shape->points.size() == 3) {
++            const auto& p = d->shape->points;
++            smooth = p[0].type == PointType::Smooth && p[0].out.Len() > 20 && Near(p[0].in, p[0].out * -1.0, 0.01);
++            level = std::fabs(p[1].p.y - p[0].p.y) < 1e-6;
++            open = !d->shape->closed;
++        }
++        Check(three == 3 && two == 2, "Draw: Ctrl+Z while drawing takes back the last point",
++              std::to_string(three) + " then " + std::to_string(two));
++        Check(smooth, "Draw: click-drag makes a smooth point with matching handles", detail);
++        Check(level, "Draw: almost level is made exactly level", detail);
++        Check(open, "Draw: double-click ends an open Stroke", detail);
++        app().Undo();
++        Check(CountNodes() == n0, "Draw: the whole drawing is one undo step", std::to_string(CountNodes()) + " vs " + std::to_string(n0));
++    });
++
++    // 1.3 Draw: Shift keeps the free angle; a line needs 2 points and a Region 3.
++    st.push_back([&] {
++        app().SelectNone();
++        app().SetTool(ToolId::Draw);
++        int n0 = CountNodes();
++        Click(c, W(1300, 400));
++        WithKeys({ VK_SHIFT }, [&] { Click(c, W(1400, 403)); });
++        Node* d = Selected();
++        bool free = d && d->shape && d->shape->points.size() == 2 && std::fabs(d->shape->points[1].p.y - 403) < 1.5 && d->shape->points[1].p.y > 401.5;
++        Click(c, W(1300, 400));                       // the first point again with only 2 points: no Region
++        bool notClosed = d && d->shape && !d->shape->closed;
++        Key(c, VK_ESCAPE);
++        Key(c, VK_ESCAPE);
++        int afterLine = CountNodes();
++        app().SelectNone();
++        Click(c, W(1300, 500));
++        Key(c, VK_RETURN);                            // one point: not a line
++        int afterOne = CountNodes();
++        Check(free, "Draw: Shift keeps a free angle", Pts(d));
++        Check(notClosed, "Draw: a Region needs 3 points", Pts(d));
++        Check(afterOne == afterLine, "Draw: a line needs 2 points (one point is dropped)",
++              std::to_string(afterOne) + " vs " + std::to_string(afterLine));
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++    });
++
++    // 1.3 Draw, editing an existing shape: each gesture through real clicks, each one undo step.
++    st.push_back([&] {
++        Options keep = app().opt;
++        app().opt.snapOn = false;                      // exact positions for the checks
++        app().SelectNone();
++        app().SetTool(ToolId::Draw);
++        int n0 = CountNodes();
++        Click(c, W(1300, 600)); Click(c, W(1500, 600)); Click(c, W(1500, 760)); Click(c, W(1300, 600));
++        Node* d = Selected();
++        if (!d || !d->shape || !d->shape->closed || d->shape->points.size() != 3) {
++            Check(false, "Draw editing: test Region drawn", Pts(d));
++            app().opt = keep;
++            return;
++        }
++        // Undo rebuilds the nodes: always look the Region up again by its ID.
++        const std::string rid = d->id;
++        auto R = [&]() -> Node* { Node* n = app().doc.Find(rid); return n && n->shape ? n : nullptr; };
++        auto N = [&]() { return R() ? R()->shape->points.size() : (size_t)0; };
++        auto T = [&](int i) { return R() && i >= 0 && i < (int)N() ? R()->shape->points[(size_t)i].type : PointType::Corner; };
++        auto at = [&](double x, double y) {
++            for (size_t i = 0; i < N(); ++i) if (Near(R()->shape->points[i].p, { x, y }, 2.5)) return (int)i;
++            return -1;
++        };
++
++        // Drag a point; undo puts it back in one step.
++        Drag(c, W(1500, 600), W(1540, 620));
++        bool dragged = at(1540, 620) >= 0;
++        app().Undo();
++        bool undone = at(1500, 600) >= 0 && N() == 3;
++        Check(dragged && undone, "Draw editing: drag a point; one undo step puts it back", Pts(R()));
++
++        // Click the outline: a point is added and the shape keeps its outline.
++        Rect b0 = Bounds(R());
++        Click(c, W(1400, 600));
++        Rect b1 = Bounds(R());
++        bool added = N() == 4 && at(1400, 600) >= 0 &&
++                     std::fabs(b0.l - b1.l) < 1e-6 && std::fabs(b0.r - b1.r) < 1e-6 &&
++                     std::fabs(b0.t - b1.t) < 1e-6 && std::fabs(b0.b - b1.b) < 1e-6;
++        Check(added, "Draw editing: clicking the outline adds a point without changing the shape", Pts(R()));
++
++        // Alt+click: corner <-> smooth. Right-click: cycles the point type.
++        int corner = at(1500, 760);
++        PointType before = corner >= 0 ? T(corner) : PointType::Corner;
++        WithKeys({ VK_MENU }, [&] { Click(c, W(1500, 760)); });
++        bool altSmooth = corner >= 0 && T(corner) == PointType::Smooth && before == PointType::Corner;
++        app().Undo();
++        bool altUndo = corner >= 0 && T(corner) == PointType::Corner;
++        Mouse(c, WM_MOUSEMOVE, W(1500, 760));
++        Mouse(c, WM_RBUTTONDOWN, W(1500, 760), MK_RBUTTON);
++        Mouse(c, WM_RBUTTONUP, W(1500, 760));
++        bool cycled = corner >= 0 && T(corner) != PointType::Corner;
++        app().Undo();
++        Check(altSmooth && altUndo, "Draw editing: Alt+click switches corner / smooth");
++        Check(cycled, "Draw editing: right-click cycles the point type");
++
++        // Shift+click several points, arrows nudge (Shift = 10), Delete removes them.
++        Click(c, W(1300, 600));
++        WithKeys({ VK_SHIFT }, [&] { Click(c, W(1500, 760)); });
++        size_t picked = app().selPoints.size();
++        Key(c, VK_RIGHT);
++        WithKeys({ VK_SHIFT }, [&] { Key(c, VK_RIGHT); });
++        bool nudged = at(1311, 600) >= 0 && at(1511, 760) >= 0 && at(1500, 600) >= 0;
++        Check(picked == 2 && nudged, "Draw editing: Shift+click picks several; arrows nudge, Shift = 10",
++              std::to_string(picked) + " picked; " + Pts(R()));
++        app().Undo(); app().Undo();
++        Key(c, VK_ESCAPE);
++        Click(c, W(1400, 600));
++        Key(c, VK_DELETE);
++        bool deleted = N() == 3 && at(1400, 600) < 0;
++        app().Undo();
++        WithKeys({ VK_CONTROL, VK_MENU }, [&] { Click(c, W(1400, 600)); });
++        bool ctrlAltDeleted = N() == 3 && at(1400, 600) < 0;
++        Check(deleted && ctrlAltDeleted, "Draw editing: Delete or Ctrl+Alt+click removes a point", Pts(R()));
++
++        // A click that wobbles a little is still a click (corner, no handles).
++        app().SelectNone();
++        Mouse(c, WM_MOUSEMOVE, W(1300, 850));
++        Mouse(c, WM_LBUTTONDOWN, W(1300, 850), MK_LBUTTON);
++        Mouse(c, WM_LBUTTONUP, W(1300, 850));
++        Vec2 q = W(1400, 850);
++        Mouse(c, WM_MOUSEMOVE, q);
++        Mouse(c, WM_LBUTTONDOWN, q, MK_LBUTTON);
++        Mouse(c, WM_MOUSEMOVE, q + Vec2{ 2, 1 }, MK_LBUTTON);
++        Mouse(c, WM_LBUTTONUP, q + Vec2{ 2, 1 });
++        Node* wob = Selected();
++        const std::string wid = wob ? wob->id : "";
++        bool still = wob && wob->shape && wob->shape->points.size() == 2 &&
++                     wob->shape->points[1].type == PointType::Corner && wob->shape->points[1].out.Len() < 1e-9;
++        Check(still, "Draw: a small wobble during a click is ignored", Pts(wob));
++
++        // Click an end of an open shape to continue it.
++        Key(c, VK_RETURN);
++        Click(c, W(1400, 850));
++        Click(c, W(1450, 900));
++        Key(c, VK_RETURN);
++        wob = app().doc.Find(wid);
++        Check(wob && wob->shape && wob->shape->points.size() == 3 && !wob->shape->closed,
++              "Draw editing: click an end of an open shape to continue it", Pts(wob));
++
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        app().opt = keep;
++    });
++
++    // 1.3 Draw: Alt+drag, Ctrl = move only, Delete with several points, keys while placing,
++    // and where a new shape goes.
++    st.push_back([&] {
++        Options keep = app().opt;
++        app().opt.snapOn = false;
++        app().SelectNone();
++        app().SetTool(ToolId::Draw);
++        int n0 = CountNodes();
++        Click(c, W(1300, 600)); Click(c, W(1500, 600)); Click(c, W(1500, 760)); Click(c, W(1300, 760)); Click(c, W(1300, 600));
++        Node* d0 = Selected();
++        const std::string rid = d0 ? d0->id : "";
++        auto R = [&]() -> Node* { Node* n = app().doc.Find(rid); return n && n->shape ? n : nullptr; };
++        auto N = [&]() { return R() ? R()->shape->points.size() : (size_t)0; };
++        auto at = [&](double x, double y) {
++            for (size_t i = 0; i < N(); ++i) if (Near(R()->shape->points[i].p, { x, y }, 2.5)) return (int)i;
++            return -1;
++        };
++        auto Pt = [&](int i) { return R()->shape->points[(size_t)i]; };
++        if (N() != 4) { Check(false, "Draw editing 2: test Region drawn", Pts(R())); app().opt = keep; return; }
++
++        int k = at(1500, 760);
++        WithKeys({ VK_MENU }, [&] { Drag(c, W(1500, 760), W(1540, 760)); });
++        PathPoint a = Pt(k);
++        bool pulled = a.type == PointType::Smooth && a.out.Len() > 30 && Near(a.in, a.out * -1.0, 0.01);
++        Click(c, W(1500, 760));                              // handles show on the selected point
++        WithKeys({ VK_MENU }, [&] { Drag(c, W(1540, 760), W(1540, 800)); });
++        PathPoint bkn = Pt(k);
++        bool broken = bkn.type == PointType::NonExclusiveCurve && !Near(bkn.in, bkn.out * -1.0, 1.0);
++        Check(pulled && broken, "Draw editing: Alt+drag a point pulls out handles; Alt+drag a handle breaks it",
++              std::string(pulled ? "" : "no handles ") + (broken ? "" : "not broken"));
++
++        WithKeys({ VK_CONTROL }, [&] { Click(c, W(1400, 600)); });
++        bool noAdd = N() == 4;
++        WithKeys({ VK_CONTROL }, [&] { Drag(c, W(1300, 600), W(1320, 610)); });
++        bool ctrlMoved = at(1320, 610) >= 0;
++        Check(noAdd && ctrlMoved, "Draw editing: Ctrl = move only (no new points)", Pts(R()));
++
++        Click(c, W(1400, 600));                                   // a 5th point on the top line
++        Key(c, VK_ESCAPE);
++        Click(c, W(1400, 600));
++        WithKeys({ VK_SHIFT }, [&] { Click(c, W(1300, 760)); });
++        Key(c, VK_DELETE);
++        Check(N() == 3 && at(1400, 600) < 0 && at(1300, 760) < 0, "Draw editing: Delete removes all picked points", Pts(R()));
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++
++        // While placing a point: Shift = 45° handle steps, Alt = break the handle, Space = move the point.
++        auto place = [&](std::initializer_list<int> keys, Vec2 to) {
++            app().SelectNone();
++            Mouse(c, WM_MOUSEMOVE, W(1300, 850));
++            Mouse(c, WM_LBUTTONDOWN, W(1300, 850), MK_LBUTTON);
++            WithKeys(keys, [&] {
++                for (int i = 1; i <= 8; ++i) Mouse(c, WM_MOUSEMOVE, W(1300, 850) + (W(to.x, to.y) - W(1300, 850)) * (i / 8.0), MK_LBUTTON);
++                Mouse(c, WM_LBUTTONUP, W(to.x, to.y));
++            });
++            Node* n = Selected();
++            PathPoint p = n && n->shape && !n->shape->points.empty() ? n->shape->points[0] : PathPoint{};
++            Key(c, VK_ESCAPE); Key(c, VK_ESCAPE);
++            return p;
++        };
++        PathPoint s45 = place({ VK_SHIFT }, { 1340, 863 });
++        double ang = std::atan2(s45.out.y, s45.out.x) * 180 / 3.14159265358979;
++        bool step45 = s45.out.Len() > 20 && std::fabs(ang / 45 - std::round(ang / 45)) < 0.01;
++        PathPoint sAlt = place({ VK_MENU }, { 1340, 850 });
++        bool altBreak = sAlt.type == PointType::NonExclusiveCurve && sAlt.out.Len() > 20 && sAlt.in.Len() < 1e-9;
++        PathPoint sSp = place({ VK_SPACE }, { 1340, 870 });
++        bool spaceMove = (sSp.p - Vec2{ 1300, 850 }).Len() > 25 && sSp.out.Len() < 1e-9;   // the point moved, no handle pulled   // from where Space took over
++        Check(step45 && altBreak && spaceMove, "Draw: while dragging, Shift = 45° steps, Alt = break the handle, Space = move the point",
++              std::string(step45 ? "" : "shift ") + (altBreak ? "" : "alt ") + (spaceMove ? "" : "space at " + std::to_string((int)sSp.p.x) + "," + std::to_string((int)sSp.p.y) + " type " + std::to_string((int)sSp.type)));
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++
++        // A Widget selected: the new shape is a new Visual Component in it. A Component selected and
++        // drawing outside its shape: a new Visual Component next to it.
++        Node* widget = nullptr;
++        app().doc.Walk([&](Node* n) { if (!widget && n->level == Level::Widget) widget = n; });
++        bool inWidget = false, beside = false;
++        if (widget) {
++            const std::string wid = widget->id;
++            app().selected = { wid };
++            Click(c, W(1600, 950)); Click(c, W(1700, 950)); Key(c, VK_RETURN);
++            Node* made = Selected();
++            inWidget = made && made->level == Level::Component && made->parent && made->parent->id == wid && made->name == "Visual Component";
++            const std::string mid = made ? made->id : "";
++            Click(c, W(1600, 1000)); Click(c, W(1700, 1000)); Key(c, VK_RETURN);
++            Node* next = Selected();
++            beside = next && next->id != mid && next->parent && next->parent->id == wid && next->level == Level::Component;
++        }
++        Check(inWidget && beside, "Draw: a Widget selected or outside the selected Component makes a new Visual Component",
++              std::string(widget ? "" : "no widget ") + (inWidget ? "" : "not in widget ") + (beside ? "" : "not beside"));
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++
++        // A UI or Window selected: a new Widget inside it holds the new Visual Component.
++        for (Level lv : { Level::UI, Level::Window }) {
++            Node* holder = nullptr;
++            app().doc.Walk([&](Node* n) { if (!holder && n->level == lv) holder = n; });
++            if (!holder && lv == Level::Window) {          // the sample has none: make one (one undo step)
++                Node* ui = nullptr;
++                app().doc.Walk([&](Node* n) { if (!ui && n->level == Level::UI) ui = n; });
++                if (ui) { holder = app().doc.Create(Level::Window, ui, -1, "Test Window"); app().Changed("Add Window"); }
++            }
++            if (!holder) { Check(false, std::string("Draw: test ") + (lv == Level::UI ? "UI" : "Window") + " found"); continue; }
++            const std::string hid = holder->id;
++            app().selected = { hid };
++            Click(c, W(1600, 950)); Click(c, W(1700, 950)); Key(c, VK_RETURN);
++            Node* made = Selected();
++            bool ok = made && made->level == Level::Component && made->parent && made->parent->level == Level::Widget &&
++                      made->parent->parent && made->parent->parent->id == hid;
++            Check(ok, std::string("Draw: with a ") + (lv == Level::UI ? "UI" : "Window") + " selected, a new Widget in it holds the new Component");
++            while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        }
++
++        // Hover label next to the pointer, and the status bar hint, for each kind of target.
++        app().SelectNone();
++        Click(c, W(1300, 600)); Click(c, W(1500, 600)); Click(c, W(1500, 760)); Click(c, W(1300, 600));
++        Node* hr = Selected();
++        Tool* tool = app().ActiveTool();
++        auto label = [&](Vec2 wpos, std::initializer_list<int> keys) {
++            std::wstring l;
++            WithKeys(keys, [&] { Mouse(c, WM_MOUSEMOVE, W(wpos.x, wpos.y)); l = tool->PointerLabel(); });
++            return Narrow(l);
++        };
++        std::string onPoint = label({ 1500, 760 }, {}), onLine = label({ 1400, 600 }, {});
++        std::string conv = label({ 1500, 760 }, { VK_MENU }), del = label({ 1500, 760 }, { VK_CONTROL, VK_MENU });
++        app().SelectNone();
++        std::string empty = label({ 1300, 900 }, {});
++        Click(c, W(1300, 900)); Click(c, W(1400, 900));
++        std::string closing = label({ 1300, 900 }, {});      // drawing: over the first point
++        Key(c, VK_RETURN);
++        std::string cont = label({ 1400, 900 }, {});         // an open end of the finished Stroke
++        bool hint = !tool->Hint().empty();
++        Check(hr && onPoint == "move" && onLine == "add point" && conv == "convert" && del == "delete" && empty.empty() && closing == "close: Region" && cont == "continue" && hint,
++              "Draw: hover label next to the pointer, plus a status bar hint",
++              onPoint + " / " + onLine + " / " + conv + " / " + del + " / " + closing + " / " + cont);
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        app().opt = keep;
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/SelfTestTree.cpp|new|219|0
+@@ 1|1
++// Self-test steps (--selftest) for the Structure tree (checklist 1.6): the fold arrow and its
++// count, wheel and scroll-bar scrolling, selecting on the canvas scrolls the row into view,
++// drag and drop (inside, top level, never inside itself, Esc cancels, one undo step, Stack level
++// kept), Remove with a confirmation, and the container rules (hiding, opacity, selecting,
++// removing a container cover everything inside it).
++#include "SelfTestKit.h"
++#include "Core/Trace.h"
++#include "Core/Text.h"
++#include "Ui/CanvasPanel.h"
++#include "Ui/Dialogs.h"
++#include <cmath>
++
++namespace fz::selftest::kit {
++
++namespace {
++
++COLORREF Pixel(Panel& p, Vec2 dip) {
++    RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    RECT r; GetClientRect(p.hwnd(), &r);
++    HDC sdc = GetDC(p.hwnd());
++    HDC mdc = CreateCompatibleDC(sdc);
++    HBITMAP bmp = CreateCompatibleBitmap(sdc, r.right, r.bottom);
++    HGDIOBJ old = SelectObject(mdc, bmp);
++    PrintWindow(p.hwnd(), mdc, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
++    float s = p.Scale();
++    COLORREF c = GetPixel(mdc, (int)std::lround(dip.x * s), (int)std::lround(dip.y * s));
++    SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); ReleaseDC(p.hwnd(), sdc);
++    return c;
++}
++
++// Drags a tree row from its middle to a point (panel DIPs); `cancel` presses Esc before letting go.
++void DragRow(StructurePanel& t, const std::string& name, Vec2 to, bool cancel = false) {
++    Rect r; int depth = 0;
++    if (!SelfTestAccess::RowBox(t, name, r, depth)) return;
++    Vec2 from{ r.l + 6 + depth * 16 + 70, (r.t + r.b) / 2 };
++    Mouse(t, WM_MOUSEMOVE, from);
++    Mouse(t, WM_LBUTTONDOWN, from, MK_LBUTTON);
++    for (int i = 1; i <= 10; ++i) Mouse(t, WM_MOUSEMOVE, from + (to - from) * (i / 10.0), MK_LBUTTON);
++    if (cancel) Key(t, VK_ESCAPE);
++    Mouse(t, WM_LBUTTONUP, to);
++}
++
++Vec2 RowPoint(StructurePanel& t, const std::string& name, double frac) {
++    Rect r; int depth = 0;
++    if (!SelfTestAccess::RowBox(t, name, r, depth)) return { -1, -1 };
++    return { r.l + 6 + depth * 16 + 90, r.t + (r.b - r.t) * frac };
++}
++
++} // namespace
++
++void AddTreeSteps() {
++    FZ_TRACE();
++    MainWindow& w = *S.win;
++    auto& st = S.steps;
++    StructurePanel& t = w.tree;
++    CanvasPanel& c = w.canvas;
++
++    // Fold arrow with a count; scrolling by wheel and scroll bar; canvas selection scrolls the row into view.
++    st.push_back([&] {
++        Node* frame = ByName("Health Bar") ? ByName("Health Bar")->parent : nullptr;
++        if (!frame) { Check(false, "Structure: Player Unit Frame"); return; }
++        const std::string fname = frame->name;
++        int inside = frame->CountDescendants();
++        size_t rows0 = SelfTestAccess::RowCount(t);
++        Rect r; int depth = 0;
++        SelfTestAccess::RowBox(t, fname, r, depth);
++        Vec2 arrow{ r.l + 6 + depth * 16 + 7, (r.t + r.b) / 2 };
++        Click(t, arrow);
++        size_t folded = SelfTestAccess::RowCount(t);
++        Click(t, arrow);
++        size_t open = SelfTestAccess::RowCount(t);
++        Check(folded == rows0 - (size_t)inside && open == rows0 && inside > 0, "Structure: the fold arrow folds and unfolds what's inside",
++              std::to_string(rows0) + " -> " + std::to_string(folded) + " -> " + std::to_string(open));
++
++        // Enough rows to scroll: 40 extra Components (one undo step).
++        int n0 = CountNodes();
++        Node* holder = app().doc.Create(Level::Widget, frame->parent, -1, "Scroll Test");
++        for (int i = 0; i < 40; ++i) app().doc.Create(Level::Component, holder, -1, "Filler");
++        const std::string lastName = holder->children.back()->name;
++        app().SelectNone();
++        app().Changed("Scroll test");
++        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        Rect L = SelfTestAccess::TreeList(t);
++        double s0 = SelfTestAccess::TreeScroll(t);
++        POINT sp{ (LONG)((L.l + 40) * t.Scale()), (LONG)((L.t + 40) * t.Scale()) };
++        ClientToScreen(t.hwnd(), &sp);
++        SendMessageW(t.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-240), MAKELPARAM(sp.x, sp.y));
++        double s1 = SelfTestAccess::TreeScroll(t);
++        Drag(t, { L.r - 4, L.t + 30 }, { L.r - 4, L.t + 10 });
++        double s2 = SelfTestAccess::TreeScroll(t);
++        // Select the last Filler on the canvas side: its row scrolls into view.
++        SendMessageW(t.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, 2400), MAKELPARAM(sp.x, sp.y));
++        Node* last = nullptr;
++        for (auto& ch : app().doc.Find(holder->id)->children) last = ch.get();
++        app().Select(last);
++        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        Rect lr; int ld = 0;
++        bool inView = SelfTestAccess::RowBox(t, last->name, lr, ld) && lr.t >= L.t - 0.5 && lr.b <= L.b + 0.5;
++        Check(s1 > s0 && s2 < s1, "Structure: mouse-wheel scrolling and a scroll bar",
++              std::to_string((int)s0) + " -> " + std::to_string((int)s1) + " -> " + std::to_string((int)s2));
++        Check(inView, "Structure: selecting scrolls the row into view");
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++    });
++
++    // Drag and drop.
++    st.push_back([&] {
++        int n0 = CountNodes();
++        Node* frame = ByName("Health Bar")->parent;
++        const std::string frameName = frame->name;   // undo rebuilds the nodes: never read `frame` after one
++        Node* ui = frame->parent;
++        app().doc.Create(Level::Widget, ui, -1, "Drop Target");
++        app().Changed("Drop test");
++        Node* bar = ByName("Health Bar");
++        bar->stack = 2;
++        app().Changed("Stack");
++        // Lower part of a row = inside it.
++        DragRow(t, "Health Bar", RowPoint(t, "Drop Target", 0.75));
++        Node* hb = ByName("Health Bar");
++        bool inside = hb && hb->parent && hb->parent->name == "Drop Target";
++        bool stackKept = hb && hb->stack == 2;
++        std::string undoLabel = app().hist.UndoLabel();
++        app().Undo();
++        hb = ByName("Health Bar");
++        bool undone = hb && hb->parent && hb->parent->name == frameName;
++        std::string afterUndo = hb && hb->parent ? hb->parent->name : "none";
++        // Esc while dragging cancels.
++        DragRow(t, "Health Bar", RowPoint(t, "Drop Target", 0.75), true);
++        hb = ByName("Health Bar");
++        bool cancelled = hb && hb->parent && hb->parent->name != "Drop Target";
++        // Nothing can go inside itself: a Widget onto its own Component.
++        const std::string& fn = frameName;
++        DragRow(t, fn, RowPoint(t, "Health Bar", 0.75));
++        Node* f2 = ByName(fn);
++        bool notInside = f2 && f2->parent && f2->parent->level == Level::UI;
++        // Below the last row = top level (a container).
++        Rect L = SelfTestAccess::TreeList(t);
++        Rect lastRow; int ld = 0;
++        size_t rows = SelfTestAccess::RowCount(t);
++        (void)rows;
++        double below = L.b - 6;
++        DragRow(t, "Drop Target", { L.l + 60, below });
++        Node* dt = ByName("Drop Target");
++        bool top = dt && dt->parent == nullptr;
++        (void)lastRow; (void)ld;
++        Check(inside && undone, "Structure: drag a row onto the lower part of another = inside it; one undo step",
++              std::string(inside ? "" : "not inside ") + (undone ? "" : "not undone") + " [undo: " + undoLabel + ", then in " + afterUndo + "]");
++        Check(stackKept, "Structure: moving never changes the Stack level");
++        Check(cancelled, "Structure: Esc cancels a drag");
++        Check(notInside, "Structure: nothing can go inside itself");
++        Check(top, "Structure: dropping below the last row = top level", dt ? (dt->parent ? dt->parent->name : "top") : "gone");
++        while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
++        while (app().hist.CanUndo() && ByName("Health Bar") && ByName("Health Bar")->stack == 2) app().Undo();
++    });
++
++    // Remove asks first; it deletes the item and everything inside; container rules.
++    st.push_back([&] {
++        c.ResetView();
++        app().SetTool(ToolId::Select);
++        int n0 = CountNodes();
++        Node* frame = ByName("Health Bar")->parent;
++        const std::string fname = frame->name;
++        int inside = frame->CountDescendants();
++
++        // Selecting a container covers everything inside it.
++        Rect all{};
++        bool firstR = true;
++        app().doc.Walk([&](Node* n) {
++            if (!frame->IsAncestorOf(n) || !n->shape) return;
++            Rect b = n->shape->Bounds();
++            if (firstR) { all = b; firstR = false; }
++            else { all.l = std::min(all.l, b.l); all.t = std::min(all.t, b.t); all.r = std::max(all.r, b.r); all.b = std::max(all.b, b.b); }
++        });
++        app().SetSelection({ frame });
++        Rect sb = c.SelectionBounds();
++        bool selCovers = std::fabs(sb.l - all.l) < 0.5 && std::fabs(sb.r - all.r) < 0.5 && std::fabs(sb.t - all.t) < 0.5 && std::fabs(sb.b - all.b) < 0.5;
++
++        // Hiding and opacity cover everything inside: read the Back pixel.
++        Node* back = ByName("Back");
++        Rect bb = Bounds(back), hb = Bounds(ByName("Health Bar"));
++        Vec2 at{ bb.l + 4, bb.t + 4 };
++        for (double y = bb.t + 3; y < bb.b - 3; y += 3)
++            for (double x = bb.l + 3; x < bb.r - 3; x += 3)
++                if (!(x >= hb.l - 4 && x <= hb.r + 4 && y >= hb.t - 4 && y <= hb.b + 4) && c.ComponentAt({ x, y }) == back) { at = { x, y }; y = bb.b; break; }
++        app().SelectNone();
++        COLORREF full = Pixel(c, W(at.x, at.y));
++        frame->PutProp("opacity", "40");
++        app().Changed("Opacity");
++        COLORREF faint = Pixel(c, W(at.x, at.y));
++        app().Undo();
++        ByName(fname)->visible = false;
++        app().Changed("Hide");
++        COLORREF gone = Pixel(c, W(at.x, at.y));
++        app().Undo();
++        bool hides = gone != full, fades = faint != full && faint != gone;
++        Check(selCovers && hides && fades, "Structure: hiding, opacity and selecting a container cover everything inside it",
++              std::string(selCovers ? "" : "select ") + (hides ? "" : "hide ") + (fades ? "" : "opacity "));
++
++        // Remove: No keeps it; Yes removes it and everything inside; the question says how many.
++        app().SetSelection({ ByName(fname) });
++        dialogs::g_testConfirm = 0;
++        Rect rb{};
++        for (auto& h : t.ui.Hits()) if (h.tipTitle == L"Remove" || h.tip.find(L"Removes the selected item") == 0) rb = h.r;
++        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++        for (auto& h : t.ui.Hits()) if (h.tip.find(L"Removes the selected item") == 0) rb = h.r;
++        Click(t, { (rb.l + rb.r) / 2, (rb.t + rb.b) / 2 });
++        bool kept = CountNodes() == n0;
++        std::wstring q = dialogs::g_testLastQuestion;
++        app().SetSelection({ ByName(fname) });
++        dialogs::g_testConfirm = 1;
++        Click(t, { (rb.l + rb.r) / 2, (rb.t + rb.b) / 2 });
++        bool removed = CountNodes() == n0 - inside - 1 && !ByName("Health Bar");
++        app().Undo();
++        bool back2 = CountNodes() == n0;
++        Check(kept && removed && back2 && q.find(std::to_wstring(inside)) != std::wstring::npos,
++              "Structure: Remove deletes the item and everything inside it, after asking", Narrow(q));
++    });
++}
++
++} // namespace fz::selftest::kit
+@file Designer/Tools/BarPath.cpp|changed|23|4
+@@ 11|11
+ struct OSample { Vec2 p; double key; };   // key = segment + t (monotonic around the outline)
+ 
+ std::vector<OSample> FlattenKeyed(const Shape& s) {
++    FZ_TRACE();
+     std::vector<OSample> out;
+     int segs = s.SegmentCount();
+     for (int i = 0; i < segs; ++i) {
+@@ 28|27
+ }
+ 
+ std::vector<Vec2> Resample(const std::vector<Vec2>& line, int n) {
++    FZ_TRACE();
+     std::vector<Vec2> out;
+     if (line.size() < 2) { out.assign((size_t)n, line.empty() ? Vec2{} : line[0]); return out; }
+     std::vector<double> acc(line.size(), 0);
+@@ 46|44
+ }
+ 
+ bool InsidePoly(const std::vector<Vec2>& poly, Vec2 p) {
++    FZ_TRACE();
+     bool in = false;
+     for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
+         if (((poly[i].y > p.y) != (poly[j].y > p.y)) &&
+@@ 55|52
+     return in;
+ }
+ 
++// Inside, or on the outline itself (within eps): a midpoint on an end cap is not "outside".
++bool InsideOrOn(const std::vector<Vec2>& poly, Vec2 p, double eps) {
++    FZ_TRACE();
++    if (InsidePoly(poly, p)) return true;
++    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
++        Vec2 a = poly[j], ab = poly[i] - poly[j];
++        double l2 = ab.x * ab.x + ab.y * ab.y;
++        double t = l2 > 1e-12 ? std::clamp(((p - a).x * ab.x + (p - a).y * ab.y) / l2, 0.0, 1.0) : 0.0;
++        if (Dist(p, a + ab * t) <= eps) return true;
++    }
+     return false;
+ }
+ 
+ } // namespace
+ 
+ double NearestOnOutline(const Shape& s, Vec2 p, OutlinePos& out) {
++    FZ_TRACE();
+     double best = 1e300;
+     int segs = s.SegmentCount();
+     for (int i = 0; i < segs; ++i) {
+@@ 105|91
+ }
+ 
+ std::vector<std::pair<OutlinePos, Vec2>> OutlineSnapPoints(const Shape& s) {
++    FZ_TRACE();
+     std::vector<std::pair<OutlinePos, Vec2>> v;
+     for (int i = 0; i < s.SegmentCount(); ++i) {
+         v.push_back({ { i, 0.0 }, s.SegmentPoint(i, 0) });
+@@ 115|100
+ }
+ 
+ std::vector<Vec2> MakeBarPath(const Shape& s, OutlinePos start, OutlinePos end, int samples) {
++    FZ_TRACE();
+     std::vector<Vec2> path;
+     if (!s.closed || s.SegmentCount() < 2 || !start.Valid() || !end.Valid()) return path;
+     auto outline = FlattenKeyed(s);
+@@ 139|123
+     for (auto it = fwd.rbegin(); it != fwd.rend(); ++it) if (between(it->key, k1, k0)) B.push_back(it->p);
+     B.push_back(E);
+     if (Dist(S, E) < 1e-9) return path;
+>    // Built finely, then spread evenly along its own length (below), so a small change to the
+<    auto ra = Resample(A, samples), rb = Resample(B, samples);
++    // shape only moves the path a little and the fill moves at an even speed in game.
++    const int fine = samples * 4;
++    auto ra = Resample(A, fine), rb = Resample(B, fine);
+     std::vector<Vec2> poly;
+     for (auto& o : outline) poly.push_back(o.p);
+>    for (int i = 0; i < fine; ++i) {
+<    for (int i = 0; i < samples; ++i) {
+         Vec2 m = (ra[(size_t)i] + rb[(size_t)i]) * 0.5;
+         // Locked inside the region: a midpoint that falls outside is pulled to the inner chain.
+>        if (i > 0 && i < fine - 1 && !InsideOrOn(poly, m, 0.01)) {
+<        if (i > 0 && i < samples - 1 && !InsidePoly(poly, m)) {
+             Vec2 alt = Lerp(ra[(size_t)i], rb[(size_t)i], 0.25);
+             m = InsidePoly(poly, alt) ? alt : Lerp(ra[(size_t)i], rb[(size_t)i], 0.75);
+         }
+@@ 160|141
+     // Light smoothing (keeps it steady while the shape is edited).
+     for (int pass = 0; pass < 2; ++pass)
+         for (size_t i = 1; i + 1 < path.size(); ++i) path[i] = path[i] * 0.5 + (path[i - 1] + path[i + 1]) * 0.25;
+>    return Resample(path, samples);
+<    return path;
+ }
+ 
+ } // namespace fz
+@file Designer/Tools/PathingTool.cpp|changed|9|2
+@@ 27|27
+         if (d > c.PxToWorld(14)) return false;
+         at = s.SegmentPoint(pos.segment, pos.t);
+         if (!HasMod(in.mods, Mods::Shift)) {
+>            // The nearest corner or side middle within 8 px wins (not just the first one found).
+>            double best = 8.0001;
+<            for (auto& sp : OutlineSnapPoints(s))
+<                if (Dist(c.ToScreen(sp.second), c.ToScreen(at)) <= 8) { pos = sp.first; at = sp.second; break; }
++            OutlinePos bestPos; Vec2 bestAt = at;
++            for (auto& sp : OutlineSnapPoints(s)) {
++                double d2 = Dist(c.ToScreen(sp.second), in.screen);
++                if (d2 < best) { best = d2; bestPos = sp.first; bestAt = sp.second; }
++            }
++            if (bestPos.Valid()) { pos = bestPos; at = bestAt; }
+         }
+         return true;
+     }
+@@ 45|39
+     bool Busy() const override { return haveStart_; }
+ 
+     std::wstring Hint() override {
++    FZ_TRACE();
+         Node* b = Bar();
+         if (!b) return L"Pathing: select an Action Component (a bar) with a closed shape first.";
+         if (!b->action) return L"Pathing works on Action Components. Set \"This Component is\" to a bar in the right panel.";
+@file Designer/Tools/SelectTool.cpp|changed|8|2
+@@ 32|32
+     int HandleAt(CanvasPanel& c, Vec2 screen) const {
+         Rect b = c.SelectionBounds();
+         if (app().Selection().empty() || (b.W() <= 0 && b.H() <= 0)) return -1;
+>        // The nearest handle wins (on a small or thin box they sit close together).
+>        int best = -1; double bestD = 6.0001;
+<        for (int i = 0; i < 8; ++i)
+<            if (Dist(c.ToScreen(HandlePos(b, i)), screen) <= 6) return i;
++        for (int i = 0; i < 8; ++i) {
++            double d = Dist(c.ToScreen(HandlePos(b, i)), screen);
++            if (d < bestD) { bestD = d; best = i; }
++        }
++        if (best >= 0) return best;
+         for (int i = 0; i < 8; i += 2) {
+             double d = Dist(c.ToScreen(HandlePos(b, i)), screen);
+             if (d > 6 && d <= 20) {
+@@ 52|47
+ 
+ public:
+     std::wstring Hint() override {
++    FZ_TRACE();
+         return L"Select: click a shape, drag empty space for a box, drag to move, drag a handle to resize, drag just outside a corner to rotate. Shift adds to the selection.";
+     }
+ 
+@file Designer/Tools/StretchTool.cpp|changed|11|2
+@@ 21|21
+ 
+ // Line modes are kept on the Component as "stretch.lines" = "seg=mode;seg=mode".
+ std::map<int, std::string> ReadModes(const Node* n) {
++    FZ_TRACE();
+     std::map<int, std::string> m;
+     for (auto& part : Split(n->Prop("stretch.lines"), ';')) {
+         auto kv = Split(part, '=');
+@@ 30|29
+     return m;
+ }
+ void WriteModes(Node* n, const std::map<int, std::string>& m) {
++    FZ_TRACE();
+     std::string out;
+     for (auto& kv : m) { if (!out.empty()) out += ";"; out += std::to_string(kv.first) + "=" + kv.second; }
+     n->PutProp("stretch.lines", out);
+ }
+ Color ModeColor(const std::string& m) {
++    FZ_TRACE();
+     if (m == "horizontal") return Color::Rgb(0x4FA3FF);
+     if (m == "vertical") return Color::Rgb(0x3FBF9F);
+     if (m == "both.exclusive") return Color::Rgb(0xE0A33A);
+@@ 72|69
+     int HandleAt(CanvasPanel& c, Vec2 s) const {
+         Rect b = Box(c);
+         if (b.W() <= 0 && b.H() <= 0) return -1;
+>        // The nearest handle wins (on a small or thin box they sit close together).
+>        int best = -1; double bestD = 7.0001;
+<        for (int i = 0; i < 8; ++i) if (Dist(c.ToScreen(HandlePos(b, i)), s) <= 7) return i;
+<        return -1;
++        for (int i = 0; i < 8; ++i) {
++            double d = Dist(c.ToScreen(HandlePos(b, i)), s);
++            if (d < bestD) { bestD = d; best = i; }
++        }
++        return best;
+     }
+ 
+ public:
+     std::wstring Hint() override {
++    FZ_TRACE();
+         return L"Stretch: drag a handle to resize. Click a line (Shift = several) to choose how it stretches in game. With a Window selected, everything in it stretches together.";
+     }
+     bool Busy() const override { return dragging_; }
+@file Designer/Ui/CanvasPanel.cpp|changed|1|1
+@@ 365|365
+                 DrawShape(g, fg, a);
+                 g.PopClip();
+             } else {
+>                DrawShapeWithLook(g, *n->shape, a, look::Read([n](const std::string& k) { return n->Prop(k); }));
+<                DrawShape(g, *n->shape, a);
+             }
+         }
+         if (isText) DrawText(g, n, a);
+@file Designer/Ui/CanvasPanel.h|changed|1|0
+@@ 1|1
+ // The canvas (checklist 1.2): an unlimited drawing area with a grid of "+" marks,
+ // the in-game screen bounds, pan / zoom and the active tool.
+ #pragma once
++#include <functional>
+ #include "Ui/Panel.h"
+ #include "Tools/Tool.h"
+ 
+@file Designer/Ui/Dialogs.cpp|changed|13|0
+@@ 29|29
+ }
+ 
+ Unsaved UnsavedChanges(HWND owner) {
++    FZ_TRACE();
++    if (g_testUnsaved >= 0) { Unsaved u = (Unsaved)g_testUnsaved; g_testUnsaved = -1; return u; }
+     int r = Choose(owner, L"There are unsaved changes.", L"What should happen to them?",
+                    { L"Save", L"Save As", L"Save && Export", L"Save As && Export", L"Clear (discard them)", L"Cancel" });
+     switch (r) {
+@@ 44|42
+ }
+ 
+ bool Confirm(HWND owner, const std::wstring& title, const std::wstring& q) {
++    FZ_TRACE();
++    if (g_testConfirm >= 0) { g_testLastQuestion = q; bool yes = g_testConfirm == 1; g_testConfirm = -1; return yes; }
+     return Choose(owner, title, q, { L"Yes", L"No" }) == 0;
+ }
+ 
+@@ 57|53
+ struct AskState { std::wstring title, prompt, value; bool ok = false; };
+ 
+ INT_PTR CALLBACK AskProc(HWND h, UINT m, WPARAM w, LPARAM l) {
++    FZ_TRACE();
+     AskState* s = (AskState*)GetWindowLongPtrW(h, GWLP_USERDATA);
+     switch (m) {
+     case WM_INITDIALOG: {
+@@ 88|83
+ 
+ // Builds a small dialog template in memory: a prompt, an edit box, OK and Cancel.
+ std::vector<WORD> AskTemplate() {
++    FZ_TRACE();
+     std::vector<WORD> t;
+     auto align = [&] { if (t.size() % 2) t.push_back(0); };
+     auto str = [&](const wchar_t* s) { while (*s) t.push_back(*s++); t.push_back(0); };
+@@ 121|115
+ } // namespace
+ 
+ std::wstring AskText(HWND owner, const std::wstring& title, const std::wstring& prompt, const std::wstring& start) {
++    FZ_TRACE();
++    if (!g_testText.empty()) { std::wstring t; t.swap(g_testText); return t; }
+     AskState s{ title, prompt, start };
+     std::vector<WORD> tpl = AskTemplate();
+     // DLGTEMPLATE must be DWORD aligned: copy into an aligned buffer.
+@@ 136|128
+ 
+ static std::wstring RunFileDialog(HWND owner, bool save, const std::wstring& folder, const std::wstring& name,
+                                   const wchar_t* filterName, const wchar_t* filterSpec, bool pickFolder, const std::wstring& title) {
++    FZ_TRACE();
+     IFileDialog* d = nullptr;
+     if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                 save ? IID_IFileSaveDialog : IID_IFileOpenDialog, (void**)&d)))
+@@ 171|162
+ }
+ 
+ std::wstring OpenFile(HWND owner, const std::wstring& folder, const wchar_t* fn, const wchar_t* fs) {
++    FZ_TRACE();
++    if (!g_testFile.empty()) { std::wstring t; t.swap(g_testFile); return t; }
+     return RunFileDialog(owner, false, folder, L"", fn, fs, false, L"");
+ }
+ 
+ std::wstring SaveFile(HWND owner, const std::wstring& startPath) {
++    FZ_TRACE();
++    if (!g_testFile.empty()) { std::wstring t; t.swap(g_testFile); return t; }
+     return RunFileDialog(owner, true, paths::Parent(startPath), paths::FileName(startPath), L"Formalize Project File", L"*.fpf", false, L"");
+ }
+ 
+@file Designer/Ui/Dialogs.h|changed|6|0
+@@ 8|8
+ namespace fz::dialogs {
+ 
+ enum class Unsaved { Save, SaveAs, SaveExport, SaveAsExport, Clear, Cancel };
++// Self-test only: the answer the next dialog gives at once (without showing); cleared when used.
++inline int g_testUnsaved = -1;          // an Unsaved value
++inline std::wstring g_testFile;          // OpenFile / SaveFile
++inline std::wstring g_testText;          // AskText
++inline int g_testConfirm = -1;           // Confirm: 1 = Yes, 0 = No
++inline std::wstring g_testLastQuestion;  // the question Confirm was asked
+ Unsaved UnsavedChanges(HWND owner);
+ bool Confirm(HWND owner, const std::wstring& title, const std::wstring& question);
+ int Choose(HWND owner, const std::wstring& title, const std::wstring& text, const std::vector<std::wstring>& buttons);
+@file Designer/Ui/MainWindow.cpp|changed|44|21
+@@ 25|25
+ enum { kTimerPlay = 1, kTimerAutosave = 2, kTimerIdle = 3 };
+ 
+ Json RectJson(const RECT& r) {
++    FZ_TRACE();
+     Json j = Json::Object();
+     j.Set("x", (int)r.left); j.Set("y", (int)r.top); j.Set("w", (int)(r.right - r.left)); j.Set("h", (int)(r.bottom - r.top));
+     return j;
+ }
+ bool JsonRect(const Json& j, RECT& r) {
++    FZ_TRACE();
+     if (!j.IsObject()) return false;
+     r.left = j.Get("x").AsInt(); r.top = j.Get("y").AsInt();
+     r.right = r.left + j.Get("w").AsInt(); r.bottom = r.top + j.Get("h").AsInt();
+@@ 79|77
+         if (p->dockable) {
+             p->onToggleDock = [this](Panel* q) { if (q->floating) Dock(q); else Float(q); };
+             p->onToggleCollapse = [this](Panel* q) { ToggleCollapse(q); };
+>            p->onMoved = [this](Panel* q) { POINT c; GetCursorPos(&c); PanelMoved(q, c); };
+<            p->onMoved = [this](Panel* q) {
+-                if (!q->floating) return;
+-                // Dragged back onto the main window's edge where it lives: dock it.
+-                POINT c; GetCursorPos(&c);
+-                RECT mr; GetWindowRect(hwnd_, &mr);
+-                int edge = (int)(60 * S());
+-                bool nearEdge = PtInRect(&mr, c) && (
+-                    (q == &tree && c.x < mr.left + edge) || (q == &props && c.x > mr.right - edge) ||
+-                    (q == &timeline && c.y > mr.bottom - edge) || (q == &toolbar && c.y < mr.top + edge));
+-                RECT fr; GetWindowRect(q->hwnd(), &fr);
+-                settings::Root().Set("float." + q->Section(), RectJson(fr));
+-                if (nearEdge) Dock(q);
+-            };
+         }
+     }
+     top.onOptions = [this] { props.showOptions = !props.showOptions; RefreshAll(); };
+@@ 92|102
+     };
+     tooltip::SetEnabled(app().opt.help);
+ 
+>    RestoreFloating();
+<    // Panels that were floating come back floating, unless their monitor is gone.
+-    Panel* dockables[] = { &toolbar, &tree, &timeline, &props };
+-    for (Panel* p : dockables) {
+-        RECT fr;
+-        if (settings::Bool("float." + p->Section() + ".on", false) && JsonRect(settings::Root().Get("float." + p->Section()), fr) &&
+-            MonitorFromRect(&fr, MONITOR_DEFAULTTONULL))
+-            Float(p);
+-    }
+     bool maxed = settings::Bool("window.max", false);
+     ShowWindow(hwnd_, maxed ? SW_SHOWMAXIMIZED : nCmdShow);
+     Layout();
+@@ 105|122
+ }
+ 
+ Panel* MainWindow::Dockable(const std::string& s) {
++    FZ_TRACE();
+     if (s == "toolbar") return &toolbar;
+     if (s == "structure") return &tree;
+     if (s == "timeline") return &timeline;
+@@ 114|130
+ }
+ 
+ void MainWindow::LoadLayout() {
++    FZ_TRACE();
+     leftW_ = settings::Num("layout.left", 280);
+     rightW_ = settings::Num("layout.right", 340);
+     timelineH_ = settings::Num("layout.timeline", 180);
+@@ 124|139
+ }
+ 
+ void MainWindow::SaveLayout() {
++    FZ_TRACE();
+     settings::Set("layout.left", leftW_);
+     settings::Set("layout.right", rightW_);
+     settings::Set("layout.timeline", timelineH_);
+@@ 144|158
+ }
+ 
+ void MainWindow::Layout() {
++    FZ_TRACE();
+     if (!hwnd_) return;
+     RECT rc;
+     GetClientRect(hwnd_, &rc);
+@@ 186|199
+ }
+ 
+ int MainWindow::SplitterAt(POINT p) const {
++    FZ_TRACE();
+     if (p.y < canvasR_.top || p.y > timelineR_.bottom) return 0;
+     if (!tree.floating && !tree.collapsed && p.x >= leftR_.right && p.x < canvasR_.left) return 1;
+     if (!props.floating && !props.collapsed && p.x >= canvasR_.right && p.x < rightR_.left) return 2;
+@@ 194|206
+     return 0;
+ }
+ 
++// A floating panel was moved (or resized): remember where; dragged with the pointer onto the
++// main window's edge where it lives (Structure left, Properties right, Timeline bottom,
++// Toolbar top), it docks back.
++void MainWindow::PanelMoved(Panel* q, POINT c) {
++    FZ_TRACE();
++    if (!q->floating) return;
++    RECT mr; GetWindowRect(hwnd_, &mr);
++    int edge = (int)(60 * S());
++    bool nearEdge = PtInRect(&mr, c) && (
++        (q == &tree && c.x < mr.left + edge) || (q == &props && c.x > mr.right - edge) ||
++        (q == &timeline && c.y > mr.bottom - edge) || (q == &toolbar && c.y < mr.top + edge));
++    RECT fr; GetWindowRect(q->hwnd(), &fr);
++    settings::Root().Set("float." + q->Section(), RectJson(fr));
+     settings::Save();
++    if (nearEdge) Dock(q);
++}
++
++// At startup: panels that were floating come back floating, unless their monitor is gone
++// (then they stay docked in the main window instead of floating off-screen).
++void MainWindow::RestoreFloating() {
++    FZ_TRACE();
++    Panel* dockables[] = { &toolbar, &tree, &timeline, &props };
++    for (Panel* p : dockables) {
++        RECT fr;
++        if (!p->floating && settings::Bool("float." + p->Section() + ".on", false) && JsonRect(settings::Root().Get("float." + p->Section()), fr) &&
++            MonitorFromRect(&fr, MONITOR_DEFAULTTONULL))
++            Float(p);
++    }
+ }
+ 
+ void MainWindow::Float(Panel* p) {
+@@ 269|254
+ }
+ 
+ void MainWindow::ToggleCollapse(Panel* p) {
++    FZ_TRACE();
+     p->collapsed = !p->collapsed;
+     if (p->floating) {
+         RECT r; GetWindowRect(p->hwnd(), &r);
+@@ 282|266
+ }
+ 
+ void MainWindow::UpdateTitle() {
++    FZ_TRACE();
+     std::wstring t = L"Formalize Designer \u2014 " + app().ProjectName() + (app().hist.Dirty() ? L" \u25CF" : L"");
+     SetWindowTextW(hwnd_, t.c_str());
+ }
+ 
+ void MainWindow::RefreshAll() {
++    FZ_TRACE();
+     Panel* all[] = { &top, &toolbar, &tree, &canvas, &timeline, &props, &status };
+     for (Panel* p : all) p->Invalidate();
+     UpdateTitle();
+ }
+ 
+ bool MainWindow::Shortcut(UINT vk, int mods) {
++    FZ_TRACE();
+     App& a = app();
+     bool ctrl = HasMod(mods, Mods::Ctrl), shift = HasMod(mods, Mods::Shift);
+     if (ctrl) {
+@@ 314|295
+             return true;
+         }
+         case 'E': dialogs::RunExport(hwnd_); return true;
++        case 'G': gotoid::Run(hwnd_); return true;
+         case '0': canvas.ResetView(); return true;
+         case VK_OEM_PLUS: case VK_ADD: canvas.ZoomIn(); return true;
+         case VK_OEM_MINUS: case VK_SUBTRACT: canvas.ZoomOut(); return true;
+@@ 326|306
+ }
+ 
+ LRESULT CALLBACK MainWindow::Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
++    FZ_TRACE();
+     MainWindow* self = nullptr;
+     if (m == WM_NCCREATE) {
+         self = (MainWindow*)((CREATESTRUCTW*)l)->lpCreateParams;
+@@ 340|319
+ }
+ 
+ LRESULT MainWindow::Handle(UINT m, WPARAM w, LPARAM l) {
++    FZ_TRACE();
+     switch (m) {
+     case WM_SIZE: Layout(); return 0;
+     case WM_GETMINMAXINFO: { auto* mi = (MINMAXINFO*)l; mi->ptMinTrackSize = { (LONG)(900 * S()), (LONG)(560 * S()) }; return 0; }
+@@ 423|401
+ }
+ 
+ int MainWindow::Run() {
++    FZ_TRACE();
+     MSG msg;
+     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+@file Designer/Ui/MainWindow.h|changed|2|0
+@@ 35|35
+     void Layout();
+     void Float(Panel* p);
+     void Dock(Panel* p);
++    void PanelMoved(Panel* q, POINT cursor);
++    void RestoreFloating();
+     void ToggleCollapse(Panel* p);
+     void SaveLayout();
+     void LoadLayout();
+@file Designer/Ui/PopupMenu.cpp|changed|10|0
+@@ 9|9
+ namespace fz {
+ 
+ void AddByPath(std::vector<MenuItem>& into, const std::wstring& path, const std::string& value, bool checked) {
++    FZ_TRACE();
+     // Split on "/" that has no space on either side.
+     std::vector<std::wstring> parts;
+     std::wstring cur;
+@@ 60|59
+ float ItemH(const MenuItem& m) { return m.separator ? kSep : m.header ? kHead : kRow; }
+ 
+ void PaintLevel(MenuLevel& L) {
++    FZ_TRACE();
+     RECT rc; GetClientRect(L.hwnd, &rc);
+     if (!L.rt) {
+         D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties();
+@@ 106|104
+ }
+ 
+ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
++    FZ_TRACE();
+     if (m == WM_PAINT && g_levels) {
+         PAINTSTRUCT ps; BeginPaint(h, &ps);
+         for (auto& L : *g_levels) if (L->hwnd == h) PaintLevel(*L);
+@@ 118|115
+ }
+ 
+ void Register() {
++    FZ_TRACE();
+     static bool done = false;
+     if (done) return;
+     WNDCLASSEXW wc{ sizeof wc };
+@@ 133|129
+ 
+ // Opens a level next to `anchor` (screen pixels). `side`: true = to the right of anchor.
+ MenuLevel* Open(HWND owner, const std::vector<MenuItem>& items, const Rect& anchor, bool side, double minWidthPx) {
++    FZ_TRACE();
+     auto L = std::make_unique<MenuLevel>();
+     L->items = &items;
+     POINT ap{ (LONG)anchor.l, (LONG)anchor.t };
+@@ 191|186
+ }
+ 
+ void CloseFrom(size_t depth) {
++    FZ_TRACE();
+     while (g_levels->size() > depth) {
+         auto& L = g_levels->back();
+         SafeRelease(L->rt);
+@@ 202|196
+ }
+ 
+ int RowAt(MenuLevel& L, POINT screen) {
++    FZ_TRACE();
+     POINT p = screen;
+     ScreenToClient(L.hwnd, &p);
+     RECT rc; GetClientRect(L.hwnd, &rc);
+@@ 214|207
+ }
+ 
+ Rect RowScreen(MenuLevel& L, int i) {
++    FZ_TRACE();
+     POINT a{ 0, (LONG)((L.rows[(size_t)i].t - L.scroll) * L.scale) };
+     RECT rc; GetClientRect(L.hwnd, &rc);
+     POINT b{ rc.right, (LONG)((L.rows[(size_t)i].b - L.scroll) * L.scale) };
+@@ 228|220
+ } // namespace
+ 
+ bool ShowMenu(HWND owner, const Rect& anchor, const std::vector<MenuItem>& items, std::string& picked, double minWidthPx) {
++    FZ_TRACE();
+     if (items.empty()) return false;
++    if (!g_menuTestPick.empty()) { g_menuTestSeen = items; picked = g_menuTestPick; g_menuTestPick.clear(); return true; }
+     std::vector<std::unique_ptr<MenuLevel>> levels;
+     auto* saved = g_levels;
+     g_levels = &levels;
+@file Designer/Ui/PopupMenu.h|changed|4|0
+@@ 30|30
+ bool ShowMenu(HWND owner, const Rect& anchorScreen, const std::vector<MenuItem>& items, std::string& picked,
+               double minWidthPx = 0);
+ 
++// Self-test only: when set, the next ShowMenu picks this value at once (without showing) and clears it.
++inline std::string g_menuTestPick;
++inline std::vector<MenuItem> g_menuTestSeen;   // the items of the last menu answered that way
++
+ } // namespace fz
+@file Designer/Ui/PropRows.cpp|changed|4|2
+@@ 163|163
+         { RowKind::Number, "shadow.size", L"Shadow size", "0;40;1;4;px", "level=component;prop:shadow=1", L"" },
+         { RowKind::Check, "glow.outer", L"Outer glow", "", "level=component", L"" },
+         { RowKind::Color, "glow.outer.color", L"Outer glow colour", "#FFE08A", "level=component;prop:glow.outer=1", L"" },
++        { RowKind::Number, "glow.outer.size", L"Outer glow size", "0;40;1;8;px", "level=component;prop:glow.outer=1", L"" },
+         { RowKind::Check, "glow.inner", L"Inner glow", "", "level=component", L"" },
+         { RowKind::Color, "glow.inner.color", L"Inner glow colour", "#FFFFFF", "level=component;prop:glow.inner=1", L"" },
++        { RowKind::Number, "glow.inner.size", L"Inner glow size", "0;40;1;6;px", "level=component;prop:glow.inner=1", L"" },
+ 
+         // ------------------------------------------------------------ Effects
+         { RowKind::Heading, "", L"Effect", "", "level=effect", L"" },
+@@ 186|184
+         { RowKind::Special, "opt.accent", L"Custom accent", "accent", "", L"Used by the Custom theme." },
+         { RowKind::Heading, "", L"Grid", "", "", L"" },
+         { RowKind::Check, "opt.snap", L"Grid Snap", "", "", L"Hold Shift to place freely." },
+>        { RowKind::Number, "opt.snapW", L"Snap Width", "0;100;1;10;px", "", L"0 = off." },
+>        { RowKind::Number, "opt.snapH", L"Snap Height", "0;100;1;10;px", "", L"0 = off." },
+<        { RowKind::Number, "opt.snapW", L"Snap Width", "1;100;1;10;px", "", L"" },
+<        { RowKind::Number, "opt.snapH", L"Snap Height", "1;100;1;10;px", "", L"" },
+         { RowKind::Check, "opt.link", L"Link Width / Height", "", "", L"" },
+         { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a grid mark to snap." },
+         { RowKind::Heading, "", L"Editing", "", "", L"" },
+@file Designer/Ui/PropertiesPanel.cpp|changed|2|0
+@@ 80|80
+ }
+ 
+ void PropertiesPanel::Set(Node* n, const std::string& k, const std::string& v) {
++    FZ_TRACE();
++        shapegen::Params p;
+     if (k.empty() || k[0] != '@') { n->PutProp(k, v); return; }
+     if (k == "@name") { std::string t = Trim(v); if (!t.empty()) n->name = app().doc.UniqueName(n->parent, t, n); return; }
+     if (k == "@visible") { n->visible = v == "1"; return; }
+@file Designer/Ui/PropertiesPanel.h|changed|1|0
+@@ 10|10
+ namespace fz {
+ 
+ class PropertiesPanel : public Panel {
++    friend struct SelfTestAccess;
+ public:
+     PropertiesPanel();
+     bool showOptions = false;
+@file Designer/Ui/Toolbar.cpp|changed|5|0
+@@ 1|1
+ #include "Core/Trace.h"
+ #include "App.h"
++#include "Ui/Theme.h"
++#include "Ui/PopupMenu.h"
+ #include "Ui/Dialogs.h"
+ #include "Ui/CanvasPanel.h"
+ #include "Core/Paths.h"
++#include "Core/Settings.h"
+ #include "Core/Text.h"
+ namespace fz {
+ 
+ namespace {
+ } // namespace
+ 
++    auto recent = settings::RecentFiles();
++    if (!recent.empty()) {
+     App& a = app();
+     // Tools
+     struct T2 { ToolId id; const char* icon; const wchar_t* name; const wchar_t* tip; };
+@file Designer/Upload/assets.cpp|changed|2|0
+@@ 5|5
+ 
+ #include <algorithm>
+ #include <map>
++#include <set>
++
+ }  // namespace
+ 
+ bool CheckPng(const Bytes& b, const PngPolicy& p, Bytes& canonical, Report& r) {
+@file Designer/Upload/common.cpp|changed|38|0
+@@ 1|1
+ // Formalize upload checks (from sUIte): shared helpers.
+ #include <cstdio>
++#include <cstring>
+ #include <filesystem>
+ #include <fstream>
+ 
+@@ 11|10
+     static const char* d = "0123456789abcdef";
+     std::string o;
+     for (size_t i = 0; i < s.size() && o.size() < max; ++i) {
++        else return false;
++        if (i + len > n) return false;
++        for (size_t k = 1; k < len; ++k) {
++            unsigned char d = static_cast<unsigned char>(s[i + k]);
++            if ((d & 0xC0) != 0x80) return false;
++            cp = (cp << 6) | (d & 0x3F);
++        }
++        if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000)) return false;
++        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
++        i += len;
++    }
++    return true;
++}
++
++void AppendUtf8(std::string& out, uint32_t cp) {
++    if (cp < 0x80) {
++        out.push_back(static_cast<char>(cp));
++    } else if (cp < 0x800) {
++        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
++        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
++    } else if (cp < 0x10000) {
++        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
++        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
++        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
++    } else {
++        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
++        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
++        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
++        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
++    }
++}
++
++static std::filesystem::path P(const std::string& utf8) {
++    return std::filesystem::u8path(utf8);
++}
++
++bool ReadFileLimited(const std::string& path, uint64_t limit, Bytes& out, std::string& error, bool* tooBig) {
+         return false;
+     }
+     std::ifstream f(P(path), std::ios::binary);
+@file Designer/Upload/ed25519.cpp|changed|2|0
+@@ 1|1
+ // Ed25519 (RFC 8032). Field elements are 16 limbs of 16 bits in int64 (TweetNaCl's representation).
+ // The constants below were computed from the curve definition, not typed by hand.
++#include <cstring>
++
+ #include <windows.h>
+ #include <bcrypt.h>
+ #else
+@file Designer/Upload/identity.cpp|changed|2|0
+@@ 1|1
+ // Per-install identity stub (see identity.h).
++#include <cstdlib>
++#include <cstring>
+ #include <filesystem>
+ #include <initializer_list>
+ 
+@file Designer/Upload/json.cpp|changed|44|0
+@@ 1|1
+ // Strict JSON reader.
++#include <set>
++
++#include <cstdlib>
++
++    return nullptr;
++}
++
++double Json::Num(const std::string& key, double fallback) const {
++    const Json* j = Get(key);
++    return (j && j->type == Number) ? j->num : fallback;
++}
++
++std::string Json::Str(const std::string& key, const std::string& fallback) const {
++    const Json* j = Get(key);
++    return (j && j->type == String) ? j->str : fallback;
++}
++
++bool Json::Flag(const std::string& key, bool fallback) const {
++    const Json* j = Get(key);
++    return (j && j->type == Bool) ? j->b : fallback;
++}
++
++std::vector<std::string> Json::StrList(const std::string& key) const {
++    std::vector<std::string> v;
++    const Json* j = Get(key);
++    if (j && j->type == Array) {
++        for (const Json& e : j->arr) {
++            if (e.type == String) v.push_back(e.str);
++        }
++    }
++    return v;
++}
++
++namespace {
++
++class Parser {
++public:
++    explicit Parser(const std::string& s) : s_(s) {}
++
++    bool Parse(Json& out, std::string& error) {
++        Ws();
++        if (!Value(out, 0)) {
++            error = err_.empty() ? "invalid JSON" : err_;
++            error += " at byte " + std::to_string(i_);
+             return false;
+         }
+         Ws();
+@file Designer/Upload/luascan.cpp|changed|2|0
+@@ 1|1
+ // Lua lexer and static policy checks for custom code (see luascan.h).
+ #include <algorithm>
++#include <set>
++
+                 return false;
+             }
+             unsigned char c = static_cast<unsigned char>(s_[i_]);
+@file Designer/Upload/manifest.cpp|changed|2|0
+@@ 1|1
+ // Signed release manifests (see manifest.h).
+ #include <algorithm>
+ #include <filesystem>
++#include <set>
++
+ namespace fs = std::filesystem;
+ 
+         return false;
+@file Designer/Upload/policy.cpp|changed|34|0
+@@ 1|1
+ // Loads the upload policy (fail closed: anything missing is an error).
++#include <cmath>
++#include <cstdlib>
++
++            return nullptr;
++        }
++        return v;
++    }
++
++    uint64_t U(const Json& j, const std::string& key, const std::string& where) {
++        const Json* v = Need(j, key, Json::Number, where);
++        if (!v) return 0;
++        if (v->num < 0 || v->num > 1e15 || std::floor(v->num) != v->num) {
++            if (error.empty()) error = "policy: not a whole number: " + where + "." + key;
++            return 0;
++        }
++        return static_cast<uint64_t>(v->num);
++    }
++
++    double D(const Json& j, const std::string& key, const std::string& where) {
++        const Json* v = Need(j, key, Json::Number, where);
++        return v ? v->num : 0;
++    }
++
++    bool B(const Json& j, const std::string& key, const std::string& where) {
++        const Json* v = Need(j, key, Json::Bool, where);
++        return v ? v->b : false;
++    }
++
++    std::string S(const Json& j, const std::string& key, const std::string& where) {
++        const Json* v = Need(j, key, Json::String, where);
++        return v ? v->str : std::string();
++    }
++
++    std::set<std::string> StrSet(const Json& j, const std::string& key, const std::string& where) {
+ }  // namespace
+ 
+ bool ParsePolicy(const std::string& text, Policy& p, std::string& error) {
+@file Designer/Upload/policy.h|changed|1|0
+@@ 6|6
+ #include <cstdint>
+ #include <cstddef>
+ #include <map>
++#include <set>
+ #include <string>
+ #include <vector>
+@file Designer/Upload/sha512.cpp|changed|2|0
+@@ 1|1
+ // SHA-512 (FIPS 180-4). The constants were computed (cube and square roots of the first primes), not typed.
++#include <cstring>
++
+ }  // namespace
+ 
+ Sha512::Sha512() {
+@file Designer/Upload/validate.cpp|changed|1|0
+@@ 1|1
+ // Upload validation pipeline (see validate.h).
+ #include <algorithm>
+ #include <cstdio>
++#include <cstring>
+ #include <map>
+ 
+         return false;
+@file Designer/Upload/zip.cpp|changed|2|0
+@@ 4|4
+ #include "inflate.h"
+ 
+ #include <algorithm>
++#include <set>
++
+         return false;
+     }
+     for (unsigned char c : name) {

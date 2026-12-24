@@ -1,0 +1,78 @@
+{
+  "format": "Formalize Project File",
+  "version": 1,
+  "screen": {
+    "res": 1080,
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080
+  },
+  "tree": [
+    {
+      "id": "Cp001546",
+      "level": "component",
+      "kind": "visual",
+      "name": "Custom Element",
+      "visible": true,
+      "stack": 0,
+      "props": {
+        "custom.code": "-- Custom Element. 'frame' is this element's frame (the size of its shape).\n-- Runs locked down: no files, no web addresses, no chat sending.\nlocal text = frame:CreateFontString(nil, \"OVERLAY\", \"GameFontNormalLarge\")\ntext:SetPoint(\"CENTER\")\ntext:SetText(\"Hello from Formalize\")\nlocal elapsedTotal = 0\nframe:SetScript(\"OnUpdate\", function(self, elapsed)\n  elapsedTotal = elapsedTotal + elapsed\n  text:SetAlpha(0.65 + 0.35 * math.abs(math.sin(elapsedTotal * 2)))\nend)\n",
+        "role": "custom",
+        "shape.kind": "rounded",
+        "shape.radius": "10"
+      },
+      "shape": {
+        "points": [
+          {
+            "p": [250, 100],
+            "out": [5.523, 0],
+            "type": 2
+          },
+          {
+            "p": [260, 110],
+            "in": [0, -5.523],
+            "type": 2
+          },
+          {
+            "p": [260, 150],
+            "out": [0, 5.523],
+            "type": 2
+          },
+          {
+            "p": [250, 160],
+            "in": [5.523, 0],
+            "type": 2
+          },
+          {
+            "p": [110, 160],
+            "out": [-5.523, 0],
+            "type": 2
+          },
+          {
+            "p": [100, 150],
+            "in": [0, 5.523],
+            "type": 2
+          },
+          {
+            "p": [100, 110],
+            "out": [0, -5.523],
+            "type": 2
+          },
+          {
+            "p": [110, 100],
+            "in": [-5.523, 0],
+            "type": 2
+          }
+        ],
+        "closed": true,
+        "fillOn": true,
+        "fill": "#1E1E1E",
+        "strokeOn": true,
+        "stroke": "#4ABBFF",
+        "strokeWidth": 1.5,
+        "cap": "rounded"
+      },
+      "children": []
+    }
+  ]
+}

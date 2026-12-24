@@ -1,0 +1,762 @@
+@file Addon/ActionBars.lua|changed|5|0
+@@ 431|431
+     checked:Hide()
+     if b.SetCheckedTexture then pcall(b.SetCheckedTexture, b, checked) end
+     b.FormalizeCheckedTex = checked
++    b.FormalizeKitOf = kit
++    if S.Style and S.Style.MaskShape then
++        for _, t in ipairs({ hl, pushed, checked }) do S.Style.MaskShape(t, b, kit) end
++    end
+     return b
+ end
+ 
+@@ 534|530
+     ov:SetAllPoints(b.FormalizeIcon or b)
+     ov:SetColorTexture(0, 0, 0, 1)
+     ov:SetAlpha(0)
++    if S.Style and S.Style.MaskShape then S.Style.MaskShape(ov, b, b.FormalizeKitOf) end
+     b.FormalizePressOverlay = ov
+     local d = CreateFrame("Frame", nil, b)
+     d.button = b
+@file Addon/BarFx.lua|changed|14|12
+@@ 23|23
+ 
+ local function Now() return (GetTime and GetTime()) or 0 end
+ 
+>-- The glow has the bar's own shape (the exporter's picture fx.glow). A design without one has no glow.
+<local function Glow(f)
++local function Glow(f, fx)
+     if f.FormalizeGlow then return f.FormalizeGlow end
++    if not (fx and type(fx.glow) == "table") then return nil end
+     local g = CreateFrame("Frame", nil, f)
+>    g:SetAllPoints(f)
+<    g:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 6)
+-    g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 6, -6)
+     g:SetFrameLevel((f:GetFrameLevel() or 0) + 12)
+>    local t = S.Render.OwnShape(g, f, fx.layout or {}, fx.glow, fx.def)
+>    if not t then g:Hide() return nil end
+>    t:SetVertexColor(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3])
+<    local t = g:CreateTexture(nil, "OVERLAY")
+<    t:SetAllPoints(g)
+<    t:SetColorTexture(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3], 1)
+     if t.SetBlendMode then t:SetBlendMode("ADD") end
+     g.tex = t
+     g:Hide()
+@@ 40|39
+     return g
+ end
+ 
+>local function SetGlow(f, on, why, fx)
+>    local g = Glow(f, fx)
+<local function SetGlow(f, on, why)
+<    local g = Glow(f)
++    if not g then return end
+     g.why = g.why or {}
+     g.why[why] = on or nil
+     local any = next(g.why) ~= nil
+@@ 65|63
+     holder:SetSize(2, math.max(2, (f:GetHeight() or 10) - 2))
+     local t = holder:CreateTexture(nil, "OVERLAY")
+     t:SetAllPoints(holder)
+>    if not (t.SetSVG and S.Style and S.Style.Icon and S.Style.Icon(t, "spark")) then t:SetColorTexture(1, 1, 1, 0.85) end
+<    t:SetColorTexture(1, 1, 1, 0.85)
+     if t.SetBlendMode then t:SetBlendMode("ADD") end
+     holder:Hide()
+     f.FormalizeTick = holder
+@@ 114|112
+         local low = at > 0 and c and m and m > 0 and c > 0 and c / m * 100 <= at
+         if low and not w.wasLow then F.Warn(w) end
+         w.wasLow = low and true or nil
+>        SetGlow(f, low, "low", fx)
+<        SetGlow(f, low, "low")
+     end
+     if fx.threatGlow and F.Setting("threat.aggroglow", true) == false then
+>        SetGlow(f, false, "threat", fx)
+<        SetGlow(f, false, "threat")
+     elseif fx.threatGlow then
+         local status = UnitThreatSituation and UnitThreatSituation("player", w.unit ~= "player" and w.unit or "target")
+>        SetGlow(f, (tonumber(status) or 0) >= 3, "threat", fx)
+<        SetGlow(f, (tonumber(status) or 0) >= 3, "threat")
+     end
+     if fx.tickSpark and c then
+         local st = w.tickState or {}
+@file Addon/Bindings.lua|changed|12|4
+@@ 493|493
+         if type(name) == "nil" then return "" end
+         return "%s", name
+     end },
+>    ["cast.percent"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
+<    ["cast.percent"] = { events = UNIT_EVENTS_CAST, poll = "fast", fn = function(u)
+         local name, startMS, endMS, channel = CastInfo(u)
+         startMS, endMS = Num(startMS), Num(endMS)
+         if type(name) == "nil" or not startMS or not endMS or endMS <= startMS then return "" end
+@@ 502|502
+         if channel then f = 1 - f end
+         return "%.0f%%", f * 100
+     end },
+>    ["cast.time"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
+<    ["cast.time"] = { events = UNIT_EVENTS_CAST, poll = "fast", fn = function(u)
+         local name, _, endMS = CastInfo(u)
+         endMS = Num(endMS)
+         if type(name) == "nil" or not endMS then return "" end
+         local left = endMS / 1000 - GetTime()
+         if left < 0 then left = 0 end
+>        return "%.2f", left   -- (counts on with every picture, as smoothly as the health and resource numbers)
+<        return "%.1f", left
+     end },
+     threat = { events = UNIT_EVENTS_THREAT, poll = "slow", fn = function(u)
+         local t = Threat(u)
+@@ 537|537
+                 math.floor(r / max * 100 + 0.5)
+         end
+         return "%s / %s (%.1f%%)", Short(cur), Short(max), cur / max * 100
++    end },
++    -- the 20 "bars" of a level: how many are done, and how many are left
++    ["xp.bars"] = { events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UNIT_PET_EXPERIENCE" }, fn = function(u)
++        local cur, max = XPOf(u)
++        cur, max = Num(cur), Num(max)
++        if not cur or not max or max <= 0 then return "" end
++        local n = math.floor(cur / max * 20 + 1e-6)
++        return n == 1 and "%d bar in, %d to go" or "%d bars in, %d to go", n, 20 - n
+     end },
+     ["xp.rested.percent"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
+         local max, r = Num(UnitXPMax("player")), Num(B.Rested())
+@@ 1083|1075
+             if unit then w.units[unit] = true end
+             if unit and id:match("%.name$") then w.nameUnit = w.nameUnit or unit end
+             for _, e in ipairs(def.events or {}) do w.events[e] = true end
+>            if def.poll == "frame" or (def.poll == "fast" and w.poll ~= "frame") or (def.poll == "slow" and not w.poll) then w.poll = def.poll end
+<            if def.poll == "fast" or (def.poll == "slow" and w.poll ~= "fast") then w.poll = def.poll end
+         elseif id ~= "value" and id ~= "row.label" then   -- (those two are filled by the controls: Controls.lua)
+             S.ReportMissing("The text id {" .. id .. "} (in '" .. tostring(w.name) .. "', it stays empty)", BuildingElement())
+         end
+@file Addon/CraftBar.lua|changed|1|1
+@@ 71|71
+ bar.bg:SetAllPoints(bar)
+ bar.bg:SetColorTexture(0.05, 0.06, 0.09, 0.8)
+ bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+>bar.text:SetPoint("BOTTOM", bar, "TOP", 0, 2)
+<bar.text:SetPoint("CENTER")
+ bar:Hide()
+ B.bar = bar
+ 
+@file Addon/Extras.lua|changed|37|11
+@@ 55|55
+     return rows
+ end
+ 
+>-- One bar of a list, in the shape the layout gives its lists (else the kit's row): { frame, ... } for R.SetClone.
+>function X.ListBar(e, host, w, h)
+<-- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }. A row without
+<-- anything in it shows nothing at all, no box either.
++    local Rr = S.Render
++    local tl = Rr.AnyTemplate(e.layout)
++    local level = host:GetFrameLevel() + 1
++    local bar = tl and Rr.CloneBar(host, e.layout, tl, w, h, level) or Rr.KitBar(host, e.layout, Rr.Kit(e.layout), w, h, level, 0.5)
++    bar.tl = tl or {}
++    return bar
++end
++-- Its colour: the shape's white picture, painted (a design made before there was one: its own picture, tinted).
++function X.PaintBar(e, bar, r, g, b)
++    if S.Render.PaintClone(bar, e.layout, bar.tl or {}, "white", r, g, b) then
++        for _, p in ipairs(bar.pieces or {}) do
++            local a = p.arts and p.arts.white
++            if a then a:SetVertexColor(r, g, b, 1) end
++        end
++    else
++        for _, p in ipairs(bar.pieces or {}) do p.art:SetVertexColor(r, g, b, 1) end
++    end
++end
++
++-- Rows that are bars: { left text, right text, part of the bar that is filled (0-1), ready }: the words stand left and
++-- right of the bar. A row without anything in it shows nothing at all, no box either.
+ function X.BarRows(e, count, size)
+     local fsize = tonumber(e.opts.size) or size or 11
+     local h = math.max(fsize + 5, 16)
+     count = math.max(1, math.min(count, math.floor(e.h / h)))
+     local rows = {}
++    local barX, barW, nameX, nameW, valueW = S.Render.RowLane(e.w, 0, nil, nil, fsize, 6)
+     for i = 1, count do
+         local row = CreateFrame("Frame", nil, e.lf)
+         row:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 0, -(i - 1) * h)
+         row:SetSize(e.w, h - 1)
+>        row.bar = X.ListBar(e, row, barW, h - 3)
+>        row.bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", barX, -1)
+<        row.bar = row:CreateTexture(nil, "BACKGROUND")
+<        row.bar:SetPoint("TOPLEFT")
+-        row.bar:SetHeight(h - 1)
+         row.right = X.Text(e, fsize, "RIGHT")
+         row.right:SetParent(row)
+>        row.right:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+<        row.right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
++        row.right:SetWidth(valueW)
+         row.left = X.Text(e, fsize, "LEFT")
+         row.left:SetParent(row)
+>        row.left:SetPoint("LEFT", row, "LEFT", nameX, 0)
+>        row.left:SetWidth(math.max(1, nameW))
+>        for _, fs in ipairs({ row.left, row.right }) do if fs.SetWordWrap then fs:SetWordWrap(false) end end
+<        row.left:SetPoint("LEFT", row, "LEFT", 4, 0)
+<        row.left:SetPoint("RIGHT", row.right, "LEFT", -4, 0)
+<        row.left:SetWordWrap(false)
+         row:Hide()
+         rows[i] = row
+     end
+@@ 108|86
+             if r then
+                 row.left:SetText(r[1] or "")
+                 row.right:SetText(r[2] or "")
+>                row.frac = math.max(0, math.min(1, r[3] or 0))
+>                S.Render.SetClone(row.bar, row.frac)
+<                row.bar:SetWidth(math.max(1, e.w * math.max(0, math.min(1, r[3] or 0))))
+<                if r[4] then row.bar:SetColorTexture(0.30, 1, 0.51, 0.55) else row.bar:SetColorTexture(0.29, 0.73, 1, 0.55) end
++                if row.ready ~= (r[4] == true) then
++                    row.ready = r[4] == true
++                    if row.ready then X.PaintBar(e, row.bar, 0.30, 1, 0.51) else X.PaintBar(e, row.bar, 0.29, 0.73, 1) end
++                end
+             end
+             row:SetShown(r ~= nil)
+         end
+@file Addon/Flight.lua|changed|1|1
+@@ 118|118
+ bar.route = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ bar.route:SetPoint("BOTTOM", bar, "TOP", 0, 2)
+ bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+>bar.time:SetPoint("RIGHT", bar, "LEFT", -6, 0)
+<bar.time:SetPoint("CENTER", bar, "CENTER", 0, 0)
+ bar.place = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+ bar.place:SetPoint("TOP", bar, "BOTTOM", 0, -2)
+ bar.ticks = {}
+@file Addon/Kinds/Auras.lua|changed|7|6
+@@ 285|285
+ -- aura, bars style (Elkano's Buff Bars style, the default): one row per aura from top to
+ -- bottom: the icon on the left (square, row height, stacks on it), then the parent's
+ -- cloned `aura.time` template bar (or a kit `row` with an accent fill) filling with the time
+>-- left, the aura name on the left and the time on the right of the bar, never on it. The background stays
+<-- left, the aura name on the left and the time on the right ON the bar. The background stays
+ -- transparent; each row shows the kit `row` faintly. Debuff rows are coloured by type.
+ -- Right-click cancels a player buff (secure "cancelaura" button over the row). Sorted by the
+ -- setting buffs.sort (time / name / added). The secure buttons can't change in combat: entering
+@@ 351|351
+     if n > fits * cols then n = fits * cols end
+     if n < 1 then n = 1 elseif n > 40 then n = 40 end
+     local perCol = math.ceil(n / cols)
+-    local barX = rowH + gap
+-    local barW = math.max(1, colW - barX)
+     local cancel = unit == "player" and filter == "HELPFUL" and not preview
+     local fsize = math.max(8, math.min(14, math.floor(rowH * 0.55 + 0.5)))
++    local barX, barW, nameX, nameW, timeW = Rr.RowLane(colW, rowH, tl, l, fsize)
+     local tr, tg, tb = Rr.KitTextColor(kit)
+     local rows = {}
+     for i = 1, n do
+@@ 406|407
+         over:SetFrameLevel(bar.frame:GetFrameLevel() + 12)
+         local name = over:CreateFontString(nil, "OVERLAY")
+         Rr.KitFont(name, layout, kit, fsize, "OUTLINE", FONT)
+>        name:SetPoint("LEFT", holder, "LEFT", nameX, 0)
+>        name:SetWidth(math.max(1, nameW))
+<        name:SetPoint("LEFT", holder, "LEFT", barX + 4, 0)
+<        name:SetPoint("RIGHT", holder, "RIGHT", -(fsize * 3 + 6), 0)
+         name:SetJustifyH("LEFT")
+         name:SetTextColor(tr, tg, tb, 1)
+         if name.SetWordWrap then name:SetWordWrap(false) end
+         local time = over:CreateFontString(nil, "OVERLAY")
+         Rr.KitFont(time, layout, kit, fsize, "OUTLINE", NUMBER_FONT)
+>        time:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+<        time:SetPoint("RIGHT", holder, "RIGHT", -4, 0)
++        time:SetWidth(math.max(1, timeW))
++        if time.SetWordWrap then time:SetWordWrap(false) end
+         time:SetJustifyH("RIGHT")
+         time:SetTextColor(tr, tg, tb, 1)
+         local count = over:CreateFontString(nil, "OVERLAY")
+@file Addon/Kinds/BarKind.lua|changed|1|1
+@@ 46|46
+                 if designed then return designed(w, ...) end
+             end
+             -- bar extras (BarFx.lua): low-health glow, threat glow, tick spark
+>            local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark, glow = l.glow, layout = layout, def = l } or nil
+<            local fx = (l.lowGlow or l.threatGlow or l.tickSpark) and { lowGlow = l.lowGlow, threatGlow = l.threatGlow, tickSpark = l.tickSpark } or nil
+             if widget.fill then
+                 widget.fx, widget.ease = fx, tonumber(l.ease)
+                 widget.frame = widget.frame or lf
+@file Addon/Kinds/BarTemplates.lua|changed|32|0
+@@ 17|17
+         if tostring(l.kind or ""):lower() == "bar" and l.source == source and not l.disabled then return l end
+     end
+     return nil
++end
++
++-- Any row template of a layout: lists without one of their own look like its other lists.
++function R.AnyTemplate(layout)
++    for _, source in ipairs({ "meter.row", "aura.time" }) do
++        for _, p in ipairs(type(layout) == "table" and type(layout.parents) == "table" and layout.parents or {}) do
++            local tl = R.FindTemplate(p, source)
++            if tl then return tl end
++        end
++    end
++    return nil
++end
++
++-- Where the parts of a list's row stand: icon, name, bar, value next to each other, so no word is ever on a bar.
++-- listW = the row's width, iconW = what its icon takes, tl = the template (its place inside the list `def` is where the
++-- design wants the bar), fsize = the text's size, chars = how many characters the value may have.
++-- Answers barX, barW, nameX, nameW, valueW.
++function R.RowLane(listW, iconW, tl, def, fsize, chars)
++    iconW = iconW or 0
++    local value = math.ceil(fsize * 0.62 * (chars or 5) + 4)
++    local full = tl and def and tonumber(def.w)
++    if full and full > 0 then
++        local k = listW / full
++        local x, w = ((tonumber(tl.x) or 0) - (tonumber(def.x) or 0)) * k, (tonumber(tl.w) or 0) * k
++        if w >= 6 and x - iconW >= fsize * 3 and listW - x - w >= fsize * 1.6 then
++            return x, w, iconW + 3, x - iconW - 7, listW - x - w - 4
++        end
++    end
++    local name = math.floor((listW - iconW) * 0.46)
++    local x = iconW + name + 4
++    return x, math.max(4, listW - x - value - 4), iconW + 3, name - 3, value
+ end
+ 
+ function R.CloneBar(host, layout, tl, w, h, level)
+@@ 109|78
+     sb:SetValue(0)
+     local r, g, b = R.KitAccent(kit)
+     sb:GetStatusBarTexture():SetVertexColor(r, g, b, 0.8)
++    if S.Style and S.Style.MaskShape then S.Style.MaskShape(sb:GetStatusBarTexture(), sb, kit) end
+     return { frame = f, widget = { bar = sb }, w = w, h = h, colorFill = true, bg = bg, kit = true }
+ end
+ 
+@file Addon/Kinds/BarTicks.lua|changed|27|6
+@@ 2|2
+ local R = Formalize.Render
+ 
+ ---------------------------------------------------------------------------
+>-- Bar segments: the 20 "bars" of a level. The exporter draws their marks as one picture of the bar's own
+>-- shape (marks = { svg, pad }): white lines, every fifth thicker and golden, never in the bar's own colour.
+>-- They lie above everything else the bar shows, so "I'm 8 bars in" is counted at a glance.
+<-- Bar segments: 1 px tick lines (kit accent) cutting a bar into n equal parts, drawn over the
+<-- fill along the bar (sliced bars: at k/n along the path). `segments` on the layer.
+<-- Only XP bars (the player's and the pet's) have segments, and only 20 or none (Addition.md): the
++-- Only XP bars (the player's and the pet's) have them, and only 20 or none (Addition.md): the
+ -- layer's choice (none written: 20) unless the player has switched the setting xp.segments.
++-- Designs exported before the marks were pictures get plain lines along the bar.
+ ---------------------------------------------------------------------------
+ R.ticks = {}
+ 
+@@ 46|44
+         end
+         n = on and 20 or 0
+     end
+>    if t.pic then t.pic:SetShown(n > 0) t.n = n return end
+<    local r, g, b = R.KitAccent(R.Kit(t.layout))
++    local r, g, b = 1, 1, 1
+     for i = 1, math.max(n - 1, #t.tex) do
+         local line = t.tex[i]
+         local cx, cy, across, vertical
+@@ 57|54
+                 line = t.holder:CreateTexture(nil, "OVERLAY")
+                 t.tex[i] = line
+             end
+>            if i % 5 == 0 then r, g, b = 1, 0.79, 0.24 else r, g, b = 1, 1, 1 end
+<            line:SetColorTexture(r, g, b, 0.9)
++            line:SetColorTexture(r, g, b, 1)
+             line:ClearAllPoints()
+             line:SetPoint("CENTER", t.lf, "TOPLEFT", cx, -cy)
+             if vertical then line:SetSize(across, 1) else line:SetSize(1, across) end
+@@ 70|66
+     t.n = n
+ end
+ 
++-- A picture of a layer's own shape with some room around it ({ svg, pad }) over the layer, whatever its size or turn.
++function R.OwnShape(host, over, layout, pic, l)
++    local pad, q = tonumber(pic.pad) or 0, over.FormalizeQ
++    host.FormalizeQ = q
++    local t = R.MakeVector(host, layout, pic.svg, "OVERLAY", true)
++    if not t then return nil end
++    if q and l then
++        t:SetPoint("CENTER", over, "CENTER")
++        t:SetSize((tonumber(l.w) or 100) + pad * 2, (tonumber(l.h) or 100) + pad * 2)
++    else
++        t:SetPoint("TOPLEFT", over, "TOPLEFT", -pad, pad)
++        t:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT", pad, -pad)
++    end
++    return t
++end
++
+ local function AddTicks(lf, layout, l, widget, source)
+     local xp = source == "uf.player.xp" or source == "uf.pet.xp" or source == "pet.xp"
+     if not xp then return end
+     local holder = CreateFrame("Frame", nil, lf)
+     holder:SetAllPoints(lf)
+>    holder:SetFrameLevel(lf:GetFrameLevel() + 11)   -- (above the fill, rested XP, Effects, outline and spark)
+<    holder:SetFrameLevel(lf:GetFrameLevel() + 8)
+     local t = { lf = lf, l = l, layout = layout, widget = widget, holder = holder, tex = {}, xp = xp }
++    if type(l.marks) == "table" then t.pic = R.OwnShape(holder, lf, layout, l.marks, l) end
+     R.ticks[#R.ticks + 1] = t
+     R.DrawTicks(t)
+ end
+@file Addon/Kinds/QuestList.lua|changed|16|11
+@@ 318|318
+         return row
+     end
+     -- Every objective bar has the same size (barW x barH, worked out once above) and place (under
+>    -- its name, at the objective indent); its numbers end the name's line, never on the bar, and neither a long
+<    -- its name, at the objective indent); the texts on it are clipped to it, so neither a long
+     -- objective name nor long numbers can change it.
+     state.barW, state.barH = barW, barH
+     local function Bar(row)
+@@ 330|330
+                 bar = Rr.KitBar(row, layout, kit, barW, barH, row:GetFrameLevel() + 1, 1)
+             end
+             local over = CreateFrame("Frame", nil, bar.frame)
+>            over:SetSize(barW, lineH)
+<            over:SetAllPoints(bar.frame)
++            over:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, 0)
+             over:SetFrameLevel(bar.frame:GetFrameLevel() + 12)
+>            local fsz = math.max(7, size - 1)
+<            local fsz = math.max(7, math.min(size, math.floor(barH * 0.85 + 0.5)))
+             bar.pct = over:CreateFontString(nil, "OVERLAY")
+             Rr.KitFont(bar.pct, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
+>            bar.pct:SetPoint("RIGHT", over, "RIGHT", 0, 0)
+<            bar.pct:SetPoint("RIGHT", bar.frame, "RIGHT", -4, 0)
+             bar.pct:SetJustifyH("RIGHT")
+>            bar.pct:SetSize(math.min(math.floor(fsz * 3), math.max(1, math.floor(barW / 2))), lineH)
+<            bar.pct:SetSize(math.min(math.floor(fsz * 3), math.max(1, math.floor(barW / 2))), barH)
+             bar.nums = over:CreateFontString(nil, "OVERLAY")
+             Rr.KitFont(bar.nums, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
+-            bar.nums:SetPoint("LEFT", bar.frame, "LEFT", 4, 0)
+             bar.nums:SetPoint("RIGHT", bar.pct, "LEFT", -2, 0)
+>            bar.nums:SetHeight(lineH)
+>            bar.nums:SetJustifyH("RIGHT")
+<            bar.nums:SetHeight(barH)
+<            bar.nums:SetJustifyH("LEFT")
++            bar.fsz = fsz
+             for _, fs in ipairs({ bar.nums, bar.pct }) do
+                 if fs.SetWordWrap then fs:SetWordWrap(false) end
+                 if fs.SetMaxLines then fs:SetMaxLines(1) end
+@@ 352|351
+             row.bar = bar
+         end
+         bar.frame:ClearAllPoints()
+>        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH - 3)   -- (clear of the name's tails)
+<        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH)
+         bar.frame:SetSize(barW, barH)
+         return bar
+     end
+ 
+>    local function Height(line) return line.kind == "objbar" and (lineH + barH + 5) or lineH end
+<    local function Height(line) return line.kind == "objbar" and (lineH + barH + 2) or lineH end
+ 
+     render = function()
+         local lines = state.lines
+@@ 383|382
+             row:SetSize(math.max(1, w - 6), lh)
+             row.fs:ClearAllPoints()
+             row.fs:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + (line.indent or 0), 0)
+-            row.fs:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, 0)
+             row.fs:SetSize(math.max(1, w - 6 - 4 - (line.indent or 0)), lineH)   -- one clipped line
+             row.fs:SetText(line.kind == "objbar" and line.name or line.text)
+             row.fs:SetTextColor(line.r, line.g, line.b, 1)
+@@ 392|392
+                 Rr.SetClone(bar, frac)
+                 if line.done then Rr.TintClone(bar, 0.25, 0.75, 0.3, 0.8) else Rr.TintClone(bar, ar, ag, ab, 0.8) end
+                 bar.nums:SetText(line.need and (line.have .. "/" .. line.need) or "")
++                -- the objective's name gives way to them
++                local most = math.floor((w - 10 - objIndent) * 0.55)
++                local digits = line.need and #(line.have .. "/" .. line.need) or 0
++                bar.nums:SetWidth(math.max(1, math.min(most, math.ceil(digits * bar.fsz * 0.62) + 2)))
++                row.fs:SetWidth(math.max(1, w - 10 - (line.indent or 0) - bar.pct:GetWidth() - bar.nums:GetWidth() - 6))
+                 bar.pct:SetText(string.format("%d%%", math.floor(math.min(1, math.max(0, frac)) * 100 + 0.5)))
+                 bar.frame:Show()
+             elseif row.bar then
+@file Addon/Meter.lua|changed|17|26
+@@ 1016|1016
+ local function MakeRow(m, rowW, rowH)
+     local Rr = R()
+     local level = m.frame:GetFrameLevel() + 1
++    local fsize = math.max(7, math.min(16, math.floor(rowH * 0.62 + 0.5)))
++    -- one row: name, bar, value next to each other
++    local box = CreateFrame("Frame", nil, m.frame)
++    box:SetSize(rowW, rowH)
++    local barX, barW, nameX, nameW, valueW = Rr.RowLane(rowW, 0, m.template, m.l, fsize, 8)
+     local row
+>    if m.template then row = Rr.CloneBar(box, m.layout, m.template, barW, rowH, level)
+>    else row = Rr.KitBar(box, m.layout, m.kit, barW, rowH, level, 0.5) end
+>    row.frame:SetPoint("TOPLEFT", box, "TOPLEFT", barX, 0)
+>    row.lane, row.frame = row.frame, box
+>    local name = box:CreateFontString(nil, "OVERLAY")
+>    local value = box:CreateFontString(nil, "OVERLAY")
+<    if m.template and Rr then
+<        row = Rr.CloneBar(m.frame, m.layout, m.template, rowW, rowH, level)
+<    elseif Rr and Rr.KitBar then
+<        row = Rr.KitBar(m.frame, m.layout, m.kit, rowW, rowH, level, 0.5)
+<    else
+<        local bar = CreateFrame("StatusBar", nil, m.frame)
+-        bar:SetSize(rowW, rowH)
+-        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+-        bar:SetMinMaxValues(0, 1)
+-        bar:SetValue(0)
+-        local bg = bar:CreateTexture(nil, "BACKGROUND")
+-        bg:SetAllPoints(bar)
+-        bg:SetColorTexture(0, 0, 0, 0.25)
+-        row = { frame = bar, widget = { bar = bar }, colorFill = true, kit = true }
+-    end
+-    local holder = CreateFrame("Frame", nil, row.frame)
+-    holder:SetAllPoints(row.frame)
+-    holder:SetFrameLevel(row.frame:GetFrameLevel() + 12)
+-    local fsize = math.max(7, math.min(16, math.floor(rowH * 0.62 + 0.5)))
+-    local name = holder:CreateFontString(nil, "OVERLAY")
+-    local value = holder:CreateFontString(nil, "OVERLAY")
+     for _, fs in ipairs({ name, value }) do
+>        Rr.KitFont(fs, m.layout, m.kit, fsize, "OUTLINE", FONT)
+<        if Rr then Rr.KitFont(fs, m.layout, m.kit, fsize, "OUTLINE", FONT) else fs:SetFont(FONT, fsize, "OUTLINE") end
+         if fs.SetWordWrap then fs:SetWordWrap(false) end
+     end
+>    name:SetPoint("LEFT", box, "LEFT", nameX, 0)
+>    name:SetWidth(math.max(1, nameW))
+<    name:SetPoint("LEFT", holder, "LEFT", 3, 0)
+<    name:SetPoint("RIGHT", holder, "RIGHT", -50, 0)
+     name:SetJustifyH("LEFT")
+>    value:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+<    value:SetPoint("RIGHT", holder, "RIGHT", -3, 0)
++    value:SetWidth(math.max(1, valueW))
+     value:SetJustifyH("RIGHT")
+>    row.name, row.value, row.holder = name, value, box
+<    row.name, row.value, row.holder = name, value, holder
+     row.bar = row.widget.bar   -- (0.4.0 name)
+     row.frame:Hide()
+     return row
+@file Addon/NativeBars.lua|changed|3|3
+@@ 44|44
+     return false
+ end
+ 
+>-- One thin bar with its label to the left and the time to the right of it.
+<-- One thin bar with a label on the left and the time on the right.
+ local function MakeBar(parent, r, g, b)
+     local f = CreateFrame("StatusBar", nil, parent)
+     f:SetSize(180, 12)
+@@ 55|55
+     f.bg:SetAllPoints(f)
+     f.bg:SetColorTexture(0.05, 0.06, 0.09, 0.75)
+     f.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+>    f.label:SetPoint("RIGHT", f, "LEFT", -4, 0)
+<    f.label:SetPoint("LEFT", f, "LEFT", 3, 0)
+     f.time = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+>    f.time:SetPoint("LEFT", f, "RIGHT", 4, 0)
+<    f.time:SetPoint("RIGHT", f, "RIGHT", -3, 0)
+     f:Hide()
+     return f
+ end
+@file Addon/NativeGroup.lua|changed|5|5
+@@ 153|153
+     b.bg = bg
+     if S.Style and S.Style.Art then pcall(S.Style.Art, b, "row") end
+     local hpb = CreateFrame("StatusBar", nil, b)
+>    hpb:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -16)   -- under the name
+<    hpb:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+     hpb:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 6)
+     hpb:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+     b.health = hpb
+@@ 166|166
+     over:SetAllPoints(b)
+     over:SetFrameLevel(hpb:GetFrameLevel() + 2)
+     b.name = over:CreateFontString(nil, "OVERLAY")
++    b.state = over:CreateFontString(nil, "OVERLAY")
+     b.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+>    b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -3)
+>    b.name:SetPoint("TOPRIGHT", b.state, "TOPLEFT", -2, 0)
+<    b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -4)
+<    b.name:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -4)
+     b.name:SetJustifyH("LEFT")
+-    b.state = over:CreateFontString(nil, "OVERLAY")
+     b.state:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
+>    b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -3)
+<    b.state:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -4, 8)
+     if S.UnitTooltip and S.UnitTooltip.Attach then pcall(S.UnitTooltip.Attach, b) end
+     b:Hide()
+     return b
+@file Addon/Policy.lua|changed|1|1
+@@ 2|2
+ -- the Designer when it installs the addon). The sandbox blocks these on top of its own list,
+ -- so the addon, the Designer and the store gate judge code the same way.
+ Formalize.Policy = {
+>    version = "p1-4af49ac7d71d0b12",
+<    version = "p1-f52516acf6b46ddc",
+     denied_names = {
+         "BNSendGameData", "BNSendWhisper", "C_ChatInfo", "ChatThrottleLib", "CreateMacro", "EditMacro",
+         "GuildRoster", "InviteUnit", "RunScript", "SendAddonMessage", "SendChatMessage", "SetBinding",
+@file Addon/Render.lua|changed|3|3
+@@ 299|299
+     ctx = ctx or {}
+     local w, h = l.w or p.w or 100, l.h or p.h or 100
+     local lf = CreateFrame("Frame", nil, parentFrame)
+>    lf.FormalizeLayerDef, lf.FormalizeRemap, lf.FormalizeLayout = l, ctx.remap, layout
+<    lf.FormalizeLayerDef, lf.FormalizeRemap = l, ctx.remap
+     lf:SetFrameLevel(level)
+     lf:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", l.x or 0, -(l.y or 0))
+     lf:SetSize(w, h)
+@@ 1337|1337
+     R.DefineSetting(key, { kind = "bool", default = true, label = label, section = section, combat = combat })
+ end
+ R.DefineSetting("names.format", { kind = "choice", default = "full", label = "Names shown as", section = "names", combat = true,
+>    choices = { { value = "full", label = "Player Name Both" }, { value = "first", label = "Player Name First" },
+>        { value = "last", label = "Player Name Second" } } })
+<    choices = { { value = "full", label = "First and second name" }, { value = "first", label = "First name only" },
+<        { value = "last", label = "Second name only" } } })
+ Bool("unitframes.incomingheal", "Incoming heals", "unitframes", true)
+ Bool("unitframes.shield", "Shields", "unitframes", true)
+ Bool("unitframes.emptybehind", "Empty part shown behind", "unitframes")
+@file Addon/Roles/DurabilityRole.lua|changed|7|0
+@@ 19|19
+             fill:SetColorTexture(1, 1, 1, 1)
+             fill:SetWidth(bw)
+             fill:SetPoint("BOTTOM", back, "BOTTOM")
++            local holder = CreateFrame("Frame", nil, e.lf)
++            holder:SetAllPoints(back)
++            if S.Style and S.Style.MaskShape then
++                local kit = S.Style.Kit and S.Style.Kit(e.layout)
++                S.Style.MaskShape(back, holder, kit)
++                S.Style.MaskShape(fill, holder, kit)
++            end
+             e.bars[i] = { back = back, fill = fill }
+         end
+     end,
+@file Addon/Roles/NamePlates.lua|changed|1|0
+@@ 48|48
+             f.fill:SetColorTexture(1, 1, 1, 0.85)
+             f.fill:SetPoint("TOPLEFT", 2, -2)
+             f.fill:SetPoint("BOTTOMLEFT", 2, 2)
++            if S.Style and S.Style.MaskShape then S.Style.MaskShape(f.fill, f, S.Style.Kit and S.Style.Kit(e.layout)) end
+             f.name = X.Text({ lf = f, opts = e.opts }, 10)
+             f.name:SetPoint("BOTTOM", f, "TOP", 0, 1)
+             looks[plate] = f
+@file Addon/Style.lua|changed|13|0
+@@ 1010|1010
+     return p and type(p.mask) == "string" and p.mask or nil
+ end
+ 
++-- Cuts a flat texture (a highlight, a press, a fill) to the kit's slot shape, stretched over
++-- `holder`, so nothing of ours is a bare rectangle. Without a mask picture it stays as it is.
++function Y.MaskShape(tex, holder, kit)
++    local path = Y.SlotMask(kit)
++    if not path or type(tex) ~= "table" or not tex.AddMaskTexture or not holder.CreateMaskTexture then return nil end
++    local ok, m = pcall(holder.CreateMaskTexture, holder)
++    if not ok or not m then return nil end
++    own[m] = true
++    if not pcall(m.SetTexture, m, path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") then return nil end
++    pcall(m.SetAllPoints, m, holder)
++    return pcall(tex.AddMaskTexture, tex, m) and m or nil
++end
++
+ local slotIcons = setmetatable({}, weak)   -- icon -> { button, kit, mask, opts }
+ 
+ local function PlaceIcon(icon, st)
+@file Addon/TestChecklist.lua|changed|1|1
+@@ 28|28
+         "Quest windows: the text is readable (light on the dark panel).",
+     } },
+     { "Bars and unit frames", {
+>        "Health bar green > lime > yellow > orange > red; the resource bar coloured by power type; XP text with rested %, 20 segments with every fifth mark in gold.",
+<        "Health bar green > lime > yellow > orange > red; the resource bar coloured by power type; XP text with rested %, 10 segments.",
+         "A curved or zig-zag Pathing bar fills smoothly, without gaps, at 0 %, 50 % and 100 %.",
+         "In combat (secret values) bars and texts like {uf.player.health.percent} keep updating; heals and shields show out of combat.",
+         "Pet bar only with a pet; no stance strip on a class without forms (the player frame gets shorter).",
+@file Addon/ThreatMeter.lua|changed|13|12
+@@ 68|68
+     r.entry = t
+     r.box:SetShown(t ~= nil)
+     if not t then return end
+>    r.frac = math.max(0, math.min(100, t.pct)) / 100
+>    S.Render.SetClone(r.bar, r.frac)
+<    r.fill:SetWidth(math.max(1, (e.w - 4) * math.max(0, math.min(100, t.pct)) / 100))
+<    r.fill:SetColorTexture(t.rgb[1], t.rgb[2], t.rgb[3], 0.85)
++    local key = ("%.2f %.2f %.2f"):format(t.rgb[1], t.rgb[2], t.rgb[3])
++    if r.color ~= key then r.color = key; X.PaintBar(e, r.bar, t.rgb[1], t.rgb[2], t.rgb[3]) end
+     if not pcall(r.name.SetFormattedText, r.name, "%s", t.name or "?") then r.name:SetText("?") end
+     r.pct:SetText(math.floor(t.pct + 0.5) .. "%")
+ end
+@@ 87|85
+             local box = CreateFrame("Frame", nil, e.lf)
+             box:SetSize(e.w - 4, h)
+             box:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2, -2 - (i - 1) * (h + 1))
+>            -- name, bar, percentage next to each other; the bar in the shape this UI gives its lists
+>            local barX, barW, nameX, nameW, valueW = S.Render.RowLane(e.w - 4, 0, nil, nil, size, 5)
+>            local bar = X.ListBar(e, box, barW, h - 2)
+>            bar.frame:SetPoint("TOPLEFT", box, "TOPLEFT", barX, -1)
+<            local back = box:CreateTexture(nil, "BACKGROUND")
+<            back:SetAllPoints(box)
+<            back:SetColorTexture(0, 0, 0, 0.35)
+<            local fill = box:CreateTexture(nil, "ARTWORK")
+-            fill:SetPoint("TOPLEFT")
+-            fill:SetPoint("BOTTOMLEFT")
+             local pct = X.Text(e, size, "RIGHT")
+             pct:SetParent(box)
+>            pct:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+<            pct:SetPoint("RIGHT", box, "RIGHT", -4, 0)
++            pct:SetWidth(valueW)
+             local name = X.Text(e, size, "LEFT")
+             name:SetParent(box)
+>            name:SetPoint("LEFT", box, "LEFT", nameX, 0)
+>            name:SetWidth(math.max(1, nameW))
+<            name:SetPoint("LEFT", box, "LEFT", 4, 0)
+<            name:SetPoint("RIGHT", box, "RIGHT", -(size * 3 + 4), 0)
+             name:SetWordWrap(false)
+             box:Hide()
+>            e.rows[i] = { box = box, bar = bar, name = name, pct = pct }
+<            e.rows[i] = { box = box, fill = fill, name = name, pct = pct }
+         end
+     end,
+     preview = function(e)
+@file Addon/UnitExtras.lua|changed|24|9
+@@ 69|69
+ end
+ 
+ -------------------------------------------------------------------- the combat flash
+>-- It has the Widget's own shape: the exporter draws its outline (p.flash). A design without that picture,
+<local flashes = setmetatable({}, { __mode = "k" })   -- frame -> overlay texture
++-- and Components that flash one by one, use the pictures they are made of.
++local flashes = setmetatable({}, { __mode = "k" })   -- frame -> its red pictures
+ 
+ local function Overlay(frame)
+>    local list = flashes[frame]
+>    if list then return list end
+>    list = {}
+>    flashes[frame] = list
+>    local function add(over, layout, pic, l)
+<    local t = flashes[frame]
+<    if not t then
+<        t = frame:CreateTexture(nil, "OVERLAY", nil, 7)
+<        t:SetAllPoints(frame)
+<        t:SetColorTexture(1, 0.15, 0.1, 1)
++        local host = CreateFrame("Frame", nil, over)
++        host:SetAllPoints(over)
++        host:SetFrameLevel(math.max(over:GetFrameLevel() + 11, tonumber(over.FormalizeTopLevel) or 0))
++        local t = R.OwnShape(host, over, layout, pic, l)
++        if not t then return end
++        t:SetVertexColor(1, 0.15, 0.1)
+         if t.SetBlendMode then t:SetBlendMode("ADD") end
+         t:SetAlpha(0)
+>        list[#list + 1] = t
+<        flashes[frame] = t
+     end
+>    local p = frame.FormalizeDef
+<    return t
++    if p and type(p.flash) == "table" then add(frame, frame.FormalizeLayout, p.flash) return list end
++    for _, lf in ipairs(p and frame.FormalizeLayerFrames or { frame }) do
++        local l = lf.FormalizeLayerDef
++        local pic = l and (type(l.glow) == "table" and l.glow or type(l.svg) == "string" and { svg = l.svg })
++        if pic then add(lf, frame.FormalizeLayout or lf.FormalizeLayout or l.layout or {}, pic, l) end
++    end
++    return list
+ end
+ 
+ local function UsesPlayer(l)
+@@ 132|117
+     local t = (GetTime() - started)
+     local a = 0
+     if t < 1.5 then a = 0.45 * math.abs(math.sin(t / 1.5 * math.pi * 3)) end   -- three pulses
+>    for _, f in ipairs(targets) do for _, t in ipairs(Overlay(f)) do t:SetAlpha(a) end end
+<    for _, f in ipairs(targets) do Overlay(f):SetAlpha(a) end
+     if t >= 1.5 then started = nil end
+ end)
+ 

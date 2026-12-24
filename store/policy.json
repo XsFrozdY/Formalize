@@ -1,0 +1,5136 @@
+{
+  "schema": 1,
+  "policy_version": "p1-ba8d37c1810ce110",
+  "comment": "The store's live policy: the shipped policy (p1-ba8d37c1810ce110) plus the scheduled refresh's verified additions, 2026-12-24T02:44:32Z.",
+  "format": {
+    "magic": "Formalize Project File",
+    "versions": [1],
+    "point_types": [0, 1, 2, 3, 4],
+    "levels": [
+      "ui",
+      "window",
+      "widget",
+      "component",
+      "effect"
+    ],
+    "line_caps": [
+      "rounded",
+      "flat",
+      "squared",
+      "pointed"
+    ],
+    "gradient_types": [
+      "linear",
+      "radial"
+    ]
+  },
+  "limits": {
+    "max_upload_bytes": 8388608,
+    "max_doc_bytes": 4194304,
+    "max_objects": 20000,
+    "max_points_per_object": 4096,
+    "max_total_points": 400000,
+    "max_gradient_stops": 64,
+    "max_coordinate": 1000000,
+    "max_stroke_width": 1000,
+    "max_tree_items": 5000,
+    "max_parent_depth": 12,
+    "max_props_per_item": 64,
+    "max_doc_props": 32,
+    "max_name_chars": 128,
+    "max_key_chars": 64,
+    "max_value_chars": 1024,
+    "max_total_string_chars": 4000000,
+    "max_text_tokens": 32
+  },
+  "frame_types": [
+    "Achievements",
+    "Action Bar Setup",
+    "Action Bars",
+    "AddOn List",
+    "Addon Box",
+    "Alt Overview",
+    "Arena Frames",
+    "Auction House",
+    "Aura Widget",
+    "Bag Bar",
+    "Bag Space",
+    "Bag Window",
+    "Bags",
+    "Bank",
+    "Barber Shop",
+    "Book",
+    "Boss Frames",
+    "Buff Bar",
+    "Calendar",
+    "Cast Bar",
+    "Channels",
+    "Character Window",
+    "Chat Settings",
+    "Chat Widget",
+    "Clock",
+    "Collections",
+    "Colour Picker",
+    "Combo Points",
+    "Cooldown Tracker",
+    "Crafting",
+    "Crafting Progress",
+    "Custom",
+    "Custom Element",
+    "Custom Window",
+    "Damage Meter",
+    "Debuff Bar",
+    "Design Chooser",
+    "Detached Mini Map",
+    "Diminishing Returns",
+    "Dressing Room",
+    "Dungeon Journal",
+    "Dungeon Ready",
+    "Durability",
+    "Edit Mode",
+    "Edit Mode Settings",
+    "FPS / Status",
+    "Flight Map",
+    "Flight Progress",
+    "Floating Text",
+    "Focus Frame",
+    "Focus Target Frame",
+    "Forever Bugs",
+    "Formalize Group Finder",
+    "Friend Request",
+    "Game Menu",
+    "Game Settings",
+    "Gear Profiles",
+    "Gear Score",
+    "Gold Tracker",
+    "Gossip",
+    "Group",
+    "Group Finder",
+    "Group Invite",
+    "Guild Bank",
+    "Guild Window",
+    "Healing Meter",
+    "Hearthstone",
+    "Help",
+    "In-game Tests",
+    "Inspect",
+    "Item Socketing",
+    "Key Bindings",
+    "Legacy Window",
+    "Lockouts",
+    "Loot History",
+    "Loot Roll",
+    "Loot Window",
+    "Macros",
+    "Mail",
+    "Map",
+    "Merchant",
+    "Micro Menu",
+    "Mini Map",
+    "Mount and Toy Bar",
+    "Name Plates",
+    "Notes",
+    "Open Mail",
+    "Party Frames",
+    "Pet Bar",
+    "Pet Frame",
+    "Petition",
+    "Player Frame",
+    "Proc Overlay",
+    "Procs Toast",
+    "Profession Bars",
+    "Professions",
+    "Prompts",
+    "PvP Window",
+    "Quest Details",
+    "Quest Dialog",
+    "Quest Log",
+    "Quest Tracker",
+    "Raid Cooldowns",
+    "Raid Frames",
+    "Raid Info",
+    "Raid Tools",
+    "Raid and Group Tools",
+    "Ready Check",
+    "Recipes and Materials",
+    "Report Player",
+    "Reputation Bar",
+    "Reputation Tracker",
+    "Session Stats",
+    "Settings Window",
+    "Shopping List",
+    "Social Window",
+    "Spellbook",
+    "Stable",
+    "Stack Split",
+    "Stance Bar",
+    "Stopwatch and Alarm",
+    "Swing Timer",
+    "Tabard Designer",
+    "Talents",
+    "Target Frame",
+    "Target of Target Frame",
+    "Threat Meter",
+    "Totem Bar",
+    "Trade",
+    "Trainer",
+    "UI",
+    "Wardrobe",
+    "XP Bar",
+    "XP per Hour"
+  ],
+  "unknown_props": "reject",
+  "props": {
+    "ab.bar": {
+      "type": "enum",
+      "values": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "pet",
+        "stance"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "ab.buttons": {
+      "type": "number",
+      "min": 1,
+      "max": 12,
+      "scopes": [
+        "parent",
+        "visual"
+      ]
+    },
+    "ab.rows": {
+      "type": "number",
+      "min": 1,
+      "max": 12,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "anchor.point": {
+      "type": "enum",
+      "values": [
+        "BOTTOM",
+        "BOTTOMLEFT",
+        "BOTTOMRIGHT",
+        "CENTER",
+        "LEFT",
+        "RIGHT",
+        "TOP",
+        "TOPLEFT",
+        "TOPRIGHT"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "anchor.to": {
+      "type": "idref",
+      "scopes": [
+        "parent"
+      ]
+    },
+    "anchor.x": {
+      "type": "number",
+      "min": -4000,
+      "max": 4000,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "anchor.y": {
+      "type": "number",
+      "min": -4000,
+      "max": 4000,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "anim.amount": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.anchorx": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.anchory": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.command": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.end": {
+      "type": "number",
+      "min": 0,
+      "max": 86400000,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.event": {
+      "type": "enum",
+      "values": [
+        "casting",
+        "combat",
+        "fullhealth",
+        "fullpower",
+        "levelup",
+        "lowhealth",
+        "lowpower",
+        "powergain",
+        "proc",
+        "resting",
+        "target",
+        "xpgain"
+      ],
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.fx.amount": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.amp": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.angle": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.bh": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.blur": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.branch": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.brightness": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.bw": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.complexity": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.contrast": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.core": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.count": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.cx": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.cy": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.cycle": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.decay": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.depth": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.detail": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.dir": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.distance": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.done": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.drag": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.duration": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.end": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.every": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.evolution": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ex": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ey": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.fadein": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.fadeout": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.feather": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ffull": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.fps": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.fstart": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.gamma": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.gravity": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.halo": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.hard": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.height": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.hold": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.hue": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.inblack": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.inner": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.intensity": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.inwhite": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.iterations": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.length": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.levels": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.life": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.light": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.loops": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.low": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.mid": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.mix": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.moddir": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.modint": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.modradius": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.movescale": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.moveturn": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.movex": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.movey": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.noise": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.nx": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ny": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.opacity": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.outblack": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.outwhite": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ox": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.oy": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.pause": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.phase": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.points": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.radius": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.rate": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.relief": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.rotation": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.rx": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.ry": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.sat": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.scale": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.scatter": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.seed": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.segments": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.size": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.size0": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.size1": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.soft": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.spacing": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.speed": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.spread": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.start": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.subinf": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.subscale": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.sx": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.sy": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.taper": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.thick0": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.thick1": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.threshold": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.tilt": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.time": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.travel": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.turn": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.turnspeed": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.twinkle": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.vary": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.velocity": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.width": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.fx.wind": {
+      "type": "keyframes",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "anim.logic": {
+      "type": "logic",
+      "values": [
+        "and",
+        "boss",
+        "buff",
+        "casting",
+        "channeling",
+        "combat",
+        "command",
+        "dead",
+        "debuff",
+        "dotbleed",
+        "dotcurse",
+        "dotdisease",
+        "dotother",
+        "dotpoison",
+        "dotspell",
+        "else",
+        "elseif",
+        "exists",
+        "flying",
+        "focus",
+        "forever",
+        "friendly",
+        "fullhealth",
+        "fullpower",
+        "grouped",
+        "healbroken",
+        "healing",
+        "hostile",
+        "hot",
+        "if",
+        "isplayer",
+        "loop",
+        "looptime",
+        "looptrigger",
+        "lowhealth",
+        "lowpower",
+        "mounted",
+        "mouseover",
+        "nand",
+        "nor",
+        "once",
+        "oncestop",
+        "or",
+        "party",
+        "pet",
+        "player",
+        "powergain",
+        "proc",
+        "pvp",
+        "raid",
+        "resting",
+        "running",
+        "stealthed",
+        "swimming",
+        "target",
+        "targettarget",
+        "thenif",
+        "this",
+        "xnor",
+        "xor",
+        "xpgain"
+      ],
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.mode": {
+      "type": "enum",
+      "values": [
+        "continuous",
+        "endless",
+        "loop",
+        "once"
+      ],
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.opacity": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.points": {
+      "type": "pointkeys",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "anim.rotation": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.scale": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.speed": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.spell": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.start": {
+      "type": "number",
+      "min": 0,
+      "max": 86400000,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.trigger": {
+      "type": "enum",
+      "values": [
+        "after",
+        "always",
+        "command",
+        "during",
+        "event",
+        "logic",
+        "stopduring",
+        "stopon",
+        "toggle"
+      ],
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.x": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "anim.y": {
+      "type": "keyframes",
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "auras.back": {
+      "type": "enum",
+      "values": [
+        "each",
+        "grow",
+        "none"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "auras.count": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "auras.filter": {
+      "type": "enum",
+      "values": [
+        "auto",
+        "buffs",
+        "debuffs"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "auras.look": {
+      "type": "enum",
+      "values": [
+        "bars",
+        "icons"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "author": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "bag.color": {
+      "type": "color",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "bag.fontsize": {
+      "type": "number",
+      "min": 6,
+      "max": 48,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "bar.bg": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.color": {
+      "type": "enum",
+      "values": [
+        "auto",
+        "static"
+      ],
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.ease": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.heal": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.heal.color": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.lag": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.lag.color": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.lowglow": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.lowglow.at": {
+      "type": "number",
+      "min": 1,
+      "max": 90,
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.preview": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.rested": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.rested.color": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.segments": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.segments.color": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.segments.fifth": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.shield": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.shield.color": {
+      "type": "color",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.source": {
+      "type": "enum",
+      "values": [
+        "aura.time",
+        "bags.space",
+        "craft.progress",
+        "gear.durability",
+        "meter.row",
+        "mirror.breath",
+        "mirror.fatigue",
+        "pet.happiness",
+        "pet.xp",
+        "prof.skill",
+        "quest.progress",
+        "swing.melee",
+        "swing.ranged",
+        "threat.percent",
+        "timer.quest",
+        "totem.time",
+        "travel.flight",
+        "uf.arena1.cast",
+        "uf.arena1.health",
+        "uf.arena1.power",
+        "uf.arena1.threat",
+        "uf.arena2.cast",
+        "uf.arena2.health",
+        "uf.arena2.power",
+        "uf.arena2.threat",
+        "uf.arena3.cast",
+        "uf.arena3.health",
+        "uf.arena3.power",
+        "uf.arena3.threat",
+        "uf.arena4.cast",
+        "uf.arena4.health",
+        "uf.arena4.power",
+        "uf.arena4.threat",
+        "uf.arena5.cast",
+        "uf.arena5.health",
+        "uf.arena5.power",
+        "uf.arena5.threat",
+        "uf.boss1.cast",
+        "uf.boss1.health",
+        "uf.boss1.power",
+        "uf.boss1.threat",
+        "uf.boss2.cast",
+        "uf.boss2.health",
+        "uf.boss2.power",
+        "uf.boss2.threat",
+        "uf.boss3.cast",
+        "uf.boss3.health",
+        "uf.boss3.power",
+        "uf.boss3.threat",
+        "uf.boss4.cast",
+        "uf.boss4.health",
+        "uf.boss4.power",
+        "uf.boss4.threat",
+        "uf.boss5.cast",
+        "uf.boss5.health",
+        "uf.boss5.power",
+        "uf.boss5.threat",
+        "uf.focus.cast",
+        "uf.focus.health",
+        "uf.focus.power",
+        "uf.focus.threat",
+        "uf.focustarget.cast",
+        "uf.focustarget.health",
+        "uf.focustarget.power",
+        "uf.focustarget.threat",
+        "uf.party1.cast",
+        "uf.party1.health",
+        "uf.party1.power",
+        "uf.party1.threat",
+        "uf.party2.cast",
+        "uf.party2.health",
+        "uf.party2.power",
+        "uf.party2.threat",
+        "uf.party3.cast",
+        "uf.party3.health",
+        "uf.party3.power",
+        "uf.party3.threat",
+        "uf.party4.cast",
+        "uf.party4.health",
+        "uf.party4.power",
+        "uf.party4.threat",
+        "uf.pet.cast",
+        "uf.pet.health",
+        "uf.pet.power",
+        "uf.pet.threat",
+        "uf.pet.xp",
+        "uf.player.cast",
+        "uf.player.health",
+        "uf.player.power",
+        "uf.player.reputation",
+        "uf.player.threat",
+        "uf.player.xp",
+        "uf.player.xp.rested",
+        "uf.raid.cast",
+        "uf.raid.health",
+        "uf.raid.power",
+        "uf.raid.threat",
+        "uf.raid1.health",
+        "uf.raid1.power",
+        "uf.target.cast",
+        "uf.target.health",
+        "uf.target.power",
+        "uf.target.threat",
+        "uf.targettarget.cast",
+        "uf.targettarget.health",
+        "uf.targettarget.power",
+        "uf.targettarget.threat"
+      ],
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.spark": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.threatglow": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "bar.tickspark": {
+      "type": "bool",
+      "scopes": [
+        "action"
+      ]
+    },
+    "blend": {
+      "type": "enum",
+      "values": [
+        "ADD",
+        "ALPHAKEY",
+        "BLEND",
+        "DISABLE",
+        "MOD",
+        "SCREEN"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "blizzard.inactivate": {
+      "type": "bool",
+      "scopes": [
+        "parent"
+      ]
+    },
+    "button.does": {
+      "type": "enum",
+      "values": [
+        "achievements",
+        "bags",
+        "calendar",
+        "cancel",
+        "character",
+        "close",
+        "collections",
+        "formalize",
+        "gamemenu",
+        "groupfinder",
+        "guess",
+        "guild",
+        "help",
+        "keybindings",
+        "macros",
+        "ok",
+        "open",
+        "profile",
+        "pvp",
+        "questlog",
+        "reset",
+        "shop",
+        "social",
+        "spellbook",
+        "talents",
+        "worldmap"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "button.opens": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "button.profile": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "cd.gap": {
+      "type": "number",
+      "min": 0,
+      "max": 40,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "cd.size": {
+      "type": "number",
+      "min": 0,
+      "max": 128,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "collapse": {
+      "type": "enum",
+      "values": [
+        "empty",
+        "none",
+        "nopet",
+        "nostance"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "combopips.count": {
+      "type": "number",
+      "min": 1,
+      "max": 10,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.choices": {
+      "type": "options",
+      "max_chars": 4096,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.default": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.kind": {
+      "type": "enum",
+      "values": [
+        "dropdown",
+        "list",
+        "page",
+        "scroll",
+        "slider",
+        "tab",
+        "toggle",
+        "value"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.list": {
+      "type": "enum",
+      "values": [
+        "components",
+        "frames",
+        "profiles",
+        "tabs",
+        "ui",
+        "widgets"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.locked": {
+      "type": "bool",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.page": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.part": {
+      "type": "enum",
+      "values": [
+        "arrow",
+        "box",
+        "fill",
+        "knob",
+        "off",
+        "on",
+        "row",
+        "selected",
+        "text",
+        "track"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.setting": {
+      "type": "enum",
+      "values": [
+        "actionbars.activation",
+        "actionbars.askrank",
+        "actionbars.hotkeys",
+        "actionbars.macronames",
+        "actionbars.mouseclick",
+        "actionbars.pressed",
+        "actionbars.showgrid",
+        "auras.mine",
+        "bags.autofill",
+        "bags.character",
+        "bags.columns",
+        "bags.itemlevel",
+        "bags.junkbutton",
+        "bags.location",
+        "bags.newglow",
+        "bags.onebag",
+        "bags.quality",
+        "bags.sectionorder",
+        "bags.sections",
+        "bags.separate",
+        "bags.slotcolors",
+        "bags.slotsize",
+        "bags.sort",
+        "bags.twocolumns",
+        "bags.virtualstack",
+        "bars.layout",
+        "bars.rows",
+        "buffs.background",
+        "buffs.columns",
+        "buffs.sort",
+        "buffs.style",
+        "castbar.grow",
+        "castbar.icon",
+        "castbar.lag",
+        "castbar.lagqueue",
+        "castbar.spark",
+        "chat.clock",
+        "chat.fade",
+        "chat.fontsize",
+        "chat.fullnames",
+        "chat.levels",
+        "chat.noalt",
+        "chat.timestamps",
+        "colors.palette",
+        "containers.button",
+        "cooldowns.enabled",
+        "craft.native",
+        "durability.always",
+        "durability.native",
+        "errors.filter",
+        "errors.hold",
+        "fade.alpha",
+        "fade.delay",
+        "fade.target",
+        "fct.native",
+        "flight.native",
+        "fps.counter",
+        "gear.sheet",
+        "gear.stats",
+        "gear.tips",
+        "general.gear",
+        "general.opacity",
+        "general.scale",
+        "group.colsize",
+        "group.columns",
+        "group.gap",
+        "group.growth",
+        "group.height",
+        "group.los",
+        "group.native",
+        "group.range",
+        "group.width",
+        "group.x",
+        "group.y",
+        "lfg.chat",
+        "lfg.minutes",
+        "map.cleanquest",
+        "map.explore",
+        "map.flightquests",
+        "merchant.autorepair",
+        "merchant.autosell",
+        "merchant.guildrepair",
+        "meter.mode",
+        "meter.rows",
+        "meter.segment",
+        "meter.total",
+        "micromenu.rows",
+        "micromenu.shop",
+        "minimap.addonbox",
+        "minimap.mail",
+        "motion.reduce",
+        "nameplates.classcolor",
+        "nameplates.show",
+        "names.format",
+        "nav.mapxy",
+        "nav.speed",
+        "perf.mode",
+        "proclaim.toast",
+        "professions.colours",
+        "professions.uses",
+        "quest.bars",
+        "quest.zones",
+        "quests.auto",
+        "quests.bestreward",
+        "quests.bgalpha",
+        "quests.helper",
+        "quests.levels",
+        "quests.skipkey",
+        "quests.skull",
+        "raid.when",
+        "row.scale",
+        "row.show",
+        "social.acceptinvites",
+        "social.declineduels",
+        "social.declineinvites",
+        "social.spamfilter",
+        "social.toasts",
+        "status.native",
+        "swing.native",
+        "threat.aggroglow",
+        "threat.mode",
+        "threat.show",
+        "tooltip.anchor",
+        "tooltip.questinfo",
+        "tooltip.vendorprice",
+        "totem.native",
+        "unitframes.classcolors",
+        "unitframes.combatflash",
+        "unitframes.elite",
+        "unitframes.emptybehind",
+        "unitframes.flash.from",
+        "unitframes.flash.full",
+        "unitframes.guild",
+        "unitframes.healthgradient",
+        "unitframes.incomingheal",
+        "unitframes.lowglow",
+        "unitframes.lowsound",
+        "unitframes.portraits",
+        "unitframes.powercolor",
+        "unitframes.shield",
+        "unitframes.tooltip",
+        "xp.rested",
+        "xp.segments",
+        "xp.text"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "control.shownon": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "custom.code": {
+      "type": "code",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "effect.clip": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.color": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.kind": {
+      "type": "enum",
+      "values": [
+        "beam",
+        "blinds",
+        "blur.box",
+        "blur.directional",
+        "blur.fast",
+        "blur.gaussian",
+        "blur.radial",
+        "blur.radialfast",
+        "bulge",
+        "burst",
+        "displace",
+        "dissolve",
+        "echo",
+        "edges",
+        "emboss",
+        "fade",
+        "flash",
+        "fractal",
+        "gen.gradient",
+        "gen.stroke",
+        "glow",
+        "glow.inner",
+        "glow.outer",
+        "gradientmap",
+        "huesat",
+        "iris",
+        "levels",
+        "lightning",
+        "matte",
+        "mosaic",
+        "noise",
+        "particles",
+        "posterize",
+        "posterizetime",
+        "pulse",
+        "rain",
+        "ripple",
+        "shadow",
+        "shine",
+        "sparks",
+        "spin",
+        "time.trails",
+        "tint",
+        "trail",
+        "twirl",
+        "wave",
+        "wipe"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.on": {
+      "type": "enum",
+      "values": [
+        "background",
+        "bar",
+        "both"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.region": {
+      "type": "enum",
+      "values": [
+        "bound",
+        "unbound"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.speed": {
+      "type": "number",
+      "min": 1,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "effect.trigger": {
+      "type": "enum",
+      "values": [
+        "always",
+        "casting",
+        "change",
+        "combat",
+        "full",
+        "levelup",
+        "low",
+        "lowhealth",
+        "proc",
+        "target"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "floattext.source": {
+      "type": "enum",
+      "values": [
+        "player",
+        "target"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "fx.aa": {
+      "type": "enum",
+      "values": [
+        "extreme",
+        "high",
+        "low",
+        "medium"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.amount": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.amp": {
+      "type": "number",
+      "min": 0,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.angle": {
+      "type": "number",
+      "min": -3600,
+      "max": 3600,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.area": {
+      "type": "enum",
+      "values": [
+        "box",
+        "shape"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.auto": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.back": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.basedon": {
+      "type": "enum",
+      "values": [
+        "alpha",
+        "color"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.bh": {
+      "type": "number",
+      "min": 1,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.black": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.blend": {
+      "type": "enum",
+      "values": [
+        "add",
+        "key",
+        "mul",
+        "opaque",
+        "screen",
+        "sub"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.blur": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.branch": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.brightness": {
+      "type": "number",
+      "min": -200,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.bw": {
+      "type": "number",
+      "min": 1,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.channel": {
+      "type": "enum",
+      "values": [
+        "a",
+        "b",
+        "g",
+        "r",
+        "rgb"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.clip": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.color": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.colora": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.colorb": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.colorc": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.colorize": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.colors": {
+      "type": "enum",
+      "values": [
+        "ab",
+        "blue",
+        "green",
+        "map",
+        "original",
+        "purple",
+        "red",
+        "teal",
+        "yellow"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.complexity": {
+      "type": "number",
+      "min": 1,
+      "max": 12,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.composite": {
+      "type": "enum",
+      "values": [
+        "above",
+        "behind",
+        "none"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.contrast": {
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.core": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.count": {
+      "type": "number",
+      "min": 0,
+      "max": 2000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.cx": {
+      "type": "number",
+      "min": -200,
+      "max": 300,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.cy": {
+      "type": "number",
+      "min": -200,
+      "max": 300,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.cycle": {
+      "type": "number",
+      "min": -10,
+      "max": 10,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.decay": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.depth": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.detail": {
+      "type": "number",
+      "min": 0,
+      "max": 8,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.dims": {
+      "type": "enum",
+      "values": [
+        "both",
+        "h",
+        "v"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.dir": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.distance": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.done": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.drag": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.duration": {
+      "type": "number",
+      "min": 0.05,
+      "max": 600,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.end": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.every": {
+      "type": "number",
+      "min": 0.05,
+      "max": 60,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.evolution": {
+      "type": "number",
+      "min": 0,
+      "max": 36000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ex": {
+      "type": "number",
+      "min": -100,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ey": {
+      "type": "number",
+      "min": -100,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.fadein": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.fadeout": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.feather": {
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ffull": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.follow": {
+      "type": "enum",
+      "values": [
+        "health",
+        "none",
+        "power"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.fps": {
+      "type": "number",
+      "min": 0,
+      "max": 99,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.fstart": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.gamma": {
+      "type": "number",
+      "min": 0.1,
+      "max": 10,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.graphic": {
+      "type": "idref",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.graphictint": {
+      "type": "enum",
+      "values": [
+        "own",
+        "tint"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.gravity": {
+      "type": "number",
+      "min": -4000,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.halo": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.hard": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.height": {
+      "type": "number",
+      "min": -500,
+      "max": 500,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.hold": {
+      "type": "number",
+      "min": 0,
+      "max": 600,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.hue": {
+      "type": "number",
+      "min": -180,
+      "max": 180,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.inblack": {
+      "type": "number",
+      "min": 0,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.inner": {
+      "type": "number",
+      "min": 10,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.inside": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.intensity": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.invert": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.inwhite": {
+      "type": "number",
+      "min": 0,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.iterations": {
+      "type": "number",
+      "min": 1,
+      "max": 50,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.kind": {
+      "type": "enum",
+      "values": [
+        "circle",
+        "soft",
+        "square",
+        "star",
+        "streak"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.layer": {
+      "type": "idref",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.length": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.levels": {
+      "type": "number",
+      "min": 2,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.life": {
+      "type": "number",
+      "min": 0.05,
+      "max": 30,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.light": {
+      "type": "number",
+      "min": -100,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.looping": {
+      "type": "enum",
+      "values": [
+        "abcba",
+        "acba",
+        "bacb",
+        "bcab",
+        "cabc",
+        "cbac",
+        "sawab",
+        "sawba"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.loops": {
+      "type": "number",
+      "min": 1,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.low": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.mid": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.mix": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.moddir": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.moddiron": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.modint": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.modradius": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.movescale": {
+      "type": "number",
+      "min": 1,
+      "max": 1000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.moveturn": {
+      "type": "number",
+      "min": -36000,
+      "max": 36000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.movex": {
+      "type": "number",
+      "min": -5000,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.movey": {
+      "type": "number",
+      "min": -5000,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.noise": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.nx": {
+      "type": "number",
+      "min": 1,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ny": {
+      "type": "number",
+      "min": 1,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.op": {
+      "type": "enum",
+      "values": [
+        "add",
+        "back",
+        "front",
+        "max",
+        "screen"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.opacity": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.outblack": {
+      "type": "number",
+      "min": 0,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.outwhite": {
+      "type": "number",
+      "min": 0,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.over": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ox": {
+      "type": "number",
+      "min": -4000,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.oy": {
+      "type": "number",
+      "min": -4000,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.pause": {
+      "type": "number",
+      "min": 0,
+      "max": 60,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.phase": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.pin": {
+      "type": "enum",
+      "values": [
+        "all",
+        "bottom",
+        "centre",
+        "left",
+        "none",
+        "right",
+        "top"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.pinall": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.points": {
+      "type": "number",
+      "min": 3,
+      "max": 64,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.radius": {
+      "type": "number",
+      "min": 0,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.rate": {
+      "type": "number",
+      "min": 0,
+      "max": 2000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.relief": {
+      "type": "number",
+      "min": 0,
+      "max": 50,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.repeat": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.rotation": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.rx": {
+      "type": "number",
+      "min": 0,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.ry": {
+      "type": "number",
+      "min": 0,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.sat": {
+      "type": "number",
+      "min": -100,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.scale": {
+      "type": "number",
+      "min": 1,
+      "max": 2000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.scatter": {
+      "type": "number",
+      "min": 0,
+      "max": 512,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.seed": {
+      "type": "number",
+      "min": 0,
+      "max": 99999,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.segments": {
+      "type": "number",
+      "min": 2,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.sharp": {
+      "type": "bool",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.size": {
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.size0": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.size1": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.soft": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.spacing": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.speed": {
+      "type": "number",
+      "min": -100,
+      "max": 5000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.spread": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.start": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.style": {
+      "type": "enum",
+      "values": [
+        "original",
+        "reveal",
+        "transparent"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.subinf": {
+      "type": "number",
+      "min": 0,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.subscale": {
+      "type": "number",
+      "min": 10,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.sx": {
+      "type": "number",
+      "min": -100,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.sy": {
+      "type": "number",
+      "min": -100,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.taper": {
+      "type": "number",
+      "min": 0,
+      "max": 255,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.thick0": {
+      "type": "number",
+      "min": 0,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.thick1": {
+      "type": "number",
+      "min": 0,
+      "max": 200,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.threshold": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.tilt": {
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.time": {
+      "type": "number",
+      "min": -5000,
+      "max": 10000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.travel": {
+      "type": "number",
+      "min": -10,
+      "max": 10,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.turn": {
+      "type": "number",
+      "min": 0,
+      "max": 10,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.turnspeed": {
+      "type": "number",
+      "min": -1440,
+      "max": 1440,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.twinkle": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.type": {
+      "type": "enum",
+      "values": [
+        "alpha",
+        "alphainv",
+        "asym",
+        "basic",
+        "bulge",
+        "circle",
+        "cloudy",
+        "dynamic",
+        "h",
+        "linear",
+        "luma",
+        "lumainv",
+        "max",
+        "noise",
+        "radial",
+        "rain",
+        "saw",
+        "semi",
+        "sine",
+        "smooth",
+        "smoother",
+        "snow",
+        "spin",
+        "square",
+        "strings",
+        "sym",
+        "triangle",
+        "turbbasic",
+        "turbsharp",
+        "turbsmooth",
+        "turbulent",
+        "twist",
+        "uncircle",
+        "v",
+        "wave",
+        "zoom"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.vary": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.velocity": {
+      "type": "number",
+      "min": 0,
+      "max": 4000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.white": {
+      "type": "color",
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.width": {
+      "type": "number",
+      "min": 0.5,
+      "max": 2000,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.wind": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "effect"
+      ]
+    },
+    "fx.zoom": {
+      "type": "enum",
+      "values": [
+        "bright",
+        "dark",
+        "standard"
+      ],
+      "scopes": [
+        "effect"
+      ]
+    },
+    "glow.inner": {
+      "type": "bool",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "glow.inner.color": {
+      "type": "color",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "glow.inner.size": {
+      "type": "number",
+      "min": 0,
+      "max": 40,
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "glow.outer": {
+      "type": "bool",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "glow.outer.color": {
+      "type": "color",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "glow.outer.size": {
+      "type": "number",
+      "min": 0,
+      "max": 40,
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "group.column": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "group.count": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "layout.active": {
+      "type": "string",
+      "max_chars": 8,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "layout.at.*": {
+      "type": "string",
+      "max_chars": 96,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "layouts": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "map.shape": {
+      "type": "enum",
+      "values": [
+        "circle",
+        "custom",
+        "rounded",
+        "square"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "meter.mode": {
+      "type": "enum",
+      "values": [
+        "broken",
+        "control",
+        "damage",
+        "dps",
+        "healing",
+        "hps",
+        "impaired",
+        "interrupts",
+        "mitigation",
+        "taken",
+        "utility"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "meter.rows": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "mounts.list": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "movable": {
+      "type": "bool",
+      "scopes": [
+        "parent"
+      ]
+    },
+    "opacity": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "opacity.break": {
+      "type": "bool",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "pack": {
+      "type": "enum",
+      "values": [
+        "ab",
+        "bag",
+        "chat",
+        "map",
+        "none",
+        "other",
+        "uf",
+        "ui",
+        "widget",
+        "window"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "plugin.kind": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "portrait.mode": {
+      "type": "enum",
+      "values": [
+        "2d",
+        "3d",
+        "auto"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "portrait.shape": {
+      "type": "enum",
+      "values": [
+        "circle",
+        "circlesquare",
+        "square",
+        "squircle"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "procoverlay.spell": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "pvpicon.unit": {
+      "type": "enum",
+      "values": [
+        "focus",
+        "party1",
+        "party2",
+        "party3",
+        "party4",
+        "pet",
+        "player",
+        "target",
+        "targettarget"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "quests.bars": {
+      "type": "bool",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "quests.objcolor": {
+      "type": "color",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "raid.groups": {
+      "type": "number",
+      "min": 1,
+      "max": 8,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "raid.when": {
+      "type": "enum",
+      "values": [
+        "always",
+        "raid"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "raidcd.rows": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "restedicon.look": {
+      "type": "enum",
+      "values": [
+        "animated",
+        "still"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "restedicon.unit": {
+      "type": "enum",
+      "values": [
+        "party1",
+        "party2",
+        "party3",
+        "party4",
+        "player",
+        "target",
+        "targettarget"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "role": {
+      "type": "enum",
+      "values": [
+        "actionbar",
+        "addonbox",
+        "ammo",
+        "aura",
+        "bagbar",
+        "bagcurrency",
+        "bagitems",
+        "bagmoney",
+        "bags",
+        "bagsearch",
+        "bagspace",
+        "bagtools",
+        "bar",
+        "button",
+        "casticon",
+        "chat",
+        "chatinput",
+        "combopips",
+        "control",
+        "cooldowns",
+        "custom",
+        "dr",
+        "durability",
+        "elite",
+        "floattext",
+        "fps",
+        "gold",
+        "hearth",
+        "leaveflight",
+        "lockouts",
+        "mail",
+        "map",
+        "meter",
+        "micromenu",
+        "minimap",
+        "mounts",
+        "nameplate",
+        "notes",
+        "pethappy",
+        "picture",
+        "plugin",
+        "portrait",
+        "procoverlay",
+        "profbar",
+        "pvpicon",
+        "questlist",
+        "raidcd",
+        "raidtools",
+        "reptracker",
+        "restedicon",
+        "status",
+        "style",
+        "swing",
+        "template",
+        "text",
+        "threatmeter",
+        "timer",
+        "totems",
+        "xphour"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "settings.controls": {
+      "type": "idlist",
+      "scopes": [
+        "parent"
+      ]
+    },
+    "settings.fixed": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "settings.sections": {
+      "type": "catalog_list",
+      "values": [
+        "settings.bars.action.bars",
+        "settings.bars.bag.bar",
+        "settings.bars.buff.bars",
+        "settings.bars.cast.bar",
+        "settings.bars.debuff.bars",
+        "settings.bars.micro.menu",
+        "settings.bars.pet.bar",
+        "settings.bars.reputation.bar",
+        "settings.bars.stance.bar",
+        "settings.bars.xp.bar",
+        "settings.general.colours",
+        "settings.general.designs",
+        "settings.general.fonts",
+        "settings.general.keybindings",
+        "settings.general.profiles",
+        "settings.general.scale",
+        "settings.maps.clock",
+        "settings.maps.coordinates",
+        "settings.maps.detached.mini.map",
+        "settings.maps.map",
+        "settings.maps.mini.map",
+        "settings.maps.zone.text",
+        "settings.unit.frames.arena.frames",
+        "settings.unit.frames.boss.frames",
+        "settings.unit.frames.elite.icons",
+        "settings.unit.frames.focus.frame",
+        "settings.unit.frames.focus.target",
+        "settings.unit.frames.party.frames",
+        "settings.unit.frames.pet.frame",
+        "settings.unit.frames.player.frame",
+        "settings.unit.frames.portraits",
+        "settings.unit.frames.raid.frames",
+        "settings.unit.frames.target.frame",
+        "settings.unit.frames.target.of.target",
+        "settings.widgets.bags",
+        "settings.widgets.chat",
+        "settings.widgets.custom.elements",
+        "settings.widgets.damage.meter",
+        "settings.widgets.healing.meter",
+        "settings.widgets.quest.tracker",
+        "settings.widgets.threat.meter",
+        "settings.widgets.tooltip",
+        "settings.windows.skins"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "settings.start": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "shadow": {
+      "type": "bool",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "shadow.color": {
+      "type": "color",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "shadow.size": {
+      "type": "number",
+      "min": 0,
+      "max": 40,
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "shape.bend": {
+      "type": "number",
+      "min": -200,
+      "max": 200,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.box": {
+      "type": "string",
+      "max_chars": 32,
+      "charset": "name",
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.filled": {
+      "type": "bool",
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.inner": {
+      "type": "number",
+      "min": 0.05,
+      "max": 0.98,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.kind": {
+      "type": "enum",
+      "values": [
+        "arcband",
+        "chevron",
+        "circle",
+        "cs.dl",
+        "cs.dr",
+        "cs.ul",
+        "cs.ur",
+        "curve",
+        "gon",
+        "hexagon",
+        "line",
+        "oval",
+        "parallelogram",
+        "recle",
+        "rectangle",
+        "ring",
+        "rounded",
+        "square",
+        "squircle",
+        "star",
+        "wave"
+      ],
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.points": {
+      "type": "number",
+      "min": 3,
+      "max": 100,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.radius": {
+      "type": "number",
+      "min": 0,
+      "max": 4000,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.sides": {
+      "type": "number",
+      "min": 3,
+      "max": 100,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.slant": {
+      "type": "number",
+      "min": 0,
+      "max": 0.9,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.style": {
+      "type": "string",
+      "max_chars": 64,
+      "charset": "name",
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.sweep": {
+      "type": "number",
+      "min": 1,
+      "max": 360,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shape.thickness": {
+      "type": "number",
+      "min": 0.05,
+      "max": 0.95,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "shown": {
+      "type": "enum",
+      "values": [
+        "always",
+        "combat",
+        "content",
+        "group",
+        "target"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "stretch.lines": {
+      "type": "stretchlines",
+      "values": [
+        "both.exclusive",
+        "both.nonexclusive",
+        "horizontal",
+        "static",
+        "vertical"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "style.corners": {
+      "type": "margin",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "style.part": {
+      "type": "enum",
+      "values": [
+        "button",
+        "button.hover",
+        "checkbox",
+        "checkbox.tick",
+        "close",
+        "dropdown",
+        "dropdown.arrow",
+        "editbox",
+        "inset",
+        "menu",
+        "menu.highlight",
+        "panel",
+        "row",
+        "row.alt",
+        "scrollbar.thumb",
+        "scrollbar.track",
+        "slider.fill",
+        "slider.knob",
+        "slider.track",
+        "slot",
+        "slot.border",
+        "tab",
+        "tab.selected",
+        "titlebar",
+        "tooltip"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "supplied": {
+      "type": "enum",
+      "values": [
+        "designer"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "text.align": {
+      "type": "enum",
+      "values": [
+        "CENTER",
+        "LEFT",
+        "RIGHT"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.color": {
+      "type": "color",
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.fit": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.name": {
+      "type": "enum",
+      "values": [
+        "first",
+        "last",
+        "setting"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.outline": {
+      "type": "enum",
+      "values": [
+        "NONE",
+        "OUTLINE",
+        "THICKOUTLINE"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.size": {
+      "type": "number",
+      "min": 5.4,
+      "max": 200,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "text.source": {
+      "type": "token",
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "text.value": {
+      "type": "template",
+      "max_chars": 4096,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "threatmeter.mode": {
+      "type": "enum",
+      "values": [
+        "global",
+        "target"
+      ],
+      "scopes": [
+        "visual"
+      ]
+    },
+    "threatmeter.rows": {
+      "type": "number",
+      "min": 1,
+      "max": 40,
+      "scopes": [
+        "visual"
+      ]
+    },
+    "ui.part": {
+      "type": "enum",
+      "values": [
+        "accent",
+        "auto",
+        "decor",
+        "details",
+        "none",
+        "numbers",
+        "panel",
+        "percent",
+        "portrait"
+      ],
+      "scopes": [
+        "action",
+        "visual"
+      ]
+    },
+    "unit": {
+      "type": "enum_prefixed",
+      "values": [
+        "arena",
+        "boss",
+        "focus",
+        "focustarget",
+        "party",
+        "pet",
+        "player",
+        "raid",
+        "target",
+        "targettarget"
+      ],
+      "prefixes": [
+        "arena",
+        "boss",
+        "party",
+        "raid"
+      ],
+      "scopes": [
+        "parent",
+        "visual"
+      ]
+    },
+    "wave.amplitude": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "wave.phase": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "wave.seed": {
+      "type": "number",
+      "min": 0,
+      "max": 999,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "wave.skew": {
+      "type": "number",
+      "min": -2,
+      "max": 2,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "wave.spacing": {
+      "type": "number",
+      "min": 0,
+      "max": 400,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "wave.wavelength": {
+      "type": "number",
+      "min": 4,
+      "max": 800,
+      "scopes": [
+        "action",
+        "effect",
+        "visual"
+      ]
+    },
+    "window.hideart": {
+      "type": "bool",
+      "scopes": [
+        "parent"
+      ]
+    },
+    "window.size": {
+      "type": "enum",
+      "values": [
+        "fit",
+        "none",
+        "scroll"
+      ],
+      "scopes": [
+        "parent"
+      ]
+    },
+    "window.skin": {
+      "type": "string",
+      "max_chars": 1024,
+      "scopes": [
+        "parent"
+      ]
+    },
+    "xf.anchorx": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "xf.anchory": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "xf.rotation": {
+      "type": "number",
+      "min": -36000,
+      "max": 36000,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    },
+    "xf.scale": {
+      "type": "number",
+      "min": 0,
+      "max": 10000,
+      "scopes": [
+        "action",
+        "effect",
+        "parent",
+        "visual"
+      ]
+    }
+  },
+  "doc_props": {
+    "screen.aspect": {
+      "type": "aspect"
+    },
+    "screen.height": {
+      "type": "integer",
+      "min": 16,
+      "max": 65536
+    },
+    "screen.res": {
+      "type": "enum",
+      "values": [
+        "1080",
+        "1440",
+        "1920",
+        "2160",
+        "2560",
+        "4320",
+        "480",
+        "720",
+        "8640"
+      ]
+    },
+    "screen.width": {
+      "type": "integer",
+      "min": 16,
+      "max": 65536
+    }
+  },
+  "text_tokens": [
+    "bags.free",
+    "bags.money",
+    "chat.channel",
+    "chat.last",
+    "chat.tab",
+    "clock.date",
+    "clock.time",
+    "gold.session",
+    "mail.new",
+    "map.coords",
+    "map.subzone",
+    "map.zone",
+    "meter.dps",
+    "meter.title",
+    "meter.top",
+    "minimap.zone",
+    "notes.text",
+    "pet.happiness",
+    "pet.xp",
+    "player.ammo",
+    "player.combo",
+    "player.status",
+    "quest.count",
+    "quest.objective",
+    "quest.title",
+    "rep.session",
+    "row.label",
+    "setting:actionbars.activation",
+    "setting:actionbars.askrank",
+    "setting:actionbars.hotkeys",
+    "setting:actionbars.macronames",
+    "setting:actionbars.mouseclick",
+    "setting:actionbars.pressed",
+    "setting:actionbars.showgrid",
+    "setting:auras.mine",
+    "setting:bags.autofill",
+    "setting:bags.character",
+    "setting:bags.columns",
+    "setting:bags.itemlevel",
+    "setting:bags.junkbutton",
+    "setting:bags.location",
+    "setting:bags.newglow",
+    "setting:bags.onebag",
+    "setting:bags.quality",
+    "setting:bags.sectionorder",
+    "setting:bags.sections",
+    "setting:bags.separate",
+    "setting:bags.slotcolors",
+    "setting:bags.slotsize",
+    "setting:bags.sort",
+    "setting:bags.twocolumns",
+    "setting:bags.virtualstack",
+    "setting:bars.layout",
+    "setting:bars.rows",
+    "setting:buffs.background",
+    "setting:buffs.columns",
+    "setting:buffs.sort",
+    "setting:buffs.style",
+    "setting:castbar.grow",
+    "setting:castbar.icon",
+    "setting:castbar.lag",
+    "setting:castbar.lagqueue",
+    "setting:castbar.spark",
+    "setting:chat.clock",
+    "setting:chat.fade",
+    "setting:chat.fontsize",
+    "setting:chat.fullnames",
+    "setting:chat.levels",
+    "setting:chat.noalt",
+    "setting:chat.timestamps",
+    "setting:colors.palette",
+    "setting:containers.button",
+    "setting:cooldowns.enabled",
+    "setting:craft.native",
+    "setting:durability.always",
+    "setting:durability.native",
+    "setting:errors.filter",
+    "setting:errors.hold",
+    "setting:fade.alpha",
+    "setting:fade.delay",
+    "setting:fade.target",
+    "setting:fct.native",
+    "setting:flight.native",
+    "setting:fps.counter",
+    "setting:gear.sheet",
+    "setting:gear.stats",
+    "setting:gear.tips",
+    "setting:general.gear",
+    "setting:general.opacity",
+    "setting:general.scale",
+    "setting:group.colsize",
+    "setting:group.columns",
+    "setting:group.gap",
+    "setting:group.growth",
+    "setting:group.height",
+    "setting:group.los",
+    "setting:group.native",
+    "setting:group.range",
+    "setting:group.width",
+    "setting:group.x",
+    "setting:group.y",
+    "setting:lfg.chat",
+    "setting:lfg.minutes",
+    "setting:map.cleanquest",
+    "setting:map.explore",
+    "setting:map.flightquests",
+    "setting:merchant.autorepair",
+    "setting:merchant.autosell",
+    "setting:merchant.guildrepair",
+    "setting:meter.mode",
+    "setting:meter.rows",
+    "setting:meter.segment",
+    "setting:meter.total",
+    "setting:micromenu.rows",
+    "setting:micromenu.shop",
+    "setting:minimap.addonbox",
+    "setting:minimap.mail",
+    "setting:motion.reduce",
+    "setting:nameplates.classcolor",
+    "setting:nameplates.show",
+    "setting:names.format",
+    "setting:nav.mapxy",
+    "setting:nav.speed",
+    "setting:perf.mode",
+    "setting:proclaim.toast",
+    "setting:professions.colours",
+    "setting:professions.uses",
+    "setting:quest.bars",
+    "setting:quest.zones",
+    "setting:quests.auto",
+    "setting:quests.bestreward",
+    "setting:quests.bgalpha",
+    "setting:quests.helper",
+    "setting:quests.levels",
+    "setting:quests.skipkey",
+    "setting:quests.skull",
+    "setting:raid.when",
+    "setting:row.scale",
+    "setting:row.show",
+    "setting:social.acceptinvites",
+    "setting:social.declineduels",
+    "setting:social.declineinvites",
+    "setting:social.spamfilter",
+    "setting:social.toasts",
+    "setting:status.native",
+    "setting:swing.native",
+    "setting:threat.aggroglow",
+    "setting:threat.mode",
+    "setting:threat.show",
+    "setting:tooltip.anchor",
+    "setting:tooltip.questinfo",
+    "setting:tooltip.vendorprice",
+    "setting:totem.native",
+    "setting:unitframes.classcolors",
+    "setting:unitframes.combatflash",
+    "setting:unitframes.elite",
+    "setting:unitframes.emptybehind",
+    "setting:unitframes.flash.from",
+    "setting:unitframes.flash.full",
+    "setting:unitframes.guild",
+    "setting:unitframes.healthgradient",
+    "setting:unitframes.incomingheal",
+    "setting:unitframes.lowglow",
+    "setting:unitframes.lowsound",
+    "setting:unitframes.portraits",
+    "setting:unitframes.powercolor",
+    "setting:unitframes.shield",
+    "setting:unitframes.tooltip",
+    "setting:xp.rested",
+    "setting:xp.segments",
+    "setting:xp.text",
+    "system.fps",
+    "system.latency",
+    "text",
+    "threat.percent",
+    "threat.tank",
+    "travel.dest",
+    "travel.left",
+    "uf.arena1.absorb",
+    "uf.arena1.absorb.percent",
+    "uf.arena1.cast",
+    "uf.arena1.cast.percent",
+    "uf.arena1.cast.time",
+    "uf.arena1.class",
+    "uf.arena1.classification",
+    "uf.arena1.guild",
+    "uf.arena1.heal",
+    "uf.arena1.heal.percent",
+    "uf.arena1.health",
+    "uf.arena1.health.current",
+    "uf.arena1.health.deficit",
+    "uf.arena1.health.full",
+    "uf.arena1.health.max",
+    "uf.arena1.health.percent",
+    "uf.arena1.level",
+    "uf.arena1.name",
+    "uf.arena1.power",
+    "uf.arena1.power.current",
+    "uf.arena1.power.full",
+    "uf.arena1.power.max",
+    "uf.arena1.power.percent",
+    "uf.arena1.race",
+    "uf.arena1.threat",
+    "uf.arena2.absorb",
+    "uf.arena2.absorb.percent",
+    "uf.arena2.cast",
+    "uf.arena2.cast.percent",
+    "uf.arena2.cast.time",
+    "uf.arena2.class",
+    "uf.arena2.classification",
+    "uf.arena2.guild",
+    "uf.arena2.heal",
+    "uf.arena2.heal.percent",
+    "uf.arena2.health",
+    "uf.arena2.health.current",
+    "uf.arena2.health.deficit",
+    "uf.arena2.health.full",
+    "uf.arena2.health.max",
+    "uf.arena2.health.percent",
+    "uf.arena2.level",
+    "uf.arena2.name",
+    "uf.arena2.power",
+    "uf.arena2.power.current",
+    "uf.arena2.power.full",
+    "uf.arena2.power.max",
+    "uf.arena2.power.percent",
+    "uf.arena2.race",
+    "uf.arena2.threat",
+    "uf.arena3.absorb",
+    "uf.arena3.absorb.percent",
+    "uf.arena3.cast",
+    "uf.arena3.cast.percent",
+    "uf.arena3.cast.time",
+    "uf.arena3.class",
+    "uf.arena3.classification",
+    "uf.arena3.guild",
+    "uf.arena3.heal",
+    "uf.arena3.heal.percent",
+    "uf.arena3.health",
+    "uf.arena3.health.current",
+    "uf.arena3.health.deficit",
+    "uf.arena3.health.full",
+    "uf.arena3.health.max",
+    "uf.arena3.health.percent",
+    "uf.arena3.level",
+    "uf.arena3.name",
+    "uf.arena3.power",
+    "uf.arena3.power.current",
+    "uf.arena3.power.full",
+    "uf.arena3.power.max",
+    "uf.arena3.power.percent",
+    "uf.arena3.race",
+    "uf.arena3.threat",
+    "uf.arena4.absorb",
+    "uf.arena4.absorb.percent",
+    "uf.arena4.cast",
+    "uf.arena4.cast.percent",
+    "uf.arena4.cast.time",
+    "uf.arena4.class",
+    "uf.arena4.classification",
+    "uf.arena4.guild",
+    "uf.arena4.heal",
+    "uf.arena4.heal.percent",
+    "uf.arena4.health",
+    "uf.arena4.health.current",
+    "uf.arena4.health.deficit",
+    "uf.arena4.health.full",
+    "uf.arena4.health.max",
+    "uf.arena4.health.percent",
+    "uf.arena4.level",
+    "uf.arena4.name",
+    "uf.arena4.power",
+    "uf.arena4.power.current",
+    "uf.arena4.power.full",
+    "uf.arena4.power.max",
+    "uf.arena4.power.percent",
+    "uf.arena4.race",
+    "uf.arena4.threat",
+    "uf.arena5.absorb",
+    "uf.arena5.absorb.percent",
+    "uf.arena5.cast",
+    "uf.arena5.cast.percent",
+    "uf.arena5.cast.time",
+    "uf.arena5.class",
+    "uf.arena5.classification",
+    "uf.arena5.guild",
+    "uf.arena5.heal",
+    "uf.arena5.heal.percent",
+    "uf.arena5.health",
+    "uf.arena5.health.current",
+    "uf.arena5.health.deficit",
+    "uf.arena5.health.full",
+    "uf.arena5.health.max",
+    "uf.arena5.health.percent",
+    "uf.arena5.level",
+    "uf.arena5.name",
+    "uf.arena5.power",
+    "uf.arena5.power.current",
+    "uf.arena5.power.full",
+    "uf.arena5.power.max",
+    "uf.arena5.power.percent",
+    "uf.arena5.race",
+    "uf.arena5.threat",
+    "uf.boss1.absorb",
+    "uf.boss1.absorb.percent",
+    "uf.boss1.cast",
+    "uf.boss1.cast.percent",
+    "uf.boss1.cast.time",
+    "uf.boss1.class",
+    "uf.boss1.classification",
+    "uf.boss1.guild",
+    "uf.boss1.heal",
+    "uf.boss1.heal.percent",
+    "uf.boss1.health",
+    "uf.boss1.health.current",
+    "uf.boss1.health.deficit",
+    "uf.boss1.health.full",
+    "uf.boss1.health.max",
+    "uf.boss1.health.percent",
+    "uf.boss1.level",
+    "uf.boss1.name",
+    "uf.boss1.power",
+    "uf.boss1.power.current",
+    "uf.boss1.power.full",
+    "uf.boss1.power.max",
+    "uf.boss1.power.percent",
+    "uf.boss1.race",
+    "uf.boss1.threat",
+    "uf.boss2.absorb",
+    "uf.boss2.absorb.percent",
+    "uf.boss2.cast",
+    "uf.boss2.cast.percent",
+    "uf.boss2.cast.time",
+    "uf.boss2.class",
+    "uf.boss2.classification",
+    "uf.boss2.guild",
+    "uf.boss2.heal",
+    "uf.boss2.heal.percent",
+    "uf.boss2.health",
+    "uf.boss2.health.current",
+    "uf.boss2.health.deficit",
+    "uf.boss2.health.full",
+    "uf.boss2.health.max",
+    "uf.boss2.health.percent",
+    "uf.boss2.level",
+    "uf.boss2.name",
+    "uf.boss2.power",
+    "uf.boss2.power.current",
+    "uf.boss2.power.full",
+    "uf.boss2.power.max",
+    "uf.boss2.power.percent",
+    "uf.boss2.race",
+    "uf.boss2.threat",
+    "uf.boss3.absorb",
+    "uf.boss3.absorb.percent",
+    "uf.boss3.cast",
+    "uf.boss3.cast.percent",
+    "uf.boss3.cast.time",
+    "uf.boss3.class",
+    "uf.boss3.classification",
+    "uf.boss3.guild",
+    "uf.boss3.heal",
+    "uf.boss3.heal.percent",
+    "uf.boss3.health",
+    "uf.boss3.health.current",
+    "uf.boss3.health.deficit",
+    "uf.boss3.health.full",
+    "uf.boss3.health.max",
+    "uf.boss3.health.percent",
+    "uf.boss3.level",
+    "uf.boss3.name",
+    "uf.boss3.power",
+    "uf.boss3.power.current",
+    "uf.boss3.power.full",
+    "uf.boss3.power.max",
+    "uf.boss3.power.percent",
+    "uf.boss3.race",
+    "uf.boss3.threat",
+    "uf.boss4.absorb",
+    "uf.boss4.absorb.percent",
+    "uf.boss4.cast",
+    "uf.boss4.cast.percent",
+    "uf.boss4.cast.time",
+    "uf.boss4.class",
+    "uf.boss4.classification",
+    "uf.boss4.guild",
+    "uf.boss4.heal",
+    "uf.boss4.heal.percent",
+    "uf.boss4.health",
+    "uf.boss4.health.current",
+    "uf.boss4.health.deficit",
+    "uf.boss4.health.full",
+    "uf.boss4.health.max",
+    "uf.boss4.health.percent",
+    "uf.boss4.level",
+    "uf.boss4.name",
+    "uf.boss4.power",
+    "uf.boss4.power.current",
+    "uf.boss4.power.full",
+    "uf.boss4.power.max",
+    "uf.boss4.power.percent",
+    "uf.boss4.race",
+    "uf.boss4.threat",
+    "uf.boss5.absorb",
+    "uf.boss5.absorb.percent",
+    "uf.boss5.cast",
+    "uf.boss5.cast.percent",
+    "uf.boss5.cast.time",
+    "uf.boss5.class",
+    "uf.boss5.classification",
+    "uf.boss5.guild",
+    "uf.boss5.heal",
+    "uf.boss5.heal.percent",
+    "uf.boss5.health",
+    "uf.boss5.health.current",
+    "uf.boss5.health.deficit",
+    "uf.boss5.health.full",
+    "uf.boss5.health.max",
+    "uf.boss5.health.percent",
+    "uf.boss5.level",
+    "uf.boss5.name",
+    "uf.boss5.power",
+    "uf.boss5.power.current",
+    "uf.boss5.power.full",
+    "uf.boss5.power.max",
+    "uf.boss5.power.percent",
+    "uf.boss5.race",
+    "uf.boss5.threat",
+    "uf.focus.absorb",
+    "uf.focus.absorb.percent",
+    "uf.focus.cast",
+    "uf.focus.cast.percent",
+    "uf.focus.cast.time",
+    "uf.focus.class",
+    "uf.focus.classification",
+    "uf.focus.guild",
+    "uf.focus.heal",
+    "uf.focus.heal.percent",
+    "uf.focus.health",
+    "uf.focus.health.current",
+    "uf.focus.health.deficit",
+    "uf.focus.health.full",
+    "uf.focus.health.max",
+    "uf.focus.health.percent",
+    "uf.focus.level",
+    "uf.focus.name",
+    "uf.focus.power",
+    "uf.focus.power.current",
+    "uf.focus.power.full",
+    "uf.focus.power.max",
+    "uf.focus.power.percent",
+    "uf.focus.race",
+    "uf.focus.threat",
+    "uf.focustarget.absorb",
+    "uf.focustarget.absorb.percent",
+    "uf.focustarget.cast",
+    "uf.focustarget.cast.percent",
+    "uf.focustarget.cast.time",
+    "uf.focustarget.class",
+    "uf.focustarget.classification",
+    "uf.focustarget.guild",
+    "uf.focustarget.heal",
+    "uf.focustarget.heal.percent",
+    "uf.focustarget.health",
+    "uf.focustarget.health.current",
+    "uf.focustarget.health.deficit",
+    "uf.focustarget.health.full",
+    "uf.focustarget.health.max",
+    "uf.focustarget.health.percent",
+    "uf.focustarget.level",
+    "uf.focustarget.name",
+    "uf.focustarget.power",
+    "uf.focustarget.power.current",
+    "uf.focustarget.power.full",
+    "uf.focustarget.power.max",
+    "uf.focustarget.power.percent",
+    "uf.focustarget.race",
+    "uf.focustarget.threat",
+    "uf.party1.absorb",
+    "uf.party1.absorb.percent",
+    "uf.party1.cast",
+    "uf.party1.cast.percent",
+    "uf.party1.cast.time",
+    "uf.party1.class",
+    "uf.party1.classification",
+    "uf.party1.guild",
+    "uf.party1.heal",
+    "uf.party1.heal.percent",
+    "uf.party1.health",
+    "uf.party1.health.current",
+    "uf.party1.health.deficit",
+    "uf.party1.health.full",
+    "uf.party1.health.max",
+    "uf.party1.health.percent",
+    "uf.party1.level",
+    "uf.party1.name",
+    "uf.party1.power",
+    "uf.party1.power.current",
+    "uf.party1.power.full",
+    "uf.party1.power.max",
+    "uf.party1.power.percent",
+    "uf.party1.race",
+    "uf.party1.threat",
+    "uf.party2.absorb",
+    "uf.party2.absorb.percent",
+    "uf.party2.cast",
+    "uf.party2.cast.percent",
+    "uf.party2.cast.time",
+    "uf.party2.class",
+    "uf.party2.classification",
+    "uf.party2.guild",
+    "uf.party2.heal",
+    "uf.party2.heal.percent",
+    "uf.party2.health",
+    "uf.party2.health.current",
+    "uf.party2.health.deficit",
+    "uf.party2.health.full",
+    "uf.party2.health.max",
+    "uf.party2.health.percent",
+    "uf.party2.level",
+    "uf.party2.name",
+    "uf.party2.power",
+    "uf.party2.power.current",
+    "uf.party2.power.full",
+    "uf.party2.power.max",
+    "uf.party2.power.percent",
+    "uf.party2.race",
+    "uf.party2.threat",
+    "uf.party3.absorb",
+    "uf.party3.absorb.percent",
+    "uf.party3.cast",
+    "uf.party3.cast.percent",
+    "uf.party3.cast.time",
+    "uf.party3.class",
+    "uf.party3.classification",
+    "uf.party3.guild",
+    "uf.party3.heal",
+    "uf.party3.heal.percent",
+    "uf.party3.health",
+    "uf.party3.health.current",
+    "uf.party3.health.deficit",
+    "uf.party3.health.full",
+    "uf.party3.health.max",
+    "uf.party3.health.percent",
+    "uf.party3.level",
+    "uf.party3.name",
+    "uf.party3.power",
+    "uf.party3.power.current",
+    "uf.party3.power.full",
+    "uf.party3.power.max",
+    "uf.party3.power.percent",
+    "uf.party3.race",
+    "uf.party3.threat",
+    "uf.party4.absorb",
+    "uf.party4.absorb.percent",
+    "uf.party4.cast",
+    "uf.party4.cast.percent",
+    "uf.party4.cast.time",
+    "uf.party4.class",
+    "uf.party4.classification",
+    "uf.party4.guild",
+    "uf.party4.heal",
+    "uf.party4.heal.percent",
+    "uf.party4.health",
+    "uf.party4.health.current",
+    "uf.party4.health.deficit",
+    "uf.party4.health.full",
+    "uf.party4.health.max",
+    "uf.party4.health.percent",
+    "uf.party4.level",
+    "uf.party4.name",
+    "uf.party4.power",
+    "uf.party4.power.current",
+    "uf.party4.power.full",
+    "uf.party4.power.max",
+    "uf.party4.power.percent",
+    "uf.party4.race",
+    "uf.party4.threat",
+    "uf.pet.absorb",
+    "uf.pet.absorb.percent",
+    "uf.pet.cast",
+    "uf.pet.cast.percent",
+    "uf.pet.cast.time",
+    "uf.pet.class",
+    "uf.pet.classification",
+    "uf.pet.guild",
+    "uf.pet.heal",
+    "uf.pet.heal.percent",
+    "uf.pet.health",
+    "uf.pet.health.current",
+    "uf.pet.health.deficit",
+    "uf.pet.health.full",
+    "uf.pet.health.max",
+    "uf.pet.health.percent",
+    "uf.pet.level",
+    "uf.pet.name",
+    "uf.pet.owner",
+    "uf.pet.power",
+    "uf.pet.power.current",
+    "uf.pet.power.full",
+    "uf.pet.power.max",
+    "uf.pet.power.percent",
+    "uf.pet.race",
+    "uf.pet.threat",
+    "uf.pet.xp",
+    "uf.pet.xp.percent",
+    "uf.player.absorb",
+    "uf.player.absorb.percent",
+    "uf.player.cast",
+    "uf.player.cast.percent",
+    "uf.player.cast.time",
+    "uf.player.class",
+    "uf.player.classification",
+    "uf.player.combo",
+    "uf.player.guild",
+    "uf.player.heal",
+    "uf.player.heal.percent",
+    "uf.player.health",
+    "uf.player.health.current",
+    "uf.player.health.deficit",
+    "uf.player.health.full",
+    "uf.player.health.max",
+    "uf.player.health.percent",
+    "uf.player.level",
+    "uf.player.money",
+    "uf.player.name",
+    "uf.player.power",
+    "uf.player.power.current",
+    "uf.player.power.full",
+    "uf.player.power.max",
+    "uf.player.power.percent",
+    "uf.player.race",
+    "uf.player.threat",
+    "uf.player.xp",
+    "uf.player.xp.full",
+    "uf.player.xp.percent",
+    "uf.player.xp.rested",
+    "uf.player.xp.rested.percent",
+    "uf.raid.absorb",
+    "uf.raid.absorb.percent",
+    "uf.raid.cast",
+    "uf.raid.cast.percent",
+    "uf.raid.cast.time",
+    "uf.raid.class",
+    "uf.raid.classification",
+    "uf.raid.guild",
+    "uf.raid.heal",
+    "uf.raid.heal.percent",
+    "uf.raid.health",
+    "uf.raid.health.current",
+    "uf.raid.health.deficit",
+    "uf.raid.health.full",
+    "uf.raid.health.max",
+    "uf.raid.health.percent",
+    "uf.raid.level",
+    "uf.raid.name",
+    "uf.raid.power",
+    "uf.raid.power.current",
+    "uf.raid.power.full",
+    "uf.raid.power.max",
+    "uf.raid.power.percent",
+    "uf.raid.race",
+    "uf.raid.threat",
+    "uf.raid1.health.percent",
+    "uf.raid1.name",
+    "uf.target.absorb",
+    "uf.target.absorb.percent",
+    "uf.target.cast",
+    "uf.target.cast.percent",
+    "uf.target.cast.time",
+    "uf.target.class",
+    "uf.target.classification",
+    "uf.target.guild",
+    "uf.target.heal",
+    "uf.target.heal.percent",
+    "uf.target.health",
+    "uf.target.health.current",
+    "uf.target.health.deficit",
+    "uf.target.health.full",
+    "uf.target.health.max",
+    "uf.target.health.percent",
+    "uf.target.level",
+    "uf.target.name",
+    "uf.target.power",
+    "uf.target.power.current",
+    "uf.target.power.full",
+    "uf.target.power.max",
+    "uf.target.power.percent",
+    "uf.target.race",
+    "uf.target.threat",
+    "uf.targettarget.absorb",
+    "uf.targettarget.absorb.percent",
+    "uf.targettarget.cast",
+    "uf.targettarget.cast.percent",
+    "uf.targettarget.cast.time",
+    "uf.targettarget.class",
+    "uf.targettarget.classification",
+    "uf.targettarget.guild",
+    "uf.targettarget.heal",
+    "uf.targettarget.heal.percent",
+    "uf.targettarget.health",
+    "uf.targettarget.health.current",
+    "uf.targettarget.health.deficit",
+    "uf.targettarget.health.full",
+    "uf.targettarget.health.max",
+    "uf.targettarget.health.percent",
+    "uf.targettarget.level",
+    "uf.targettarget.name",
+    "uf.targettarget.power",
+    "uf.targettarget.power.current",
+    "uf.targettarget.power.full",
+    "uf.targettarget.power.max",
+    "uf.targettarget.power.percent",
+    "uf.targettarget.race",
+    "uf.targettarget.threat",
+    "value",
+    "xp.perhour",
+    "xp.timetolevel"
+  ],
+  "unknown_text_tokens": "reject",
+  "strings": {
+    "forbid_wow_escapes": "cCrRtTHhKkAagGnN1234",
+    "forbid_bidi_controls": true
+  },
+  "custom_code": {
+    "allowed": true,
+    "max_bytes": 16384,
+    "max_total_bytes": 65536,
+    "max_layers_with_code": 16,
+    "max_lines": 600,
+    "max_line_chars": 400,
+    "max_string_literal_bytes": 4096,
+    "max_long_bracket_level": 4,
+    "max_nesting": 48,
+    "max_tokens": 12000,
+    "reject_endless_loops": true,
+    "sandbox_globals": [
+      "AbbreviateNumbers",
+      "After",
+      "BreakUpLargeNumbers",
+      "C_CurveUtil",
+      "CreateColor",
+      "CreateFrame",
+      "Enum",
+      "Formalize",
+      "GetActionTexture",
+      "GetComboPoints",
+      "GetFramerate",
+      "GetGameTime",
+      "GetItemInfo",
+      "GetMinimapZoneText",
+      "GetMoney",
+      "GetNetStats",
+      "GetNumGroupMembers",
+      "GetRealZoneText",
+      "GetServerTime",
+      "GetSpecialization",
+      "GetSpellInfo",
+      "GetSubZoneText",
+      "GetTime",
+      "GetXPExhaustion",
+      "GetZoneText",
+      "InCombatLockdown",
+      "IsFlying",
+      "IsInGroup",
+      "IsInInstance",
+      "IsInRaid",
+      "IsMounted",
+      "IsResting",
+      "IsSwimming",
+      "Plugin",
+      "RAID_CLASS_COLORS",
+      "UnitAffectingCombat",
+      "UnitCanAttack",
+      "UnitCastingInfo",
+      "UnitChannelInfo",
+      "UnitClass",
+      "UnitClassification",
+      "UnitCreatureType",
+      "UnitExists",
+      "UnitFactionGroup",
+      "UnitGUID",
+      "UnitHealth",
+      "UnitHealthMax",
+      "UnitHealthPercent",
+      "UnitInParty",
+      "UnitInRaid",
+      "UnitIsDead",
+      "UnitIsDeadOrGhost",
+      "UnitIsEnemy",
+      "UnitIsFriend",
+      "UnitIsGhost",
+      "UnitIsPlayer",
+      "UnitIsUnit",
+      "UnitLevel",
+      "UnitName",
+      "UnitPower",
+      "UnitPowerMax",
+      "UnitPowerPercent",
+      "UnitPowerType",
+      "UnitRace",
+      "UnitReaction",
+      "UnitSex",
+      "UnitXP",
+      "UnitXPMax",
+      "Value",
+      "abs",
+      "assert",
+      "bit",
+      "ceil",
+      "date",
+      "error",
+      "floor",
+      "format",
+      "frame",
+      "gsub",
+      "height",
+      "ipairs",
+      "issecretvalue",
+      "layer",
+      "math",
+      "max",
+      "min",
+      "next",
+      "pairs",
+      "pcall",
+      "print",
+      "random",
+      "select",
+      "self",
+      "setmetatable",
+      "sort",
+      "strfind",
+      "string",
+      "strjoin",
+      "strlen",
+      "strlower",
+      "strmatch",
+      "strrep",
+      "strsplit",
+      "strsub",
+      "strtrim",
+      "strupper",
+      "table",
+      "time",
+      "tinsert",
+      "tonumber",
+      "tostring",
+      "tostringall",
+      "tremove",
+      "type",
+      "unit",
+      "unpack",
+      "width",
+      "wipe",
+      "xpcall"
+    ],
+    "denied_names": [
+      "BNSendGameData",
+      "BNSendWhisper",
+      "C_ChatInfo",
+      "ChatThrottleLib",
+      "CreateMacro",
+      "EditMacro",
+      "GuildRoster",
+      "InviteUnit",
+      "RunScript",
+      "SendAddonMessage",
+      "SendChatMessage",
+      "SetBinding",
+      "SetBindingClick",
+      "SetOverrideBinding",
+      "SetOverrideBindingClick",
+      "_G",
+      "collectgarbage",
+      "coroutine",
+      "debug",
+      "dofile",
+      "gcinfo",
+      "getfenv",
+      "getmetatable",
+      "hooksecurefunc",
+      "io",
+      "issecure",
+      "load",
+      "loadfile",
+      "loadstring",
+      "module",
+      "newproxy",
+      "os",
+      "package",
+      "rawequal",
+      "rawget",
+      "rawlen",
+      "rawset",
+      "require",
+      "securecall",
+      "setfenv"
+    ],
+    "denied_fields": [
+      "Click",
+      "EnableKeyboard",
+      "ExecuteAttribute",
+      "GetAttribute",
+      "GetChildren",
+      "GetNumChildren",
+      "GetNumRegions",
+      "GetParent",
+      "GetRegions",
+      "GetScript",
+      "RunScript",
+      "SetAttribute",
+      "SetBinding",
+      "SetPropagateKeyboardInput",
+      "SetToplevel",
+      "SetUserPlaced",
+      "dump",
+      "loadstring"
+    ],
+    "denied_field_substrings": [
+      "Attribute",
+      "Secure"
+    ],
+    "denied_text": [
+      "..\\",
+      ".dll",
+      ".exe",
+      "://",
+      "\\\\",
+      "c:\\",
+      "file:",
+      "javascript:",
+      "www."
+    ],
+    "denied_string_escapes": "HhTtKkAa"
+  },
+  "pack": {
+    "max_depth": 1,
+    "max_entries": 16,
+    "max_entry_bytes": 4194304,
+    "max_total_bytes": 7340032,
+    "max_ratio": 100,
+    "max_name_chars": 64,
+    "max_comment_bytes": 0,
+    "required": [
+      "design.fpf"
+    ],
+    "entries": [
+      {
+        "name": "design.fpf",
+        "type": "fpf"
+      },
+      {
+        "name": "thumbnail.png",
+        "type": "png"
+      },
+      {
+        "name": "info.txt",
+        "type": "info"
+      },
+      {
+        "suffix": ".fpf",
+        "type": "fpf",
+        "max": 8
+      },
+      {
+        "suffix": ".fapi",
+        "type": "lua",
+        "max": 4
+      }
+    ]
+  },
+  "png": {
+    "max_width": 2048,
+    "max_height": 2048,
+    "keep_chunks": [
+      "IDAT",
+      "IEND",
+      "IHDR",
+      "PLTE",
+      "tRNS"
+    ],
+    "max_chunks": 4096
+  },
+  "info": {
+    "keys": [
+      "Name",
+      "Format",
+      "Section",
+      "Version",
+      "Created",
+      "Updated",
+      "Date",
+      "Author",
+      "AuthorId",
+      "Description",
+      "Parents",
+      "Packs",
+      "Contains"
+    ],
+    "max_bytes": 16384,
+    "max_value_chars": 4096
+  }
+}
+

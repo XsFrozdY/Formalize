@@ -26,10 +26,12 @@ double StorePanel::PaintBadge(Gfx& g, const Rect& r) {
         return box.b + 16 - r.t;
     }
     // where the user stands: the store counts, this only shows it
-    const store::badge::Facts f = store::standing::FromJson(me_.Get("progress"));
+    store::badge::Facts f = store::standing::FromJson(me_.Get("progress"));
+    const int fresh = store::pages::NotCountedYet(me, f.newsAll);   // opened, and on its way to the store
+    f.news += fresh;
+    f.points += fresh * store::badge::kNewsPoints;
     const auto list = store::badge::Check(f, badges_);
     g.Text(L"What it takes", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
-    g.Text(std::to_wstring(f.points) + (f.points == 1 ? L" bonus point" : L" bonus points"), { r.l, y, r.r, y + 22 }, 13.f, t.accent, Align::Right, true);
     y += 28;
     for (auto& c : list) {
         const std::wstring now = Widen(c.now), text = Widen(c.text);
@@ -42,6 +44,15 @@ double StorePanel::PaintBadge(Gfx& g, const Rect& r) {
         y = row.b + 4;
     }
     y += 8;
+    // the bonus stands apart: it isn't needed
+    const std::wstring bonus = Widen(store::badge::Bonus(f) + " " + store::badge::BonusRule());
+    h = g.TextHeight(bonus, (float)r.W() - 24, 12.f);
+    const Rect extra{ r.l, y, r.r, y + h + 34 };
+    g.FillRound(extra, 4, t.accent.WithAlpha(0.10f));
+    g.DrawRound(extra, 4, t.accent.WithAlpha(0.5f));
+    g.Text(L"Bonus", { extra.l + 12, extra.t + 6, extra.r - 12, extra.t + 24 }, 12.5f, t.accent, Align::Left, true);
+    g.Text(bonus, { extra.l + 12, extra.t + 25, extra.r - 12, extra.b - 4 }, 12.f, t.text, Align::Left, false, false, true);
+    y = extra.b + 12;
     const std::wstring rest = store::badge::AllMet(list) ? L"You have all of it. Formalize's author sees your name now and decides."
                                                          : L"There is nothing to ask for: once all of it is there, Formalize's author sees your name and decides. Your own votes never count. A ban or a restriction starts all of it again from zero.";
     h = g.TextHeight(rest, (float)r.W(), 12.f);

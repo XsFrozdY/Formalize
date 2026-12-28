@@ -9,7 +9,7 @@
 
 namespace fz::store::badge {
 
-constexpr int kUiUps = 20, kPercent = 70, kReportPoints = 10;
+constexpr int kUiUps = 20, kPercent = 70, kNewsPoints = 1, kReportPoints = 10;
 
 // Votes are always other people's: one's own never count.
 struct Facts {
@@ -17,7 +17,8 @@ struct Facts {
     int widgets = 0, widgetUps = 0, widgetDowns = 0;      // Widgets that aren't part of one's UIs
     int ups = 0;                                          // upvotes on everything
     int days = 0, member = 0;                             // the longest run of days in a row; days since registering
-    int news = 0;                                         // News posts read to the end
+    int news = 0;                                         // News posts opened
+    int newsAll = 0;                                      // the same, also from before a reset
     int comments = 0, commentUps = 0, commentDowns = 0;
     int reports = 0, points = 0;                          // reports that were right; bonus points
     bool clean = true;                                    // no ban, no restriction, no name change waiting
@@ -29,6 +30,8 @@ struct Criterion {
 int Percent(int up, int down);                            // of the votes that are up; 0 without any
 // verified: store/verified.json (an empty object: the usual numbers).
 std::vector<Criterion> Check(const Facts& f, const Json& verified);
+std::string BonusRule();                                   // what gives points, and that nobody needs them
+std::string Bonus(const Facts& f);                        // the points and where they come from; not part of what it takes
 bool AllMet(const std::vector<Criterion>& c);
 std::string InWords(const std::vector<Criterion>& c);     // one line each
 bool Has(const Json& verified, const std::string& login);

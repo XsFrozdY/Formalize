@@ -44,9 +44,12 @@ bool FetchPostFile(const Post& p, const std::string& file, size_t most, std::str
 bool IsNew(const Post& p);
 void MarkRead(const Post& p);
 void MarkRead(const std::vector<Post>& posts);   // all of them at once (the button); what was read keeps its time
-// A News post read to its end counts for the Verified badge, once, and only when it wasn't cleared with the
-// button. True when this was the first time.
-bool ReadToEnd(const Post& p);
+// News somebody opened counts for the Verified badge: each post once for each account, however often it is
+// opened. Clearing the stars with the button opens nothing. Kept here until the store has counted it.
+bool Opened(const Post& p, const std::string& login);     // true: the first time (login "": nobody is signed in; it waits for who signs in next)
+std::vector<std::string> Adopt(const std::vector<Post>& posts, const std::string& login);   // opened while signed out, or by an older Designer: now this account's
+int NotCountedYet(const std::string& login, int counted); // opened here, and not among the `counted` the store knows of
+std::vector<std::string> OpenedAgain(const std::string& login, int counted);   // the store counted this many (kept); it still lacks some after a day: all of them, to be told once more
 bool FirstToday();                        // true once a day: the store was opened
 std::wstring ReadAgo(const Post& p, long long nowUnix);   // "Read just now", "Read 3 days ago", "" (unread)
 bool AnyNew(const std::vector<Post>& posts, const std::string& tree, const std::string& part = "");

@@ -204,8 +204,6 @@ void MarkRead(const Post& p) {
     std::lock_guard<std::mutex> l(g_readLock);
     Json j = LoadRead();
     Json r = Json::Object();
-    const Json was = j.Get(p.id);
-    for (const char* k : { "cleared", "end" }) if (was.Get(k).AsBool(false)) r.Set(k, true);
     r.Set("hash", p.hash);
     r.Set("at", (double)std::time(nullptr));
     j.Set(p.id, r);
@@ -220,7 +218,7 @@ void MarkRead(const std::vector<Post>& posts) {
     for (auto& p : posts) {
         if (j.Get(p.id).IsObject() && j.Get(p.id).Get("hash").Str() == p.hash) continue;
         Json r = Json::Object();
-        r.Set(j.Get(p.id).Get("end").AsBool(false) ? "end" : "cleared", true);
+        r.Set("cleared", true);
         r.Set("hash", p.hash);
         r.Set("at", (double)std::time(nullptr));
         j.Set(p.id, r);
@@ -229,15 +227,88 @@ void MarkRead(const std::vector<Post>& posts) {
     paths::WriteFileAtomic(ReadFile(), j.Dump(true));
 }
 
-bool ReadToEnd(const Post& p) {
+namespace {
+bool Has(const Json& list, const std::string& id) { FZ_TRACE(); for (auto& x : list.Items()) if (x.Str() == id) return true; return false; }
+Json VisitsOf(const Json& all, const std::string& login) { FZ_TRACE(); const Json& v = all.Get("visits").Get(login); return v.IsArray() ? v : Json::Array(); }
+void Keep(Json& all, const std::string& login, const Json& list) {
+    FZ_TRACE();
+    Json v = all.Get("visits").IsObject() ? all.Get("visits") : Json::Object(), at = all.Get("visits_at").IsObject() ? all.Get("visits_at") : Json::Object();
+    v.Set(login, list);
+    at.Set(login, (double)std::time(nullptr));
+    all.Set("visits", v);
+    all.Set("visits_at", at);
+}
+bool SaveRead(const Json& all) { FZ_TRACE(); paths::EnsureDir(paths::Support(L"Settings")); return paths::WriteFileAtomic(ReadFile(), all.Dump(true)); }
+} // namespace
+
+bool Opened(const Post& p, const std::string& login) {
     FZ_TRACE();
     if (p.tree != "News") return false;
     std::lock_guard<std::mutex> l(g_readLock);
-    Json j = LoadRead(), r = j.Get(p.id);
-    if (!r.IsObject() || r.Get("end").AsBool(false) || r.Get("cleared").AsBool(false)) return false;
-    r.Set("end", true);
-    j.Set(p.id, r);
-    return paths::WriteFileAtomic(ReadFile(), j.Dump(true));
+    Json all = LoadRead(), mine = VisitsOf(all, login);
+    if (Has(mine, p.id)) return false;
+    mine.Push(p.id);
+    // One more than was known, whoever's PC the others were opened on (see NotCountedYet).
+    Json know = all.Get("visits_known").IsObject() ? all.Get("visits_known") : Json::Object(), k = Json::Object();
+    const Json was = know.Get(login);
+    const bool soon = (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;
+    k.Set("counted", was.Get("counted").AsInt());
+    k.Set("expect", std::max({ was.Get("counted").AsInt(), (int)mine.size() - 1, soon ? was.Get("expect").AsInt() : 0 }) + 1);
+    know.Set(login, k);
+    all.Set("visits_known", know);
+    Keep(all, login, mine);
+    return SaveRead(all);
+}
+
+std::vector<std::string> Adopt(const std::vector<Post>& posts, const std::string& login) {
+    FZ_TRACE();
+    std::vector<std::string> fresh;
+    if (login.empty() || posts.empty()) return fresh;
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json all = LoadRead(), mine = VisitsOf(all, login);
+    const Json nobody = VisitsOf(all, "");
+    const bool first = !all.Get("visits_from_marks").AsBool(false);   // older Designers only kept when a post was read
+    for (auto& p : posts) {
+        if (p.tree != "News" || Has(mine, p.id)) continue;
+        const Json r = all.Get(p.id);
+        if (!Has(nobody, p.id) && !(first && r.IsObject() && !r.Get("cleared").AsBool(false))) continue;
+        mine.Push(p.id);
+        fresh.push_back(p.id);
+    }
+    if (fresh.empty() && !first) return fresh;
+    if (nobody.size()) Keep(all, "", Json::Array());
+    if (!fresh.empty()) Keep(all, login, mine);
+    all.Set("visits_from_marks", true);
+    if (!SaveRead(all)) fresh.clear();
+    return fresh;
+}
+
+int NotCountedYet(const std::string& login, int counted) {
+    FZ_TRACE();
+    std::lock_guard<std::mutex> l(g_readLock);
+    const Json all = LoadRead();
+    const bool soon = (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;   // later the store's own number is the truth
+    return std::max({ 0, (int)VisitsOf(all, login).size() - counted, soon ? all.Get("visits_known").Get(login).Get("expect").AsInt() - counted : 0 });
+}
+
+std::vector<std::string> OpenedAgain(const std::string& login, int counted) {
+    FZ_TRACE();
+    std::vector<std::string> out;
+    std::lock_guard<std::mutex> l(g_readLock);
+    Json all = LoadRead();
+    const Json mine = VisitsOf(all, login);
+    if (!login.empty() && all.Get("visits_known").Get(login).Get("counted").AsInt() != counted) {
+        Json know = all.Get("visits_known").IsObject() ? all.Get("visits_known") : Json::Object(), k = know.Get(login).IsObject() ? know.Get(login) : Json::Object();
+        k.Set("counted", counted);
+        know.Set(login, k);
+        all.Set("visits_known", know);
+        SaveRead(all);
+    }
+    if (login.empty() || (int)mine.size() <= counted || (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600) return out;
+    for (auto& x : mine.Items()) out.push_back(x.Str());
+    Keep(all, login, mine);   // (once a day at most)
+    if (!SaveRead(all)) out.clear();
+    return out;
 }
 
 bool FirstToday() {

@@ -202,11 +202,12 @@ void StorePanel::LoadAccount() {
     if (me.empty()) return;
     auto mine = std::make_shared<Json>(), bans = std::make_shared<Json>(), renames = std::make_shared<Json>(), badges = std::make_shared<Json>();
     auto banned = std::make_shared<std::vector<std::string>>();
-    store::pages::Run([me, mine, bans, banned, renames, badges] {
+    auto got = std::make_shared<bool>(false);
+    store::pages::Run([me, mine, bans, banned, renames, badges, got] {
         std::string err;
         store::FetchJson("store/verified.json", *badges, err);
         store::FetchJson("store/renames.json", *renames, err);
-        store::FetchJson("store/users/" + me + ".json", *mine, err);
+        *got = store::FetchJson("store/users/" + me + ".json", *mine, err);
         store::FetchJson("store/bans.json", *bans, err);
         // which banned entries are mine (their files stay for review)
         int n = 0;
@@ -215,13 +216,15 @@ void StorePanel::LoadAccount() {
             Json m;
             if (store::FetchJson("store/entries/" + kv.first + "/meta.json", m, err) && m.Get("login").Str() == me) banned->push_back(kv.first);
         }
-    }, [this, mine, bans, banned, renames, badges] {
+    }, [this, me, mine, bans, banned, renames, badges, got] {
+        if (!*got) { status_ = "Your account couldn't be read from the store; it shows what was known before."; Invalidate(); return; }
         badges_ = badges->IsObject() ? *badges : Json::Object();
         renames_ = renames->IsObject() ? *renames : Json::Object();
         me_ = mine->IsObject() ? *mine : Json::Object();
         bans_ = bans->IsObject() ? *bans : Json::Object();
         myBannedEntries_ = *banned;
         profileDraft_.clear();
+        Visited(store::pages::OpenedAgain(me, store::standing::FromJson(me_.Get("progress")).newsAll), "");
         Invalidate();
     });
 }

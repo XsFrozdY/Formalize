@@ -472,6 +472,7 @@ std::string SendOne(OutboxItem& o) {
     a.kind = o.kind;
     a.fields = o.fields;
     a.fields.erase("queued");
+    a.fields.erase("by");
     if (o.kind == "upload" || o.kind == "update") {
         upload::Bytes zip = ZipPackage(Widen(o.packageFolder));
         if (zip.empty()) return "the package folder has no design.fpf";
@@ -522,9 +523,10 @@ std::string Queue(const OutboxItem& item) {
         o.fields["queued"] = std::to_string(Now());
     }
     if (o.kind == "visit") {
-        // one visit waits at a time and collects: the day, and the News read
+        // one visit an account waits at a time and collects: the day, and the News opened
+        if (o.fields["by"].empty()) o.fields["by"] = SignedInAs();
         for (auto& x : items) {
-            if (x.kind != "visit" || x.state != "waiting") continue;
+            if (x.kind != "visit" || x.state != "waiting" || x.fields["by"] != o.fields["by"]) continue;
             if (!o.fields["day"].empty()) x.fields["day"] = o.fields["day"];
             if (!o.fields["posts"].empty()) x.fields["posts"] += (x.fields["posts"].empty() ? "" : ",") + o.fields["posts"];
             SaveOutbox(items);
@@ -537,18 +539,20 @@ std::string Queue(const OutboxItem& item) {
     return o.id;
 }
 
-int SendDue(std::string& log) {
+int SendDue(std::string& log, bool visitsNow) {
     FZ_TRACE();
     std::lock_guard<std::recursive_mutex> l(g_lock);
     auto items = LoadOutbox();
     int sent = 0;
     // Small actions of the same kind are bundled: every due like goes out in one issue; views and
     // downloads wait until there are 10, or the oldest is a day old, then go out together.
-    // A visit goes out with its day; News read later waits for the next day, or until there are five.
+    // A visit goes out with its day; News opened later waits two minutes, so several posts make one request.
+    // It belongs to the account that opened them.
     for (auto& o : items) {
         if (o.kind != "visit" || o.state != "waiting") continue;
-        const auto posts = Split(o.fields["posts"], ',');
-        if (o.fields["day"].empty() && posts.size() < 5 && Now() - std::atoll(o.fields["queued"].c_str()) < 24 * 3600) o.state = "holding";
+        const std::string by = o.fields.count("by") ? o.fields["by"] : "";
+        const bool full = !o.fields["day"].empty() || Split(o.fields["posts"], ',').size() >= 20;
+        if ((!by.empty() && by != SignedInAs()) || (!visitsNow && !full && Now() - std::atoll(o.fields["queued"].c_str()) < 120)) o.state = "holding";
     }
     for (const char* kind : { "like", "dislike", "view", "download" }) {
         const std::string k = kind;

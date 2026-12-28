@@ -92,7 +92,7 @@ std::vector<OutboxItem> Outbox();
 std::string Queue(const OutboxItem& item);                   // adds; returns its id
 // Sends what is due, in order. Stops at the first "too many requests" (it waits, growing).
 // Returns how many were sent.
-int SendDue(std::string& log);
+int SendDue(std::string& log, bool visitsNow = false);   // visitsNow: opened News doesn't wait for more
 // "Queued as #4812, 3 ahead of you" for a sent item, from the open store issues.
 std::string PlaceInLine(int issue, std::string& error);
 // Reads the answers of sent items: accepted / rejected with the store's reason.

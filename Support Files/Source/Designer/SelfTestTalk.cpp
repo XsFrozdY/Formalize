@@ -152,6 +152,14 @@ void AddTalkSteps() {
         store::badge::Facts f = facts();
         want(f.uis, 1, "UIs"); want(f.widgets, 5, "Widgets"); want(f.widgetUps, 50, "Widget upvotes"); want(f.widgetDowns, 15, "Widget downvotes"); want(f.ups, 145, "upvotes");
         want(f.comments, 25, "comments"); want(f.commentUps, 75, "comment upvotes"); want(f.member, 84, "days a user"); want(f.points, 250, "points");
+        {   // reports are a bonus: without one the list is just as complete, and no line asks for any
+            store::badge::Facts none = f;
+            none.reports = 0; none.points = none.news;
+            const auto l = store::badge::Check(none, Json::Object());
+            if (!store::badge::AllMet(l)) sums += "a report is still needed: " + store::badge::InWords(l) + "; ";
+            for (auto& c : l) if (c.text.find("report") != std::string::npos || c.text.find("bonus") != std::string::npos) sums += "asked for: " + c.text + "; ";
+            if (f.points - none.points != 20 || store::badge::Bonus(f).find("2 reports") == std::string::npos) sums += "reports give no bonus; ";
+        }
         const auto whole = store::badge::Check(f, Json::Object());
         if (!store::badge::AllMet(whole)) sums += "not the whole list: " + store::badge::InWords(whole) + "; ";
         if (store::badge::Check(store::standing::FromJson(store::standing::ToJson(f)), Json::Object()).size() != whole.size() || store::standing::FromJson(store::standing::ToJson(f)).ups != f.ups) sums += "the numbers don't come back; ";
@@ -202,6 +210,7 @@ void AddTalkSteps() {
         for (auto& f : { readFile, seenFile, tokenFile, boxFile }) { std::string t; if (paths::ReadFile(f, t)) was[f] = t; DeleteFileW(f.c_str()); }
         std::string sent;
         const std::string pic(2000, 'x');
+        std::atomic<bool> offline{ false };
         net::TestServer srv([&](const std::string& method, const std::string& path, const std::string& body, int& status, std::string& reply, std::vector<std::pair<std::string, std::string>>&) {
             status = 200;
             const std::string b = "/S/store/main/";
@@ -212,8 +221,10 @@ void AddTalkSteps() {
                 reply += "]}";
             }
             else if (path == b + "store/entries/e1/meta.json") reply = R"({"id":"e1","likes":[],"pardoned":["carl"],"comments":[{"login":"carl","time":"2026-12-22T09:00:00Z","text":"buy gold","issue":77,"likes":["dora"]},{"login":"alice","time":"2026-12-22T09:00:00Z","text":"Lovely","issue":79}]})";
-            else if (path == b + "posts/index.json") reply = R"({"posts":[{"id":"zz1","tree":"News","part":"Author Projects","title":"One","time":"2026-12-20T12:00:00Z","file":"posts/zz1.md","hash":"h"}]})";
+            else if (path == b + "posts/index.json") reply = R"({"posts":[{"id":"zz1","tree":"News","part":"Author Projects","title":"One","time":"2026-12-20T12:00:00Z","file":"posts/zz1.md","hash":"h"},{"id":"zz2","tree":"News","part":"Author Projects","title":"Two","time":"2026-12-20T12:00:00Z","file":"posts/zz2.md","hash":"h"},{"id":"zz3","tree":"News","part":"Author Projects","title":"Three","time":"2026-12-20T12:00:00Z","file":"posts/zz3.md","hash":"h"}]})";
             else if (path == b + "posts/zz1.md") reply = "# One\nWords.\n";
+            else if (path == b + "posts/zz2.md" || path == b + "posts/zz3.md") { reply = "# Long\n"; for (int i = 0; i < 200; ++i) reply += "Paragraph " + std::to_string(i) + ", far below the window.\n\n"; }
+            else if (offline && path == "/repos/S/store/issues" && method == "POST") { status = 503; reply = "{}"; }
             else if (path == b + "store/files/one.bin") reply = pic;
             else if (path == "/login/device/code") reply = R"({"device_code":"d","user_code":"X","verification_uri":"https://github.com/login/device","interval":1})";
             else if (path == "/login/oauth/access_token") reply = R"({"access_token":"t"})";
@@ -351,10 +362,54 @@ void AddTalkSteps() {
         sp.AddComment(L"hello");
         const bool barred = sp.status_.find("Comments is restricted") != std::string::npos && store::Outbox().size() == boxed;
         sp.bans_ = before2;
-        // News read to its end is kept for the next visit, once
-        sp.Go(StorePanel::Page::Home); sp.tree_ = "News"; sp.part_ = "Author Projects"; sp.OpenPost("zz1"); wait(); Draw(sp); Draw(sp);
-        int reads = 0;
-        for (auto& o : store::Outbox()) if (o.kind == "visit" && o.fields.count("posts") && o.fields.at("posts") == "zz1") ++reads;
+        // News counts once it is opened, however long it is and without scrolling: once for each account, right on
+        // the account's page and after a restart (all of it is read from the files again), and kept while offline
+        {
+            std::string bad;
+            auto shown = [&] {   // what the account's page says
+                sp.Go(StorePanel::Page::Home);
+                sp.Go(StorePanel::Page::Account); sp.accountTab_ = "Verified Badge";
+                wait();
+                const int counted = store::standing::FromJson(sp.me_.Get("progress")).newsAll;
+                return counted + store::pages::NotCountedYet("bob", counted);
+            };
+            auto open = [&](const char* id) { sp.Go(StorePanel::Page::Home); sp.tree_ = "News"; sp.part_ = "Author Projects"; sp.OpenPost(id); wait(); wait(); sp.ClosePost(); };
+            auto want = [&](int have, int need, const char* what) { if (have != need) bad += std::string(what) + ": " + std::to_string(have) + " not " + std::to_string(need) + "; "; };
+            auto times = [&](const char* id) { int n = 0; for (size_t at = 0; (at = sent.find(id, at)) != std::string::npos; ++at) ++n; return n; };
+            offline = true;
+            const int start = shown();
+            want(start, 13, "at first (12 the store counted, and the one opened above)");
+            open("zz2");
+            want(shown(), start + 1, "one opened");
+            open("zz2");
+            want(shown(), start + 1, "opened again");
+            wait();
+            int waits = 0, tries = 0;
+            for (auto& o : store::Outbox()) if (o.kind == "visit" && o.state == "waiting" && o.fields.count("posts") && o.fields.at("posts").find("zz2") != std::string::npos) { ++waits; tries += o.attempts; }
+            want(waits, 1, "kept while offline");
+            if (!tries) bad += "never tried; ";
+            want(times("zz2"), 0, "sent while offline");
+            offline = false;
+            {   // its time to try again has come
+                std::string box;
+                paths::ReadFile(boxFile, box);
+                Json j;
+                Json::Parse(box, j);
+                Json again = Json::Array();
+                for (Json x : j.Items()) { x.Set("next_try", 0); again.Push(x); }
+                paths::WriteFileAtomic(boxFile, again.Dump(true));
+            }
+            open("zz3");
+            want(shown(), start + 2, "two opened");
+            wait();
+            want(times("zz2"), 1, "sent after all"); want(times("zz3"), 1, "the second sent");
+            sp.LoadAccount(); wait(); sp.SendWaiting(true); wait();
+            want(times("zz2"), 1, "sent only once");
+            store::pages::Post p;
+            p.id = "zz2"; p.tree = "News";
+            if (!store::pages::Opened(p, "carl") || store::pages::Opened(p, "carl") || store::pages::Opened(p, "bob")) bad += "not once for each account; ";
+            Check(bad.empty(), "Store: opening a News post raises the account's count by one, once; offline it waits and is sent later", bad);
+        }
         sp.OpenEntry("e1"); wait();
         dialogs::g_testTexts = { L"spam" };
         const bool flag = Press(sp, "flag:77");
@@ -370,9 +425,9 @@ void AddTalkSteps() {
         dialogs::g_testTexts.clear();
         std::string lacks;
         for (const char* k : { "\"dislike\"", "\"cant\"", "\"answers\": \"5\"", "\"comment\": \"77\"", "\"request\"", "\"user\": \"alice\"" }) if (sent.find(k) == std::string::npos) lacks += std::string(k) + " ";
-        Check(nothingToAsk && voted && turned && barred && reads <= 1 && warned && cant && answer && flag && request && report && lacks.empty() && sp.Verified("alice") && !sp.Verified("bob"),
+        Check(nothingToAsk && voted && turned && barred && warned && cant && answer && flag && request && report && lacks.empty() && sp.Verified("alice") && !sp.Verified("bob"),
               "Store: the badge's page, the Inbox's Answer and \"The Designer can't do this yet\", and every report and request button send what they say; each says first that it is public",
-              std::string(nothingToAsk ? "" : "badge page; ") + (voted ? "" : "votes; ") + (turned ? "" : "turned vote; ") + (barred ? "" : "barred: " + sp.status_ + "; ") + "reads " + std::to_string(reads) + "; " + (warned ? "" : "no warning; ") + (cant ? "" : "can't; ") + (answer ? "" : "answer; ") + (flag ? "" : "flag; ") + (request ? "" : "request; ") +
+              std::string(nothingToAsk ? "" : "badge page; ") + (voted ? "" : "votes; ") + (turned ? "" : "turned vote; ") + (barred ? "" : "barred: " + sp.status_ + "; ") + (warned ? "" : "no warning; ") + (cant ? "" : "can't; ") + (answer ? "" : "answer; ") + (flag ? "" : "flag; ") + (request ? "" : "request; ") +
               (report ? "" : "report; ") + "not sent: " + lacks);
 
         store::SignOut();

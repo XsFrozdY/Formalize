@@ -28,7 +28,7 @@ std::string AddDays(const std::string& utc, int days);
 
 // A visit: the day counts once, a run goes on when it is the day after the last one.
 void Visit(Json& person, const std::string& day);
-// News read to the end; what was read before doesn't count again. How many were new.
+// News opened; what was read before doesn't count again. How many were new.
 int ReadNews(Json& person, const std::vector<std::string>& posts);
 
 // Everybody's numbers, from the store's files.

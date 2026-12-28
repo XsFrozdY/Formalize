@@ -26,14 +26,24 @@ std::vector<Criterion> Check(const Facts& f, const Json& v) {
     count("ups", 100, f.ups, "", " upvotes in all, on entries and comments");
     count("days", 7, f.days, "", " days in a row in the store, at some point");
     count("member", 30, f.member, "A user of the store for ", " days");
-    count("news", 20, f.news, "", " News posts read to the end, not cleared with the button");
+    count("news", 20, f.news, "", " News posts opened");
     const int comments = need("comments", 25);
     out.push_back({ "comments", n(comments) + " comments, more than " + n(kPercent) + "% of the votes on them up", of(f.comments, comments) + ", " + n(Percent(f.commentUps, f.commentDowns)) + "%",
                     f.comments >= comments && f.commentUps * 100 > kPercent * (f.commentUps + f.commentDowns) });
-    count("reports", 1, f.reports, "", " report that turned out to be right");
-    count("points", 250, f.points, "", " bonus points: 1 for each News post read to the end, 10 for each report that was right");
+    count("points", 0, f.points, "", " bonus points");   // (only when the store asks for some)
     out.push_back({ "clean", "No ban, no restriction and no name change waiting", f.clean ? "none" : "there is one", f.clean });
     return out;
+}
+
+std::string BonusRule() {
+    FZ_TRACE();
+    return std::to_string(kNewsPoints) + " bonus point for each News post opened, " + std::to_string(kReportPoints) + " for each report that turned out to be right. A bonus only: nobody has to report anything for the badge.";
+}
+
+std::string Bonus(const Facts& f) {
+    FZ_TRACE();
+    auto many = [](int n, const char* one, const char* more) { return std::to_string(n) + (n == 1 ? one : more); };
+    return many(f.points, " bonus point", " bonus points") + " from " + many(f.news, " News post", " News posts") + " and " + many(f.reports, " report", " reports") + " that turned out to be right.";
 }
 
 bool AllMet(const std::vector<Criterion>& c) { FZ_TRACE(); for (auto& x : c) if (!x.met) return false; return true; }

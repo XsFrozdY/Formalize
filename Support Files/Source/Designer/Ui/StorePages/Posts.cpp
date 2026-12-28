@@ -67,7 +67,7 @@ void StorePanel::OpenPost(const std::string& id) {
             }
             flush();
             for (auto& x : postPieces_) postBlocks_.insert(postBlocks_.end(), x.words.begin(), x.words.end());
-            if (err->empty()) store::pages::MarkRead(post);
+            if (err->empty()) { store::pages::MarkRead(post); ReadPost(post); }
             Invalidate();
         });
     }
@@ -209,17 +209,36 @@ double StorePanel::PaintPost(Gfx& g, const Rect& r, const store::pages::Post& p)
         if (!x.caption.empty()) { g.Text(x.caption, { r.l, y, r.l + wide, y + 18 }, 11.f, t.muted); y += 18; }
         y += 12;
     }
-    if (y <= body_.b + 4 && !store::pages::Busy()) ReadPost(p);   // its last line is on screen, and nothing is loading that would push it down
     return y - r.t;
 }
 
 void StorePanel::ReadPost(const store::pages::Post& p) {
     FZ_TRACE();
-    if (store::SignedInAs().empty() || !store::pages::ReadToEnd(p)) return;
+    const std::string me = store::SignedInAs();
+    if (store::pages::Opened(p, me) && !me.empty()) Visited({ p.id }, "");
+}
+
+void StorePanel::Visited(const std::vector<std::string>& posts, const std::string& day) {
+    FZ_TRACE();
+    if (posts.empty() && day.empty()) return;
     store::OutboxItem o;
     o.kind = "visit";
-    o.fields["posts"] = p.id;
-    store::Queue(o);
+    o.fields["by"] = store::SignedInAs();
+    if (!day.empty()) o.fields["day"] = day;
+    for (auto& id : posts) o.fields["posts"] += (o.fields["posts"].empty() ? "" : ",") + id;
+    store::pages::Run([o] { store::Queue(o); }, [this, day] { if (!day.empty()) SendWaiting(false); });   // (not here: something may just be going out)
+}
+
+void StorePanel::SendWaiting(bool visitsNow) {
+    FZ_TRACE();
+    if (sending_ || store::SignedInAs().empty()) return;
+    sending_ = true;
+    store::pages::Run([visitsNow] {
+        bool any = false;
+        for (auto& o : store::Outbox()) any = any || o.state == "waiting";
+        std::string log;
+        if (any) store::SendDue(log, visitsNow);   // (what doesn't get through stays, and is tried again)
+    }, [this] { sending_ = false; });
 }
 
 double StorePanel::PaintCode(Gfx& g, const Rect& r) {

@@ -600,7 +600,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         return o;
     }
     if (a.kind == "visit") {
-        // a day in the store, and the News posts read to the end since the last one
+        // a day in the store, and the News posts opened since the last one
         Json& p = Sub(s.people, is.login);
         const std::string signedOn = a.timestamp.substr(0, 10), day = F("day");
         if (!day.empty()) standing::Visit(p, day == signedOn || Seconds(day + "T00:00:00Z") == Seconds(signedOn + "T00:00:00Z") - 86400 ? day : signedOn);

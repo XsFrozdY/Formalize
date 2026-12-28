@@ -32,7 +32,7 @@ namespace fz::store {
 //   type=request   a feature request; the Formalize Manager sees both, in case the Designer has to change first
 //   type=message   a few words, also an answer (answers = the message's number)
 //   type=cant      (message) the uploader can't: the Designer doesn't have what a request needs
-// visit   (fields: day, posts "n1,n2")                       a day in the store, News read to the end (Store/Standing.h)
+// visit   (fields: day, posts "n1,n2")                       a day in the store, News opened (Store/Standing.h)
 // appeal  (fields: entry or user, text)
 // profile (fields: name, age, country, languages, note)      your About page, all optional
 // view, download (fields: entry, or several "e1,e2")        counted once per GitHub login

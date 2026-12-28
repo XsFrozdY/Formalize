@@ -174,9 +174,10 @@ std::map<std::string, badge::Facts> Gather(const std::string& storeDir, const st
         if (p.Get("reset").Str() > from) from = p.Get("reset").Str();
         if (Seconds(from) > 0) f.member = (int)std::max(0ll, (nowS - Seconds(from)) / 86400);
         f.days = p.Get("days").Get("best").AsInt();
+        f.newsAll = (int)p.Get("news").size();
         f.news = std::max(0, (int)p.Get("news").size() - p.Get("news_from").AsInt());
         f.reports = std::max(0, p.Get("reports").AsInt() - p.Get("reports_from").AsInt());
-        f.points = f.news + f.reports * badge::kReportPoints;
+        f.points = f.news * badge::kNewsPoints + f.reports * badge::kReportPoints;
         f.clean = !Running(bans.Get("logins").Get(kv.first), nowS) && Restricted(bans, kv.first, now).empty() && !renames.Get("logins").Get(kv.first).IsObject();
     }
     out.erase("");
@@ -186,7 +187,7 @@ std::map<std::string, badge::Facts> Gather(const std::string& storeDir, const st
 namespace {
 const std::pair<const char*, int badge::Facts::*> kNumbers[] = {
     { "uis", &badge::Facts::uis }, { "widgets", &badge::Facts::widgets }, { "widget_ups", &badge::Facts::widgetUps }, { "widget_downs", &badge::Facts::widgetDowns },
-    { "ups", &badge::Facts::ups }, { "days", &badge::Facts::days }, { "member", &badge::Facts::member }, { "news", &badge::Facts::news }, { "comments", &badge::Facts::comments },
+    { "ups", &badge::Facts::ups }, { "days", &badge::Facts::days }, { "member", &badge::Facts::member }, { "news", &badge::Facts::news }, { "news_all", &badge::Facts::newsAll }, { "comments", &badge::Facts::comments },
     { "comment_ups", &badge::Facts::commentUps }, { "comment_downs", &badge::Facts::commentDowns }, { "reports", &badge::Facts::reports }, { "points", &badge::Facts::points } };
 }
 
@@ -202,6 +203,7 @@ badge::Facts FromJson(const Json& j) {
     FZ_TRACE();
     badge::Facts f;
     for (auto& n : kNumbers) f.*n.second = j.Get(n.first).AsInt();
+    f.newsAll = std::max(f.newsAll, f.news);   // (written by an older checker)
     f.clean = j.Get("clean").AsBool(true);
     return f;
 }

@@ -40,11 +40,10 @@ void StorePanel::Open(HWND owner) {
     if (index_.empty()) Reload();
     if (!store::SignedInAs().empty()) LoadAccount();   // (what may be done, the badge, the Inbox's star)
     if (!store::SignedInAs().empty() && store::pages::FirstToday()) {   // a day in the store (it counts for the Verified badge)
-        store::OutboxItem o;
-        o.kind = "visit";
-        o.fields["day"] = NowIso().substr(0, 10);
-        QueueAndSend(this, o, status_);
+        Visited({}, NowIso().substr(0, 10));
     }
+    SetTimer(hwnd(), kSendTimer, 60000, nullptr);
+    SendWaiting(false);
 }
 
 void StorePanel::Reload() {
@@ -62,6 +61,7 @@ void StorePanel::Reload() {
         index_ = *entries;
         verified_ = *badge;
         posts_ = *posts;
+        Visited(store::pages::Adopt(posts_, store::SignedInAs()), "");
         status_ = err->empty() ? std::to_string(index_.size()) + " entries" : *err;
         for (auto& e : index_) FetchPreview(e);
         Invalidate();
@@ -69,7 +69,13 @@ void StorePanel::Reload() {
     Invalidate();
 }
 
-void StorePanel::Go(Page p) { FZ_TRACE(); page_ = p; scroll_ = 0; Invalidate(); }
+void StorePanel::Go(Page p) {
+    FZ_TRACE();
+    if (p == Page::Account && page_ != p) { LoadAccount(); SendWaiting(true); }   // (its numbers are always the newest)
+    page_ = p;
+    scroll_ = 0;
+    Invalidate();
+}
 
 const store::Entry* StorePanel::Find(const std::string& id) const {
     FZ_TRACE();
@@ -285,9 +291,9 @@ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
         Rect av{ rx - 30, r.t + 8, rx, r.b - 8 };
         g.FillCircle(av.Center(), 15, t.accent);
         g.Text(Widen(me.substr(0, 1)), av, 14.f, Color{ 1, 1, 1, 1 }, Align::Center, true);
-        ui.Add(av, "avatar").click = [this] { LoadAccount(); Go(Page::Account); };
+        ui.Add(av, "avatar").click = [this] { Go(Page::Account); };
         rx -= 36;
-        right(Widen(me), [this] { LoadAccount(); Go(Page::Account); }, page_ == Page::Account);
+        right(Widen(me), [this] { Go(Page::Account); }, page_ == Page::Account);
     }
     right(L"My Stuff", [this] { Go(Page::MyStuff); }, page_ == Page::MyStuff);
 }
@@ -303,6 +309,7 @@ LRESULT StorePanel::Message(UINT m, WPARAM wp, LPARAM lp, bool& handled) {
     if (m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK) { Step(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? -1 : 1); handled = true; return TRUE; }
     if (m == WM_XBUTTONUP) { handled = true; return TRUE; }
     if (m == WM_SYSKEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT)) { Step(wp == VK_LEFT ? -1 : 1); handled = true; return 0; }
+    if (m == WM_TIMER && wp == kSendTimer) { SendWaiting(false); handled = true; return 0; }
     if (m == kWmStore) { store::pages::Pump(); Invalidate(); handled = true; return 0; }
     if (m == WM_CLOSE) { wheel_.Stop(*this); ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time
     handled = false;

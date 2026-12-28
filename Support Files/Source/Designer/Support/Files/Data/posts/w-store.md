@@ -10,5 +10,5 @@
 - **Report** an entry, a comment or a user when something is wrong. A report that turns out to be right gives you 10 points; opening a News post gives you 1. The Verified badge takes 250 points, besides the rest of its list.
 - Somebody can lose a single right, such as commenting or uploading, or be banned. Your account page tells you what and until when, and lets you appeal where that is allowed. It also starts your badge from zero.
 - Every upload is checked on your computer and again by the Store. Code can't reach anything outside the game.
-
-The Store isn't open yet.
+- Formalize's own presets can't be uploaded, not even slightly changed: at least 40% of the shapes must be your own. Designs for an upright window aren't taken either.
+- On Windows XP and Vista everything online needs a TLS 1.2 you installed yourself: choose its folder at the top of this window.

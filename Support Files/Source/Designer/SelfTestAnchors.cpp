@@ -186,6 +186,7 @@ void AddAnchorSteps() {
             app().Select(w[1]);
             RedrawWindow(S.win->props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             S.win->props.Reveal("anchor.to");
+            for (int k = 0; k < 2; ++k) RedrawWindow(S.win->props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             Shot("anchor_checkmarks", S.win->props.hwnd());
             app().Select({});
         }

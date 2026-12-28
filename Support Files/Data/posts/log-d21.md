@@ -23,4 +23,4 @@
 
 ---
 
-189 files, 11042 lines new or changed, 1158 lines replaced or removed. **Code** shows them all.
+189 files, 11045 lines new or changed, 1158 lines replaced or removed. **Code** shows them all.

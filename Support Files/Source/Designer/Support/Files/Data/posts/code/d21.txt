@@ -9744,7 +9744,7 @@
          if (Json::Parse(kept, j)) a.doc.FromJson(j, err);
          a.hist.Reset();
          a.Refresh();
-@file Designer/SelfTestModes.cpp|new|203|0
+@file Designer/SelfTestModes.cpp|new|206|0
 @@ 1|0
 +// The self-test's part for the three modes (FZ_TEST_ONLY=modes): the Options make room for what is picked;
 +// Preview edits the project itself, Live edits nothing, and no key or panel goes round that.
@@ -9850,6 +9850,9 @@
 +        const std::string keys = bar->Prop("anim.x");
 +        const Rect was = Bounds(bar);
 +        app().EnterMode(modes::Mode::Preview);
++        Draw(c);
++        c.CenterOn(was);   // (close up: a whole pixel must not decide between it and its neighbour)
++        c.ZoomAt(c.ToScreen(was.Center()), 3 / c.zoom);
 +        Draw(c);
 +        const Vec2 spot = On(bar);   // (where it is drawn now, 30 px on, and nothing lies over it)
 +        Click(c, W(spot.x, spot.y));

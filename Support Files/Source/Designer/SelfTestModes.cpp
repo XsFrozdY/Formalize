@@ -103,6 +103,9 @@ void AddModeSteps() {
         const Rect was = Bounds(bar);
         app().EnterMode(modes::Mode::Preview);
         Draw(c);
+        c.CenterOn(was);   // (close up: a whole pixel must not decide between it and its neighbour)
+        c.ZoomAt(c.ToScreen(was.Center()), 3 / c.zoom);
+        Draw(c);
         const Vec2 spot = On(bar);   // (where it is drawn now, 30 px on, and nothing lies over it)
         Click(c, W(spot.x, spot.y));
         if (app().Primary() != bar) bad += "not picked where it is drawn but " + (app().Primary() ? app().Primary()->name : "nothing") + "; ";

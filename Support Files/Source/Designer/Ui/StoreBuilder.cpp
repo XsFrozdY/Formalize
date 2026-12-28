@@ -49,7 +49,7 @@ void StorePanel::PaintBuilder(Gfx& g, Rect r) {
     const double by = top.t + 94;
     ui.TextField(g, { top.l + 14, by, top.r - 430, by + 26 }, L"Name", buildName_, [this](const std::wstring& s) { buildName_ = s; Invalidate(); }, false, L"");
     ui.Button(g, { top.r - 420, by, top.r - 300, by + 26 }, L"Save as a UI", [this] { FinishBuild(false); }, true, full);
-    ui.Button(g, { top.r - 292, by, top.r - 136, by + 26 }, L"Share as a UI Pack", [this] { FinishBuild(true); }, false, full && !store::SignedInAs().empty());
+    ui.Online().Button(g, { top.r - 292, by, top.r - 136, by + 26 }, L"Share as a UI Pack", [this] { FinishBuild(true); }, false, full && !store::SignedInAs().empty());
     ui.Button(g, { top.r - 128, by, top.r - 14, by + 26 }, L"Clear the list", [this] {
         if (dialogs::Confirm(hwnd(), L"UI Builder", L"Take every part off the list?")) { b::Clear(""); Invalidate(); }
     }, false, !chosen.empty());

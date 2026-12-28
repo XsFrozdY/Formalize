@@ -270,7 +270,8 @@ bool BuildPolicy(std::string& out, std::string& log) {
     Merge(props, "wave.phase", Num(0, 1, shapes));
     Merge(props, "wave.skew", Num(-2, 2, shapes));
     Merge(props, "wave.seed", Num(0, 999, shapes));
-    Merge(props, "anchor.to", Of("idref", { "parent" }));
+    Merge(props, "anchor.to", Of("idref", { "parent", "visual", "action" }));
+    for (const char* k : { "anchor.take.move", "anchor.take.scale", "anchor.take.fade", "anchor.take.turn" }) Merge(props, k, Of("bool", { "parent", "visual", "action" }));
     Merge(props, "group.count", Num(1, 40, { "parent" }));
     Merge(props, "group.column", Num(1, 40, { "parent" }));
     Merge(props, "text.source", Of("token", comp));

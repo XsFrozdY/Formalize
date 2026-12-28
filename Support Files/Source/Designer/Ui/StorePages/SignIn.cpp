@@ -1,5 +1,6 @@
 // The Store window: signing in.
 #include "Core/Clock.h"
+#include "Core/Tls.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -37,6 +38,7 @@ void StorePanel::PaintLogin(Gfx& g, const Rect& c) {
 
 void StorePanel::StartSignIn() {
     FZ_TRACE();
+    if (tls::Locked()) { status_ = Narrow(tls::kNeeds); Invalidate(); return; }
     loggingIn_ = true;
     login_ = store::DeviceCode{};
     loginStatus_ = L"Asking GitHub\u2026";

@@ -39,6 +39,8 @@ struct Response {
     std::string Header(const std::string& lowerName) const;
 };
 
+int WindowsVersion();   // 502: XP (64-bit), 600: Vista, 601: 7, 602: 8, 603: 8.1, 1000: 10 and 11
+bool WindowsProof(std::string& why);   // whether Windows itself connects to GitHub with TLS 1.2 (Core/Tls.h)
 Response Send(const Request& r);
 Response Get(const std::string& url, std::atomic<bool>* cancel = nullptr, std::function<void(const Progress&)> onProgress = {});
 

@@ -56,12 +56,21 @@ void AddGuideSteps() {
         std::set<std::string> have;
         for (const guides::Guide& q : guides::All(app().doc)) have.insert(q.type);
         for (const CatalogEntry& e : Catalog::Get("frame_types").Entries()) if (e.id != "UI" && !have.count(e.id)) missing += " " + e.id;   // (UI: the page itself)
+        std::string shown;
+        guides::SetAll(app().doc, true);
+        for (const guides::Guide& q : guides::All(app().doc)) if ((q.group == L"Unit Frames") != q.wide || q.choice != q.wide) shown += " " + q.type;
+        guides::SetAll(app().doc, false);
+        Rect none;
+        S.win->canvas.zoom = 1;
+        S.win->canvas.CenterOn(Of("Quest Tracker")->at);
+        if (Button("guide:Quest Tracker", none)) shown += " (a button at the Quest Tracker)";
+        Check(shown.empty(), "Recommended sizes: only the unit frames have a Tall and a Wide form", shown);
         Check(missing.empty() && have.size() > 100, "Recommended sizes: every type of Widget has one", std::to_string(have.size()) + missing);
         const std::string tall = Overlaps();
         guides::SetAll(app().doc, true);
         const std::string wide = Overlaps();
-        guides::SetWide(app().doc, "Quest Tracker", false);
-        guides::SetWide(app().doc, "Map", false);
+        guides::SetWide(app().doc, "Party Frames", false);
+        guides::SetWide(app().doc, "Raid Frames", false);
         const std::string mixed = Overlaps();
         const int res = app().doc.screen.res;
         app().doc.screen.res = 1440;
@@ -74,18 +83,18 @@ void AddGuideSteps() {
     });
     S.steps.push_back([] {
         CanvasPanel& c = S.win->canvas;
-        const guides::Guide* q = Of("Quest Tracker");
+        const guides::Guide* q = Of("Party Frames");
         c.zoom = 1;
         c.CenterOn(q->at);
         const int w = q->w, h = q->h;
         Rect r;
-        const bool there = Button("guide:Quest Tracker", r);
+        const bool there = Button("guide:Party Frames", r);
         Shot("Recommended size tall");
         if (there) Click(c, r.Center());
-        q = Of("Quest Tracker");
-        const bool wide = q->wide && q->w > q->h && w < h && !Of("Player Frame")->wide;
+        q = Of("Party Frames");
+        const bool wide = q->wide && q->w > w && q->h < h && !Of("Player Frame")->wide;
         c.CenterOn(q->at);
-        Button("guide:Quest Tracker", r);
+        Button("guide:Party Frames", r);
         Shot("Recommended size wide");
         Check(there && wide && app().hist.Dirty(), "Recommended sizes: a click on its button makes one Wide, the others stay Tall", std::to_string(w) + "x" + std::to_string(h) + " -> " + std::to_string(q->w) + "x" + std::to_string(q->h));
         // kept with the project
@@ -95,11 +104,11 @@ void AddGuideSteps() {
         const bool read = Json::Parse(app().doc.ToJson().Dump(), j) && back.FromJson(j, err);
         std::string shared = app().doc.ToJson().Dump();
         rules::StripFile(shared, nullptr);
-        Check(read && guides::Wide(back, "Quest Tracker") && !guides::Wide(back, "Player Frame"), "Recommended sizes: Tall / Wide is saved with the project", err);
+        Check(read && guides::Wide(back, "Party Frames") && !guides::Wide(back, "Player Frame"), "Recommended sizes: Tall / Wide is saved with the project", err);
         Check(shared.find("guides.") == std::string::npos, "Recommended sizes: a design that is shared doesn't carry them", "");
         Check(exporter::DesignToLua(app().doc, "Guides", true) == g_lua, "Recommended sizes: the export is the same", "");
         app().Undo();
-        const bool undone = !guides::Wide(app().doc, "Quest Tracker");
+        const bool undone = !guides::Wide(app().doc, "Party Frames");
         Check(undone, "Recommended sizes: undo takes the choice back", "");
     });
     S.steps.push_back([] {
@@ -107,7 +116,7 @@ void AddGuideSteps() {
         CanvasPanel& c = S.win->canvas;
         app().SetTool(ToolId::Select);
         app().Select({});
-        const guides::Guide* q = Of("Damage Meter");
+        const guides::Guide* q = Of("Boss Frames");
         c.zoom = 0.7;
         c.CenterOn(q->at);
         RedrawWindow(c.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
@@ -120,9 +129,9 @@ void AddGuideSteps() {
         // Not in Preview; hidden by the button, back by the option.
         app().EnterMode(modes::Mode::Preview);
         Rect r;
-        const bool preview = Button("guide:Damage Meter", r);
+        const bool preview = Button("guide:Boss Frames", r);
         app().EnterMode(modes::Mode::Edit);
-        const bool edit = Button("guide:Damage Meter", r);
+        const bool edit = Button("guide:Boss Frames", r);
         const Rect all = guides::Bounds(app().doc);
         c.CenterOn({ all.r - 300, all.t, all.r, all.t + 100 });
         Rect hide;
@@ -130,9 +139,9 @@ void AddGuideSteps() {
         Shot("Recommended sizes heading");
         if (can) Click(c, hide.Center());
         c.CenterOn(q->at);
-        const bool hidden = !app().opt.guides && !Button("guide:Damage Meter", r);
+        const bool hidden = !app().opt.guides && !Button("guide:Boss Frames", r);
         app().opt.guides = true;
-        const bool again = Button("guide:Damage Meter", r);
+        const bool again = Button("guide:Boss Frames", r);
         Check(!preview && edit && can && hidden && again, "Recommended sizes: only in Edit, and they can be hidden", "");
         for (const double away : { 0.09, 0.35 }) {
             c.zoom = away;

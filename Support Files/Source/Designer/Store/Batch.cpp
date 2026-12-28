@@ -1,4 +1,5 @@
 // The store's gate (see Batch.h).
+#include "Data/PresetCopies.h"
 #include "Core/Clock.h"
 #include "Store/Batch.h"
 #include "Data/UploadRules.h"
@@ -677,6 +678,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
         if (!storeMade) {
             rules::Result need = rules::Check(c.doc);
             if (!need.Ok()) return reject("UPLOAD_INCOMPLETE: " + need.Text(12));
+            if (const std::string no = copies::Refusal(c.doc); !no.empty()) return reject("UPLOAD_NOT_OWN: " + no);
         }
         store::Meta info = FromInfo(c.infoText);
         Json m = old.IsObject() ? old : Json::Object();

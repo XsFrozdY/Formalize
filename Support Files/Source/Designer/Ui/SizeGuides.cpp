@@ -77,7 +77,8 @@ const std::vector<Guide>& All(const Document& d) {
         q.label = Widen(e.Label());
         const size_t slash = e.path.find('/');
         q.group = slash == std::string::npos ? L"Custom" : Widen(e.path.substr(0, slash));
-        q.wide = Wide(d, e.id);
+        q.choice = q.group == L"Unit Frames";
+        q.wide = q.choice && Wide(d, e.id);
         q.w = q.wide ? ww : tw;
         q.h = q.wide ? wh : th;
         if (std::find(groups.begin(), groups.end(), q.group) == groups.end()) groups.push_back(q.group);

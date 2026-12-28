@@ -3,6 +3,7 @@
 // and the Designer restarts offering to restore).
 #include "App.h"
 #include "Anim/Happening.h"
+#include "Data/PresetCopies.h"
 #include "Core/Paths.h"
 #include "Core/Report.h"
 #include "Core/Settings.h"
@@ -226,6 +227,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
         paths::EnsureDir(paths::Support(L"Logs"));
         paths::WriteFileAtomic(paths::Support(L"Logs\\policy_gen.log"), out);
     }
+    // --make-prints <presets folder> <file>: what the store knows Formalize's presets by (Data/PresetCopies.h).
+    else if (args.size() >= 3 && args[0] == L"--make-prints") rc = copies::MakePrints(args[1], args[2]) > 0 ? 0 : 1;
     // --fx-check <folder> [kind]: every Effect as the game will show it, next to the Preview (pictures and report.txt).
     else if (args.size() >= 2 && args[0] == L"--fx-check") {
         std::string out;

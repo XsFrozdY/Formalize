@@ -1,4 +1,5 @@
 #include "Ui/ClockFace.h"
+#include "Core/Tls.h"
 #include "Core/Clock.h"
 #include "Core/Json.h"
 #include "Core/Paths.h"
@@ -90,7 +91,7 @@ double ClockFace::Paint(Panel& p, Gfx& g, const Rect& r, const std::string& logi
     };
     h.rclick = [this, owner, box, login] { Choose(*owner, box, login); };
     h.tipTitle = L"The store's time";
-    if (now < 0) h.tip = L"Asking GitHub what time it is. This PC's own clock is never used.";
+    if (now < 0) h.tip = tls::Locked() ? std::wstring(tls::kNeeds) : L"Asking GitHub what time it is. This PC's own clock is never used.";
     else {
         bool summer = false;
         const int off = zones::Offset(zone_, now, &summer);

@@ -13,6 +13,7 @@ struct Guide {
     std::string type;            // the frame type ("Party Frames")
     std::wstring label;
     std::wstring group;          // "Unit Frames"
+    bool choice = false;         // has a Tall and a Wide form: only the unit frames
     bool wide = false;
     int w = 0, h = 0;            // as the table has it, at 1080p
     Rect cell;                   // design px: all of it, its label included

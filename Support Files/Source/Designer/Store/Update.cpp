@@ -43,7 +43,7 @@ std::string PartOf(const std::string& p) {
     for (unsigned char c : p) if (c < 32) return "";
     if (Starts(p, "Support Files/Addon/Formalize_Addon/")) return "addon";
     if (Starts(p, "Support Files/Data/posts/")) return "store";
-    for (const char* f : { "store.json", "store_sign.pub", "upload_policy.json", "upload_requirements.json" }) if (p == std::string("Support Files/Data/") + f) return "store";
+    for (const char* f : { "store.json", "store_sign.pub", "upload_policy.json", "upload_requirements.json", "preset_prints.json" }) if (p == std::string("Support Files/Data/") + f) return "store";
     if (p == "Formalize Designer.exe" || p == "LICENSE" || p == "README.md") return "designer";
     if (p == "Support Files/Data/version.json") return "";   // (written by the update itself)
     for (const char* d : { "Data/", "Icons/", "Licenses/", "Presets/Elements/", "Presets/Store/" }) if (Starts(p, (std::string("Support Files/") + d).c_str())) return "designer";

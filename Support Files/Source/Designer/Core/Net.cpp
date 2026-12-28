@@ -6,7 +6,9 @@
 #include <wincrypt.h>
 #include "Core/Net.h"
 #include "Core/Clock.h"
+#include "Core/NetCurl.h"
 #include "Core/Text.h"
+#include "Core/Tls.h"
 #include "Core/Trace.h"
 #include <algorithm>
 #include <chrono>
@@ -20,9 +22,7 @@ std::string Response::Header(const std::string& lowerName) const {
     return "";
 }
 
-namespace {
-// Windows 7 and 8 know TLS 1.2 but don't use it unless told to; from 8.1 on Windows picks the best itself.
-int WindowsVersion() {   // 502: XP (64-bit), 600: Vista, 601: 7, 602: 8, 603: 8.1, 1000: 10 and 11
+int WindowsVersion() {
     FZ_TRACE();
     using Get = LONG(WINAPI*)(OSVERSIONINFOW*);
     const Get get = (Get)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
@@ -30,6 +30,8 @@ int WindowsVersion() {   // 502: XP (64-bit), 600: Vista, 601: 7, 602: 8, 603: 8
     v.dwOSVersionInfoSize = sizeof v;
     return !get || get(&v) ? 1000 : (int)(v.dwMajorVersion * 100 + v.dwMinorVersion);
 }
+namespace {
+// Windows 7 and 8 know TLS 1.2 but don't use it unless told to; from 8.1 on Windows picks the best itself.
 void Newest(HINTERNET session) {
     FZ_TRACE();
     if (WindowsVersion() >= 603) return;
@@ -259,12 +261,24 @@ bool CertificateGood(const std::string& host, long long utc) {
     return conn.h && utc >= 0 && OnlyTheDate(conn.h, Widen(host), utc);
 }
 
+bool WindowsProof(std::string& why) {
+    FZ_TRACE();
+    Request r;
+    r.method = "HEAD";
+    r.url = "https://api.github.com/rate_limit";   // (it takes nothing older than TLS 1.2)
+    const Response a = Once(r);
+    if (a.status == 0) why = a.error;
+    return a.status != 0;
+}
+
 Response Send(const Request& r) {
     FZ_TRACE();
     Response res;
+    if (r.url.rfind("https://", 0) == 0 && tls::Locked()) { res.error = "this needs TLS 1.2, which this Windows doesn't have"; return res; }
+    const bool byCurl = r.url.rfind("https://", 0) == 0 && tls::ByCurl();
     int wait = std::max(1, r.firstWaitMs);
     for (int attempt = 0;; ++attempt) {
-        res = Once(r);
+        res = byCurl ? curl::Once(r) : Once(r);
         res.attempts = attempt + 1;
         bool retry = (res.status == 429 || res.status >= 500 || (res.status == 0 && res.error != "cancelled" && res.error.rfind("not a web", 0) != 0));
         if (!retry || attempt >= r.retries) break;

@@ -323,6 +323,12 @@ void Rescale(const Document& doc, double f) {
     doc.Walk([&](Node* n) {
         if (n->level != Level::Widget) return;
         for (auto& kv : n->props) {
+            if (kv.first.rfind("fit.", 0) == 0 && kv.first != "fit.wide") {   // (Tools/FitPage.h: all of it are lengths and scales)
+                std::string s;
+                for (auto& v : Cut(kv.second, ';')) s += (s.empty() ? "" : ";") + FormatNumber(ParseNumber(v, 0) * f, 4);
+                kv.second = s;
+                continue;
+            }
             if (kv.first.rfind("layout.at.", 0) != 0) continue;
             const auto p = Cut(kv.second, ';');
             if (p.size() == 4) kv.second = FormatNumber(ParseNumber(p[0], 0) * f, 2) + ";" + FormatNumber(ParseNumber(p[1], 0) * f, 2) + ";" + FormatNumber(ParseNumber(p[2], 100) * f, 3) + ";" + p[3];

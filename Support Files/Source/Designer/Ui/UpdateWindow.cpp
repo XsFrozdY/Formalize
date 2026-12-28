@@ -1,4 +1,5 @@
 #include "Ui/UpdateWindow.h"
+#include "Core/Tls.h"
 #include "App.h"
 #include "Core/Paths.h"
 #include "Core/Text.h"
@@ -53,6 +54,7 @@ void Answer(HWND owner, const Look& l) {
 
 void Begin(HWND main) {
     FZ_TRACE();
+    if (tls::Locked()) return;
     if (!g_look || g_look->done) {
         g_look = std::make_shared<Look>();
         std::thread([l = g_look] { l->ok = Check(l->plan, l->error); l->done = true; }).detach();

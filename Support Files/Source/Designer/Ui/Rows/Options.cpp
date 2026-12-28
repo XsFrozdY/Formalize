@@ -17,10 +17,10 @@ double PropertiesPanel::DrawOption(Gfx& g, const PropRow& row, double y, const R
         ui.Heading(g, { r.l, y + 12, r.r, y + 32 }, row.label);
         return 32;
     case RowKind::Check: {
-        bool v = k == "opt.snap" ? o.snapOn : k == "opt.link" ? o.snapLink : k == "opt.solo" ? o.solo : k == "opt.guides" ? o.guides : k == "opt.help" ? o.help : o.profiling;
+        bool v = k == "opt.snap" ? o.snapOn : k == "opt.link" ? o.snapLink : k == "opt.solo" ? o.solo : k == "opt.guides" ? o.guides : k == "opt.fitPage" ? o.fitPage : k == "opt.help" ? o.help : o.profiling;
         ui.Checkbox(g, r, row.label, v, [k, save](bool nv) {
             Options& op = app().opt;
-            if (k == "opt.snap") op.snapOn = nv; else if (k == "opt.link") op.snapLink = nv; else if (k == "opt.solo") op.solo = nv; else if (k == "opt.guides") op.guides = nv;
+            if (k == "opt.snap") op.snapOn = nv; else if (k == "opt.link") op.snapLink = nv; else if (k == "opt.solo") op.solo = nv; else if (k == "opt.guides") op.guides = nv; else if (k == "opt.fitPage") op.fitPage = nv;
             else if (k == "opt.help") { op.help = nv; tooltip::SetEnabled(nv); } else { op.profiling = nv; trace::SetProfiling(nv); }
             save();
         }, row.tip);

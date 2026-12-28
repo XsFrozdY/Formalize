@@ -12,6 +12,7 @@
 #include "Render/FxRender.h"
 #include "Render/RolePreview.h"
 #include "Data/TextTokens.h"
+#include "Tools/FitPage.h"
 #include "Tools/Layouts.h"
 #include "Tools/Modes.h"
 #include "Core/Text.h"
@@ -330,10 +331,12 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
         std::string pick;
         if (ShowMenu(hwnd(), sr, items, pick, sr.W())) {
             app().doc.screen.aspect = AspectValue(pick);
-            app().doc.screen.Recalc();      // aspect only widens or narrows the bounds
+            const double was = app().doc.screen.width;
+            app().doc.screen.Recalc();
+            if (app().opt.fitPage) fitpage::To(app().doc, was);
             app().Changed("Aspect");
         }
-    }, L"The aspect ratio of the in-game screen. It only widens or narrows the bounds.");
+    }, L"The aspect ratio of the in-game screen. The UI moves and changes size to fit it, and is exported that way; going back brings back how it was. (Options, Editing: \"Fit the UI to the aspect ratio\".)");
     // Resolution
     Rect res{ asp.l - 110, 4, asp.l - 8, 26 };
     std::wstring rl = std::to_wstring(d.screen.res);   // (a height that is no longer offered: an older project)
@@ -519,7 +522,7 @@ void CanvasPanel::DrawBounds(Gfx& g) {
     g.Text(Widen(s.Label()), { a.x, b.y + 6, b.x, b.y + 24 }, 11.5f, T().boundsText, Align::Center);
 }
 
-// Outlines and names only. The one thing to click is each one's Tall / Wide button.
+// Outlines and names only. The one thing to click is a unit frame's Tall / Wide button.
 void CanvasPanel::DrawGuides(Gfx& g, const Rect& view) {
     FZ_TRACE();
     if (!app().opt.guides) return;
@@ -543,8 +546,8 @@ void CanvasPanel::DrawGuides(Gfx& g, const Rect& view) {
     if (!Rect{ a.x, a.y, b.x, b.y }.Intersects(view)) return;
     if (size >= 5) {
         const double top = ToScreen({ 0, -84 * u }).y, h = 20 * u * zoom, w = 64 * u * zoom, r = ToScreen({ all.r, 0 }).x;
-        button({ r - w, top, r, top + h }, L"All Wide", "guides.wide", L"Shows every recommended size in its wide form.", [] { guides::SetAll(app().doc, true); app().Changed("Recommended sizes"); });
-        button({ r - 2 * w - 6, top, r - w - 6, top + h }, L"All Tall", "guides.tall", L"Shows every recommended size in its tall form, as the presets have it.", [] { guides::SetAll(app().doc, false); app().Changed("Recommended sizes"); });
+        button({ r - w, top, r, top + h }, L"All Wide", "guides.wide", L"Shows every unit frame's recommended size in its wide form.", [] { guides::SetAll(app().doc, true); app().Changed("Recommended sizes"); });
+        button({ r - 2 * w - 6, top, r - w - 6, top + h }, L"All Tall", "guides.tall", L"Shows every unit frame's recommended size in its tall form, as the presets have it.", [] { guides::SetAll(app().doc, false); app().Changed("Recommended sizes"); });
         button({ r - 3 * w - 12, top, r - 2 * w - 12, top + h }, L"Hide", "guides.hide", L"Hides the recommended sizes. Options, Editing brings them back.", [] { app().opt.guides = false; app().opt.Save(); app().Refresh(); });
         g.Text(L"Recommended sizes: guides only, not part of the design", { r - 3 * w - 24 - 460 * u * zoom, top, r - 3 * w - 24, top + h }, size, t.boundsText, Align::Right);
     }
@@ -566,9 +569,10 @@ void CanvasPanel::DrawGuides(Gfx& g, const Rect& view) {
         const double bw = 38 * u * zoom, line = 15 * u * zoom;
         const std::string type = q.type;
         const bool wide = q.wide;
-        button({ c0.x, c0.y, c0.x + bw, c0.y + line }, wide ? L"Wide" : L"Tall", "guide:" + type, wide ? L"Click for the tall form of this size." : L"Click for the wide form of this size.",
+        const double name = q.choice ? bw + 6 * u * zoom : 0;
+        if (q.choice) button({ c0.x, c0.y, c0.x + bw, c0.y + line }, wide ? L"Wide" : L"Tall", "guide:" + type, wide ? L"Click for the tall form of this size." : L"Click for the wide form of this size.",
                [type, wide] { guides::SetWide(app().doc, type, !wide); app().Changed("Recommended sizes"); });
-        g.Text(q.label + L"  " + std::to_wstring((int)std::lround(q.w * u)) + L" \u00D7 " + std::to_wstring((int)std::lround(q.h * u)), { c0.x + bw + 6 * u * zoom, c0.y, c1.x, c0.y + line }, size, t.boundsText);
+        g.Text(q.label + L"  " + std::to_wstring((int)std::lround(q.w * u)) + L" \u00D7 " + std::to_wstring((int)std::lround(q.h * u)), { c0.x + name, c0.y, c1.x, c0.y + line }, size, t.boundsText);
     }
 }
 

@@ -1,6 +1,7 @@
 // The store window (see StorePanel.h).
 
 #include "Core/Clock.h"
+#include "Ui/TlsNotice.h"
 #include "Render/ImageOut.h"
 #include "Ui/StorePages/StorePages.h"
 
@@ -148,7 +149,10 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
     Rect body{ c.l, c.t + kTop, c.r, c.b - 22 };
     g.PushClip(body);
     body_ = body;
+    const double notice = tlsnotice::Height();
     Rect r{ body.l + 16, body.t + 12 - scroll_, body.r - 16, body.b };
+    tlsnotice::Paint(*this, g, r, [this] { Reload(); });
+    r.t += notice;
     switch (page_) {
     case Page::Home: PaintHome(g, r); break;
     case Page::Generated: PaintGenerated(g, r); break;
@@ -159,6 +163,7 @@ void StorePanel::Paint(Gfx& g, const Rect& c) {
     case Page::Account: PaintAccount(g, r); break;
     case Page::Builder: PaintBuilder(g, r); break;
     }
+    contentH_ += notice;
     g.PopClip();
     // links in rendered text
     for (auto& l : links_) {
@@ -270,16 +275,16 @@ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
     tab(L"UI Builder", Page::Builder, page_ == Page::Builder);
     // right side: My Stuff, then Login / Register or the user's name
     double rx = r.r - 10;
-    auto right = [&](const std::wstring& label, std::function<void()> fn, bool on) {
+    auto right = [&](const std::wstring& label, std::function<void()> fn, bool on, bool online = false) {
         double w = g.TextWidth(label, 13.f, true) + 26;
         Rect b{ rx - w, r.t + 8, rx, r.b - 8 };
-        ui.Button(g, b, label, fn, on);
+        (online ? ui.Online() : ui).Button(g, b, label, fn, on);
         rx -= w + 6;
     };
     std::string me = store::SignedInAs();
     if (me.empty()) {
-        right(L"Register", [this] { StartSignIn(); }, false);
-        right(L"Login", [this] { StartSignIn(); }, false);
+        right(L"Register", [this] { StartSignIn(); }, false, true);
+        right(L"Login", [this] { StartSignIn(); }, false, true);
     } else {
         // the avatar: a circle with the first letter (no picture is fetched)
         Rect av{ rx - 30, r.t + 8, rx, r.b - 8 };

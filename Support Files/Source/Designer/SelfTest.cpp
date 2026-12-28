@@ -608,6 +608,8 @@ void Build() {
         if (which.find("export") != std::string::npos) AddExportSteps();
         if (which.find("anchors") != std::string::npos) AddAnchorSteps();
         if (which.find("status") != std::string::npos) AddStatusSteps();
+        if (which.find("fit") != std::string::npos) AddFitSteps();
+        if (which.find("tls") != std::string::npos) AddTlsSteps();
         if (which.find("guides") != std::string::npos) AddGuideSteps();
         if (which.find("actions") != std::string::npos) AddActionSteps();
         if (which.find("suite") != std::string::npos) AddSuiteSteps();
@@ -650,6 +652,8 @@ void Build() {
     AddModeSteps();      // SelfTestModes.cpp
     AddAnchorSteps();    // SelfTestAnchors.cpp
     AddStatusSteps();    // SelfTestStatus.cpp
+    AddFitSteps();       // SelfTestFit.cpp
+    AddTlsSteps();       // SelfTestTls.cpp
     AddGuideSteps();     // SelfTestGuides.cpp
     AddActionSteps();    // SelfTestActions.cpp
     AddSuiteSteps();     // SelfTestSuite.cpp

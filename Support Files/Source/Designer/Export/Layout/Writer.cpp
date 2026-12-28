@@ -236,6 +236,21 @@ std::wstring AnimLua(const TreeItem* it, const std::wstring& frames = L"") {
            L", stop = " + num(stop.empty() ? len : stop, 0, 86400000) + L", ch = { " + ch + L"}" + moving + L" }";
 }
 
+// Whose transforms reach it besides its own: { anim = { ... }, take = "msf", set = 0.5, x, y, w, h = that one's box, seen from its Widget }
+std::wstring GroupsLua(const TreeItem* it, double x0, double y0) {
+    FZ_TRACE();
+    std::wstring gs;
+    if (it) for (const TreeItem& g : it->groups) {
+        const std::wstring a = AnimLua(&g), take = g.Prop(L"take"), set = g.Prop(L"take.set");
+        const std::vector<std::string> b = fz::Split(fz::Narrow(g.Prop(L"group.box")), ';');
+        if ((a.empty() && set.empty()) || b.size() != 4) continue;
+        auto num = [&](size_t i, double less) { return fz::Widen(fz::FormatNumber(fz::ParseNumber(b[i], 0) - less, 2)); };
+        gs += L" { " + (a.empty() ? L"" : a + L", ") + (take.empty() ? L"" : L"take = \"" + take + L"\", ") + (set.empty() ? L"" : L"set = " + set + L", ") +
+              L"x = " + num(0, x0) + L", y = " + num(1, y0) + L", w = " + num(2, 0) + L", h = " + num(3, 0) + L" },";
+    }
+    return gs;
+}
+
 // Effects that play in game (Export/GameSupport.cpp): fx = { { kind = "pulse", speed = 1, trigger = "always" }, ... }
 std::wstring FxTrigger(const fz::anim::Trigger& t) {
     if (t.mode == "always" || (t.NeedsCommand() && t.command.empty())) return L", trigger = \"always\"";
@@ -814,6 +829,7 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
     if (!l.collapse.empty()) s += L", collapse = " + LuaString(l.collapse);   // 2.4.0
     if (l.disabled) s += L", disabled = true";
     if (std::wstring a = AnimLua(l.item, l.framesSvg); !a.empty()) s += L"," + ind + a;
+    if (const std::wstring gs = GroupsLua(l.item, p.x0, p.y0); !gs.empty()) s += L"," + ind + L"links = {" + gs + L" }";
     if (std::wstring a = FxLua(l); !a.empty()) s += L"," + ind + a;
     return s + L" },\n";
 }
@@ -930,21 +946,16 @@ std::wstring LayoutLua(const Design& d, const std::wstring& stamp, long long uni
             // where it is drawn, as an offset from the same point of what it hangs on (unless typed)
             double ax = p.anchorHasX ? p.anchorX : (p.x0 + ox * w) - (tx + ox * tw);
             double ay = p.anchorHasY ? p.anchorY : (p.y0 + oy * h) - (ty + oy * th);
+            if (const std::vector<std::string> b = fz::Split(fz::Narrow(p.item ? p.item->Prop(L"anchor.part") : L""), ';'); b.size() == 4) {   // typed as seen from one of its parts
+                auto n = [&](size_t i) { return fz::ParseNumber(b[i], 0); };
+                if (p.anchorHasX) ax += n(0) + ox * n(2) - (tx + ox * tw);
+                if (p.anchorHasY) ay += n(1) + oy * n(3) - (ty + oy * th);
+            }
             s += L"            anchor = { point = " + LuaString(p.anchorPoint) + (to.empty() ? L"" : L", to = " + LuaString(to)) +
                  L", x = " + I(static_cast<int>(std::lround(ax))) + L", y = " + I(static_cast<int>(std::lround(ay))) + L" },\n";
         }
         if (std::wstring a = AnimLua(p.item); !a.empty()) s += L"            " + a + L",\n";
-        if (p.item && !p.item->groups.empty()) {   // the Window's and the UI's: { anim = { ... }, x, y, w, h = its box, seen from this one }
-            std::wstring gs;
-            for (const TreeItem& g : p.item->groups) {
-                const std::wstring a = AnimLua(&g);
-                const std::vector<std::string> b = fz::Split(fz::Narrow(g.Prop(L"group.box")), ';');
-                if (a.empty() || b.size() != 4) continue;
-                auto num = [&](size_t i, double less) { return fz::Widen(fz::FormatNumber(fz::ParseNumber(b[i], 0) - less, 2)); };
-                gs += L" { " + a + L", x = " + num(0, p.x0) + L", y = " + num(1, p.y0) + L", w = " + num(2, 0) + L", h = " + num(3, 0) + L" },";
-            }
-            if (!gs.empty()) s += L"            groups = {" + gs + L" },\n";
-        }
+        if (const std::wstring gs = GroupsLua(p.item, p.x0, p.y0); !gs.empty()) s += L"            groups = {" + gs + L" },\n";
         s += L"            x = " + I(p.x0) + L", y = " + I(p.y0) + L", w = " + I(p.x1 - p.x0) + L", h = " + I(p.y1 - p.y0) + L",\n";
         if (!p.places.empty() && !p.offscreen) {   // where it sits in each layout
             s += L"            places = {";

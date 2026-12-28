@@ -21,7 +21,7 @@ void StorePanel::PaintGenerated(Gfx& g, Rect r) {
         if (ShowMenu(hwnd(), at, items, pick)) { sort_ = pick; Invalidate(); }
     });
     ui.TextField(g, se, L"Search", search_, [this](const std::wstring& s) { search_ = s; scroll_ = 0; Invalidate(); }, false, L"(type to search)");
-    ui.Button(g, { r.r - 100, r.t, r.r, r.t + 26 }, L"Refresh", [this] { Reload(); });
+    ui.Online().Button(g, { r.r - 100, r.t, r.r, r.t + 26 }, L"Refresh", [this] { Reload(); });
     auto list = store::pages::Browse(index_, section_, sort_, search_, NowIso());
     double y = r.t + 40;
     if (list.empty()) {

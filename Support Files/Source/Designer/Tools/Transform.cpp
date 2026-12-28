@@ -1,4 +1,5 @@
 #include "Tools/Transform.h"
+#include "Anim/Hang.h"
 #include "Anim/Keyframes.h"
 #include "Core/Text.h"
 #include "Data/EffectParams.h"
@@ -52,7 +53,14 @@ void Set(Node* n, const std::string& ch, double v, double ms, bool base) {
     FZ_TRACE();
     const Rect b = Box(n);
     const bool keyed = !base && !anim::Read(n, ch).empty();
-    const std::vector<Node*> shapes = ShapeNodes({ n });
+    // (and what hangs on it and takes this over)
+    std::vector<Node*> with;
+    if (!keyed && (ch == "x" || ch == "y")) with = anim::Following({ n }, anim::What::Move);
+    else if (!keyed && ch == "scale") with = anim::Following({ n }, anim::What::Scale);
+    else if (!keyed && ch == "rotation") with = anim::Following({ n }, anim::What::Turn);
+    std::vector<Node*> all{ n };
+    all.insert(all.end(), with.begin(), with.end());
+    const std::vector<Node*> shapes = ShapeNodes(all);
     if (ch == "x" || ch == "y") {
         const double now = ch == "x" ? b.l : b.t;
         if (keyed) { anim::SetKey(n, ch, ms, v - now); return; }
@@ -81,6 +89,7 @@ void Set(Node* n, const std::string& ch, double v, double ms, bool base) {
             RebuildBarPath(s);
         }
         Put(n, "xf.scale", v, 100);
+        for (Node* f : with) Scaled(f, k);
         return;
     }
     if (ch == "rotation") {
@@ -89,6 +98,7 @@ void Set(Node* n, const std::string& ch, double v, double ms, bool base) {
         const Vec2 a = AnchorOf(n);
         for (Node* s : shapes) { s->shape->RotateAround(a, (v - was) * kPi / 180); RebuildBarPath(s); }
         Put(n, "xf.rotation", v, 0);
+        for (Node* f : with) Turned(f, v - was);
         return;
     }
     if (ch == "opacity") {

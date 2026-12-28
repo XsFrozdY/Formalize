@@ -21,15 +21,15 @@ void StorePanel::PaintMyStuff(Gfx& g, Rect r) {
     FZ_TRACE();
     const Theme& t = T();
     double x = r.l;
-    auto btn = [&](const wchar_t* label, std::function<void()> fn, bool on = true) {
+    auto btn = [&](const wchar_t* label, std::function<void()> fn, bool online, bool on = true) {
         double w = g.TextWidth(label, 12.f, true) + 24;
-        ui.Button(g, { x, r.t, x + w, r.t + 26 }, label, fn, false, on);
+        (online ? ui.Online() : ui).Button(g, { x, r.t, x + w, r.t + 26 }, label, fn, false, on);
         x += w + 8;
     };
-    btn(L"Update All", [this] { UpdateItems(true); });
-    btn(L"Update Selected", [this] { UpdateItems(false); });
-    btn(L"Delete All", [this] { DeleteItems(true); });
-    btn(L"Delete Selected", [this] { DeleteItems(false); });
+    btn(L"Update All", [this] { UpdateItems(true); }, true);
+    btn(L"Update Selected", [this] { UpdateItems(false); }, true);
+    btn(L"Delete All", [this] { DeleteItems(true); }, false);
+    btn(L"Delete Selected", [this] { DeleteItems(false); }, false);
     btn(L"Upload a package\u2026", [this] {
         std::vector<MenuItem> items;
         std::error_code ec;
@@ -41,7 +41,7 @@ void StorePanel::PaintMyStuff(Gfx& g, Rect r) {
         std::string pick;
         POINT pt; GetCursorPos(&pt);
         if (ShowMenu(hwnd(), { (double)pt.x, (double)pt.y, (double)pt.x + 1, (double)pt.y + 1 }, items, pick)) UploadPackage(Widen(pick));
-    }, !store::SignedInAs().empty());
+    }, true, !store::SignedInAs().empty());
     double y = r.t + 40;
     g.Text(L"Installed", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
     y += 26;

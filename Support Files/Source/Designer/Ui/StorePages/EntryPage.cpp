@@ -44,7 +44,7 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     auto mine = std::find_if(inst.begin(), inst.end(), [&](const store::Installed& i) { return i.id == id; });
     std::wstring dl = mine == inst.end() ? L"Download" : mine->sha512 == e->sha512 ? L"Installed (download again)" : L"Update";
     Prog p = Live(id);
-    ui.Button(g, { x, y + 96, x + 200, y + 124 }, p.busy ? L"Downloading\u2026" : dl, [this, id] { Install(id); }, true, !p.busy);
+    ui.Online().Button(g, { x, y + 96, x + 200, y + 124 }, p.busy ? L"Downloading\u2026" : dl, [this, id] { Install(id); }, true, !p.busy);
     if (p.busy || p.failed || p.pct > 0) Bar(g, { x + 210, y + 100, r.r, y + 120 }, p, false);
     // Like: white heart "Like this entry?" / green "You have liked this entry"
     std::string me = store::SignedInAs();
@@ -57,20 +57,20 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     lh.enabled = !me.empty();
     lh.tip = me.empty() ? L"Log in to like entries." : L"Likes and unlikes this entry.";
     // reports
-    ui.Button(g, { x, y + 170, x + 220, y + 196 }, L"Report a bug / missing feature", [this] {
+    ui.Online().Button(g, { x, y + 170, x + 220, y + 196 }, L"Report a bug / missing feature", [this] {
         std::wstring why = AskPublic(L"Report a bug", L"What's wrong or missing?");
         if (!why.empty()) ReportEntry(why, true);
     }, false, !me.empty());
     // to the uploader: a feature request (Formalize's author sees it too, in case the Designer can't do it yet), a few words
     if (me != e->login) {
         const std::string who = e->login;
-        ui.Button(g, { x + 230, y + 134, x + 450, y + 162 }, L"Ask for a feature", [this, id, who] { Write(id, who, "request"); }, false, !me.empty(),
+        ui.Online().Button(g, { x + 230, y + 134, x + 450, y + 162 }, L"Ask for a feature", [this, id, who] { Write(id, who, "request"); }, false, !me.empty(),
                   L"Goes to the uploader's Inbox. Formalize's author sees it too, in case the Designer can't do it yet.");
-        ui.Button(g, { x + 230, y + 170, x + 450, y + 196 }, L"Write to the uploader", [this, id, who] { Write(id, who, "message"); }, false, !me.empty(), kPublic);
+        ui.Online().Button(g, { x + 230, y + 170, x + 450, y + 196 }, L"Write to the uploader", [this, id, who] { Write(id, who, "message"); }, false, !me.empty(), kPublic);
     }
     if (me != e->login) {
         const bool down = !me.empty() && std::find(dislikedBy_.begin(), dislikedBy_.end(), me) != dislikedBy_.end();
-        ui.Button(g, { x + 230, y + 204, x + 450, y + 230 }, down ? L"\u25BC  You have downvoted this" : L"\u25BD  Downvote", [this] { Vote(false); }, down, !me.empty(),
+        ui.Online().Button(g, { x + 230, y + 204, x + 450, y + 230 }, down ? L"\u25BC  You have downvoted this" : L"\u25BD  Downvote", [this] { Vote(false); }, down, !me.empty(),
                   me.empty() ? L"Log in to vote." : L"Says it isn't good. Press again to take it back.");
     }
     Rect rb{ x, y + 204, x + 220, y + 230 };
@@ -85,7 +85,7 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     };
     // only the uploader can delete their own upload
     if (!me.empty() && me == e->login)
-        ui.Button(g, { x + 230, y + 204, x + 330, y + 230 }, L"Delete", [this] { DeleteOwn(); });
+        ui.Online().Button(g, { x + 230, y + 204, x + 330, y + 230 }, L"Delete", [this] { DeleteOwn(); });
     // Addition.md: every Component of the entry, each usable in your own Store-Made Package
     y = pic.b + 20;
     if (e->storeMade) {
@@ -131,7 +131,7 @@ void StorePanel::PaintEntry(Gfx& g, Rect r) {
     y += 26;
     y += store::safetext::Draw(&g, description_, r.l, y, r.W(), t.text, t.accent, &links_) + 10;
     g.Text(L"Comments", { r.l, y, r.r, y + 22 }, 14.f, t.text, Align::Left, true);
-    ui.Button(g, { r.r - 140, y, r.r, y + 24 }, L"Add a comment", [this] {
+    ui.Online().Button(g, { r.r - 140, y, r.r, y + 24 }, L"Add a comment", [this] {
         std::wstring s = AskPublic(L"Comment", L"Your comment:");
         if (!s.empty()) AddComment(s);
     }, false, !me.empty());

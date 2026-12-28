@@ -193,7 +193,7 @@ void AddTalkSteps() {
         paths::EnsureDir(pack);
         for (const wchar_t* f : { L"design.fpf", L"thumbnail.png", L"info.txt" }) {
             std::string x;
-            paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store\\Slant Static"), f), x);
+            paths::ReadFile(paths::Join(OwnPackage(), f), x);
             paths::WriteFileAtomic(paths::Join(pack, f), x);
         }
         paths::WriteFileAtomic(paths::Join(pack, L"Fast.fdpi"), std::string("MZ\x90\0\3\0\0\0", 8) + "a native plugin");

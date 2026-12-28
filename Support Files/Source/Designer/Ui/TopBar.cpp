@@ -39,7 +39,7 @@ void TopBarPanel::Paint(Gfx& g, const Rect& c) {
     // Help / Options on the right.
     Rect ub{ c.r - 44, c.t + 10, c.r - 8, c.t + 46 };
     Rect ob{ ub.l - 40, ub.t, ub.l - 4, ub.b };
-    ui.IconButton(g, ub, "update", L"Update", [this] { update::Ask(hwnd()); }, false, true,
+    ui.Online().IconButton(g, ub, "update", L"Update", [this] { update::Ask(hwnd()); }, false, true,
                   update::Available() ? L"Something new is ready for Formalize: click to see what." : L"Looks for a new version of the Designer, the addon and the store.");
     if (update::Available()) g.FillCircle({ ub.r - 6, ub.t + 6 }, 5, t.danger);
     Rect tb{ ob.l - 40, ob.t, ob.l - 4, ob.b };

@@ -1,5 +1,6 @@
 // The Store window: packages on their way up.
 #include "Ui/StorePages/StorePages.h"
+#include "Data/PresetCopies.h"
 
 namespace fz {
 
@@ -33,17 +34,18 @@ bool StorePanel::UploadAllowed(const std::wstring& folder, std::wstring& why) {
         why = L"The package's design.fpf can't be read.";
         return false;
     }
+    if (const std::string no = copies::Refusal(doc); !no.empty()) { why = L"The store doesn't take it: " + Widen(no) + L"."; return false; }
     rules::Result r = rules::Check(doc);
     if (r.Ok()) return true;
-    why = Widen(r.Text(20));
+    why = L"A Widget or UI is only uploaded once its whole list is there:\n\n" + Widen(r.Text(20));
     return false;
 }
 
 void StorePanel::UploadPackage(const std::wstring& folder) {
     FZ_TRACE();
     if (std::wstring why; !UploadAllowed(folder, why)) {
-        dialogs::Info(hwnd(), L"Upload", L"This can't be uploaded yet. A Widget or UI is only uploaded once its whole list is there:\n\n" + why);
-        status_ = "Upload stopped: something is still missing (see the list).";
+        dialogs::Info(hwnd(), L"Upload", L"This can't be uploaded yet. " + why);
+        status_ = "Upload stopped: see why in the message.";
         Invalidate();
         return;
     }

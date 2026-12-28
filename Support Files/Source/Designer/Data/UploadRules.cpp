@@ -359,6 +359,9 @@ bool StripFile(std::string& fpfText, int* changed) {
         for (auto it = d.docProps.begin(); it != d.docProps.end();) {   // (the maker's own view of the recommended sizes)
             if (it->first.rfind("guides.", 0) == 0) { it = d.docProps.erase(it); ++n; } else ++it;
         }
+        d.Walk([&n](Node* q) {   // (and how it was on another page)
+            for (auto it = q->props.lower_bound("fit."); it != q->props.end() && it->first.compare(0, 4, "fit.") == 0;) { it = q->props.erase(it); ++n; }
+        });
         return n;
     });
 }

@@ -64,9 +64,9 @@ void StorePanel::PaintUser(Gfx& g, Rect r) {
     }
     if (me != user_) {
         const std::string who = user_;
-        ui.Button(g, { r.r - 290, r.t, r.r - 150, r.t + 26 }, L"Write a message", [this, who] { Write("", who, "message"); }, false, !me.empty(),
+        ui.Online().Button(g, { r.r - 290, r.t, r.r - 150, r.t + 26 }, L"Write a message", [this, who] { Write("", who, "message"); }, false, !me.empty(),
                   me.empty() ? L"Log in to write to other users." : kPublic);
-        ui.Button(g, { r.r - 140, r.t, r.r, r.t + 26 }, L"Report this user", [this, who] {
+        ui.Online().Button(g, { r.r - 140, r.t, r.r, r.t + 26 }, L"Report this user", [this, who] {
             const std::wstring why = AskPublic(L"Report this user", L"Why are you reporting " + Widen(who) + L"? (needed)");
             if (!why.empty()) Flag("", "user", who, why);
         }, false, !me.empty(), me.empty() ? L"Log in to report." : L"");

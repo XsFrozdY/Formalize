@@ -111,6 +111,7 @@ void AddStretchSteps();   // SelfTestStretch.cpp
 void AddLevelSteps();     // SelfTestLevels.cpp
 void AddAddonCheckSteps(); // SelfTestLevels.cpp (the addon's Lua checks, after the export steps)
 // Runs a program hidden with its output in a file; returns the exit code (SelfTestUpload.cpp).
+std::wstring OwnPackage();   // a folder with a complete design that is nobody's preset (SelfTestFit.cpp)
 std::wstring Root();   // the folder with Build\Tools, from the finished program and from the quick build alike
 int RunToFile(const std::wstring& exe, const std::wstring& args, const std::wstring& outFile);
 // Many runs of exe side by side (one per CPU core); each job's output to its own file. Returns
@@ -140,6 +141,8 @@ void AddStoreSteps();     // SelfTestStore.cpp
 void AddTalkSteps();      // SelfTestTalk.cpp
 void AddClockSteps();     // SelfTestClock.cpp
 void AddStatusSteps();    // SelfTestStatus.cpp (the status bar: frame rate, tool, zoom)
+void AddFitSteps();       // SelfTestFit.cpp (every preset on every aspect ratio)
+void AddTlsSteps();       // SelfTestTls.cpp (a Windows without TLS 1.2)
 void AddGuideSteps();     // SelfTestGuides.cpp (the recommended sizes left of the page)
 void AddSuiteSteps();     // SelfTestSuite.cpp (the animation suite: every tool, channel, Effect and trigger, on the preset)
 void AddActionSteps();    // SelfTestActions.cpp (Blank Actions, and lines that are clicked)

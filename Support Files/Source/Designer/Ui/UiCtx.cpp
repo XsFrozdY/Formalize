@@ -1,4 +1,5 @@
 #include "Ui/UiCtx.h"
+#include "Core/Tls.h"
 #include "Core/Trace.h"
 #include "Ui/Panel.h"
 #include "Ui/Theme.h"
@@ -78,6 +79,8 @@ void UiCtx::Heading(Gfx& g, const Rect& r, const std::wstring& text) {
 void UiCtx::Button(Gfx& g, const Rect& r, const std::wstring& label, std::function<void()> onClick, bool primary,
                    bool enabled, const std::wstring& tip) {
     FZ_TRACE();
+    const bool shut = Shut();
+    if (shut) enabled = false;
     const Theme& t = T();
     std::string id = "btn:" + Narrow(label) + ":" + std::to_string((int)r.l) + "," + std::to_string((int)r.t);
     bool hot = enabled && Hot(r);
@@ -93,13 +96,18 @@ void UiCtx::Button(Gfx& g, const Rect& r, const std::wstring& label, std::functi
     Hit& h = Add(r, id);
     h.click = std::move(onClick);
     h.enabled = enabled;
-    h.tip = tip;
+    h.tip = shut ? tls::kNeeds : tip;
     h.tipTitle = label;
 }
 
+bool UiCtx::Shut() { const bool on = online_; online_ = false; return on && tls::Locked(); }
+
 void UiCtx::IconButton(Gfx& g, const Rect& r, const std::string& icon, const std::wstring& name,
-                       std::function<void()> onClick, bool active, bool enabled, const std::wstring& tip) {
+                       std::function<void()> onClick, bool active, bool enabled, const std::wstring& tipText) {
     FZ_TRACE();
+    const bool shut = Shut();
+    if (shut) enabled = false;
+    const std::wstring tip = shut ? std::wstring(tls::kNeeds) : tipText;
     const Theme& t = T();
     std::string id = "icon:" + icon;
     bool hot = enabled && Hot(r);

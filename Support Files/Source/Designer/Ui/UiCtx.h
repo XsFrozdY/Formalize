@@ -33,6 +33,8 @@ public:
     bool Pressed(const std::string& id) const { return pressedId_ == id; }
 
     // Controls
+    // For what goes online: ui.Online().Button(...) is switched off, and says why, while TLS 1.2 is missing (Core/Tls.h).
+    UiCtx& Online() { online_ = true; return *this; }
     void Button(Gfx& g, const Rect& r, const std::wstring& label, std::function<void()> onClick,
                 bool primary = false, bool enabled = true, const std::wstring& tip = L"");
     void IconButton(Gfx& g, const Rect& r, const std::string& icon, const std::wstring& name,
@@ -70,6 +72,8 @@ public:
 
 private:
     Panel* owner_;
+    bool online_ = false;
+    bool Shut();                                // takes the mark off; true: locked
     std::vector<Hit> hits_;
     Vec2 mouse_{ -1e9, -1e9 };
     std::string pressedId_;

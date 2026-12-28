@@ -91,7 +91,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
         std::wstring& draft = renameDraft_[id];
         ui.TextField(g, { box.l + 10, box.t + 54, std::min(box.r - 150, box.l + 420), box.t + 80 }, L"New name", draft,
                      [this, id](const std::wstring& v) { renameDraft_[id] = v; Invalidate(); });
-        ui.Button(g, { box.r - 140, box.t + 54, box.r - 10, box.t + 80 }, L"Send", [this, id] { SendRename(id, renameDraft_[id]); }, true);
+        ui.Online().Button(g, { box.r - 140, box.t + 54, box.r - 10, box.t + 80 }, L"Send", [this, id] { SendRename(id, renameDraft_[id]); }, true);
         by = box.b + 12;
     }
     const std::string& tab = accountTab_;
@@ -106,7 +106,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
             ui.TextField(g, { b.l, by, std::min(b.r, b.l + 520), by + 26 }, f.second, profileDraft_[k], [this, k](const std::wstring& v) { profileDraft_[k] = v; Invalidate(); });
             by += 32;
         }
-        ui.Button(g, { b.l, by + 4, b.l + 220, by + 30 }, L"Save to your About page", [this] { SaveProfile(); }, true);
+        ui.Online().Button(g, { b.l, by + 4, b.l + 220, by + 30 }, L"Save to your About page", [this] { SaveProfile(); }, true);
         by += 40;
     } else if (tab == "About") {
         by += PaintAbout(g, b, me_, me);
@@ -127,7 +127,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
             g.Text(L"\u26A0 Your account is banned " + until + L": no likes, comments, reports or uploads.", { b.l, by, b.r, by + 20 }, 12.f, t.danger, Align::Left, true);
             by += 26;
             if (myBan.Get("appeal").AsBool(false))
-                ui.Button(g, { b.l, by, b.l + 160, by + 26 }, L"Appeal", [this] {
+                ui.Online().Button(g, { b.l, by, b.l + 160, by + 26 }, L"Appeal", [this] {
                     std::wstring why = dialogs::AskText(hwnd(), L"Appeal", L"Why should the ban be lifted?", L"");
                     if (!why.empty()) Appeal("", why);
                 }, true);
@@ -141,7 +141,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
             g.Text(L"\u26A0 Restricted " + (until.empty() ? std::wstring(L"for now") : L"until " + When(until)) + L": " + what + L".", { b.l, by, b.r, by + 20 }, 12.f, t.danger, Align::Left, true);
             by += 26;
             if (until.empty()) {
-                ui.Button(g, { b.l, by, b.l + 160, by + 26 }, L"Appeal", [this] {
+                ui.Online().Button(g, { b.l, by, b.l + 160, by + 26 }, L"Appeal", [this] {
                     std::wstring why = dialogs::AskText(hwnd(), L"Appeal", L"Why should the restriction be lifted?", L"");
                     if (!why.empty()) Appeal("", why);
                 }, true);
@@ -152,7 +152,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
             const Json& eb = bans_.Get("entries").Get(id2);
             g.Text(L"\u26A0 Your entry " + Widen(id2) + L" was taken out of the store.", { b.l, by, b.r - 180, by + 24 }, 12.f, t.danger);
             if (eb.Get("appeal").AsBool(false))
-                ui.Button(g, { b.r - 170, by, b.r, by + 24 }, L"Appeal", [this, id2] {
+                ui.Online().Button(g, { b.r - 170, by, b.r, by + 24 }, L"Appeal", [this, id2] {
                     std::wstring why = dialogs::AskText(hwnd(), L"Appeal", L"Why should this entry come back?", L"");
                     if (!why.empty()) Appeal(id2, why);
                 });

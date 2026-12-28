@@ -5,6 +5,7 @@
 #include "Tools/ToolHelpers.h"
 #include "Tools/Modes.h"
 #include "Tools/Transform.h"
+#include "Anim/Hang.h"
 #include "Anim/Keyframes.h"
 #include "Ui/CanvasPanel.h"
 #include "Ui/Theme.h"
@@ -32,9 +33,17 @@ class SelectTool : public Tool {
     // never the keyframes at the moment that happens to show.
     static bool InPreview() { return modes::Now() == modes::Mode::Preview; }
 
+    // What is picked and what hangs on it and takes this over.
+    static std::vector<Node*> With(anim::What what) {
+        std::vector<Node*> all = app().Selection();
+        const std::vector<Node*> more = anim::Following(all, what);
+        all.insert(all.end(), more.begin(), more.end());
+        return all;
+    }
+
     // From the start's shapes: everything picked, moved by d as it is seen (a holder's animation may have turned it).
     void MoveBy(CanvasPanel& c, Vec2 d) {
-        for (Node* top : app().Selection()) {
+        for (Node* top : With(anim::What::Move)) {
             const Vec2 own = top->parent ? c.Unpose(top->parent, d) : d;
             for (Node* n : ShapeNodes({ top })) if (auto s = snap_.Of(n)) { *n->shape = *s; n->shape->Translate(own); }
         }
@@ -113,7 +122,7 @@ public:
         movedEnough_ = false;
         int h = HandleAt(c, in.screen);
         if (h >= 0) {
-            moving_ = ShapeNodes(app().Selection());
+            moving_ = ShapeNodes(h >= 8 ? With(anim::What::Turn) : InPreview() ? With(anim::What::Scale) : app().Selection());
             snap_.Take(moving_);
             startBox_ = c.SelectionBounds();
             turnAt_ = Shown(c).Center();
@@ -139,7 +148,7 @@ public:
                 for (Node* s : app().Selection()) if (s->IsAncestorOf(hit)) insideSelected = true;
                 if (!insideSelected) app().Select(hit);
             }
-            moving_ = ShapeNodes(app().Selection());
+            moving_ = ShapeNodes(With(anim::What::Move));
             snap_.Take(moving_);
             startBox_ = c.SelectionBounds();
             mode_ = Mode::Move;
@@ -195,13 +204,15 @@ public:
             if (HasMod(in.mods, Mods::Shift)) for (Node* n : app().Selection()) found.push_back(n);
             app().SetSelection(found);
         } else if (movedEnough_) {
-            if (m == Mode::Resize && InPreview()) for (Node* n : app().Selection()) transform::Scaled(n, k_);
+            if (m == Mode::Resize && InPreview()) for (Node* n : With(anim::What::Scale)) transform::Scaled(n, k_);
             if (m == Mode::Move && !moving_.empty() && !InPreview()) {
                 const Shape* was = snap_.Of(moving_[0]);
                 const Vec2 d = was && !was->points.empty() ? moving_[0]->shape->points[0].p - was->points[0].p : Vec2{};
                 for (Node* n : app().Selection())
                     if (PositionKeyed(n)) {
-                        for (Node* q : ShapeNodes({ n })) if (auto s = snap_.Of(q)) *q->shape = *s;
+                        std::vector<Node*> back = anim::Following({ n }, anim::What::Move);   // (they get it from its keyframes)
+                        back.push_back(n);
+                        for (Node* q : ShapeNodes(back)) if (auto s = snap_.Of(q)) *q->shape = *s;
                         const double ms = c.ShownMs(), t = anim::LocalTime(n, ms);
                         const double x = anim::Evaluate(anim::Read(n, "x"), t, 0), y = anim::Evaluate(anim::Read(n, "y"), t, 0);
                         anim::SetKey(n, "x", ms, x + d.x);
@@ -212,7 +223,7 @@ public:
                 const Vec2 ctr = turnAt_;
                 double a = std::atan2(cur_.y - ctr.y, cur_.x - ctr.x) - std::atan2(start_.y - ctr.y, start_.x - ctr.x);
                 if (HasMod(in.mods, Mods::Shift)) a = std::round(a / (kPi / 12)) * (kPi / 12);
-                for (Node* n : app().Selection()) transform::Turned(n, a * 180 / kPi);
+                for (Node* n : With(anim::What::Turn)) transform::Turned(n, a * 180 / kPi);
             }
             for (Node* n : moving_) RebuildBarPath(n);
             app().Changed(m == Mode::Move ? "Move" : m == Mode::Resize ? "Resize" : "Rotate");
@@ -239,7 +250,7 @@ public:
         if (vk == VK_LEFT) d.x = -step; else if (vk == VK_RIGHT) d.x = step;
         else if (vk == VK_UP) d.y = -step; else if (vk == VK_DOWN) d.y = step;
         else return false;
-        for (Node* n : ShapeNodes(app().Selection())) n->shape->Translate(d);
+        for (Node* n : ShapeNodes(With(anim::What::Move))) n->shape->Translate(d);
         app().Changed("Nudge");
         return true;
     }

@@ -9,6 +9,7 @@
 #include "Doc/LookFx.h"
 #include "Render/FxRender.h"
 #include "Data/EffectParams.h"
+#include "Anim/Hang.h"
 #include "Anim/Trigger.h"
 #include "Core/Text.h"
 #include "Doc/Document.h"
@@ -246,15 +247,24 @@ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
         it.visible = n->visible;
         it.name = W(n->name);
         for (const auto& kv : n->props) {
+            if (kv.first.rfind("fit.", 0) == 0) continue;   // how it was on another page (Tools/FitPage.h)
             if (kv.first.rfind("layout.at.", 0) == 0) continue;   // written as layout.places below
             if (kv.first == "stretch.lines") continue;   // Designer only: becomes the corners below
             if (kv.first == "anchor.to") {   // a Window exports as a group: hang on its first Widget
                 std::string target = kv.second;
                 if (fz::Node* t = d.Find(target); t && t->level == fz::Level::Window)
                     for (auto& c : t->children) if (c->level == fz::Level::Widget) { target = c->id; break; }
+                if (n->level == fz::Level::Component) continue;   // (stands in its own Widget: only the transforms below)
+                if (n->Prop("anchor.take.move") == "0") continue;   // keeps its place
+                if (fz::Node* t = d.Find(target); t && t->level == fz::Level::Component && t->parent) {   // (moves with its Widget)
+                    const fz::Rect b = fz::transform::Box(t);
+                    it.props.push_back({ L"anchor.part", W(fz::FormatNumber(b.l, 2) + ";" + fz::FormatNumber(b.t, 2) + ";" + fz::FormatNumber(b.W(), 2) + ";" + fz::FormatNumber(b.H(), 2)) });
+                    target = t->parent->id;
+                }
                 it.props.push_back({ L"anchor.to", W(target) });
                 continue;
             }
+            if ((kv.first == "anchor.x" || kv.first == "anchor.y") && n->Prop("anchor.take.move") == "0") continue;   // (counted from what it no longer follows)
             if (kv.first == "portrait.mode") continue;   // resolved below
             it.props.push_back(Translate(*n, kv.first, kv.second));
         }
@@ -327,15 +337,23 @@ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
             it.props.push_back({ L"portrait.mode", W(mode) });
         }
         // What the Window or the whole UI does moves all of its Widgets together, about its own anchor.
-        if (n->level == fz::Level::Widget)
-            for (const fz::Node* q = n->parent; q; q = q->parent) {
-                if ((q->level != fz::Level::Window && q->level != fz::Level::UI) || !fz::anim::HasOwnKeys(q)) continue;
+        const auto also = [&it](const fz::Node* q, const fz::anim::Takes* takes) {
+                const double set = takes && takes->fade ? q->PropNum("opacity", 100) : 100;
+                if (!fz::anim::HasOwnKeys(q) && set >= 100) return;
                 TreeItem g;
+                if (takes) g.props.push_back({ L"take", std::wstring(takes->move ? L"m" : L"") + (takes->scale ? L"s" : L"") + (takes->turn ? L"t" : L"") + (takes->fade ? L"f" : L"") });
+                if (set < 100) g.props.push_back({ L"take.set", W(fz::FormatNumber(set / 100, 3)) });
                 for (const auto& kv : q->props) if (kv.first.rfind("anim.", 0) == 0 || kv.first.rfind("xf.", 0) == 0) g.props.push_back({ W(kv.first), W(kv.second) });
                 g.props.push_back({ L"anim.len", W(fz::FormatNumber(fz::anim::Length(q), 0)) });
                 const fz::Rect b = fz::transform::Box(q);
                 g.props.push_back({ L"group.box", W(fz::FormatNumber(b.l, 2) + ";" + fz::FormatNumber(b.t, 2) + ";" + fz::FormatNumber(b.W(), 2) + ";" + fz::FormatNumber(b.H(), 2)) });
                 it.groups.push_back(std::move(g));
+        };
+        if (n->level == fz::Level::Component) for (const fz::anim::Link& l : fz::anim::LinksOf(n)) also(l.of, &l.takes);
+        if (n->level == fz::Level::Widget)
+            for (const fz::Node* q = n; q; q = q->parent) {
+                if (q != n && (q->level == fz::Level::Window || q->level == fz::Level::UI)) also(q, nullptr);
+                for (const fz::anim::Link& l : fz::anim::LinksOf(q)) also(l.of, &l.takes);
             }
         bool settingsFromWindow = false;
         // A Window exports as a group, so its own settings go to its Widgets: every one stretches as

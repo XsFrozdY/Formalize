@@ -84,7 +84,7 @@ struct TreeItem {
     bool visible = true, locked = false;
     std::wstring name, type;
     std::vector<std::pair<std::wstring, std::wstring>> props;   // format 6
-    std::vector<TreeItem> groups;                               // the animated Window and UI it sits in: anim.* and "group.box"
+    std::vector<TreeItem> groups;                               // whose transforms reach it: its anchor's (with "take") and those of the Window and UI it sits in. anim.* and "group.box"
     std::vector<Shape> frames;                                  // its outline while its points move, frameMs apart
     double frameMs = 0;
     fz::fxbake::Baked fx;                                       // its Effects as pictures and particles (Export/FxBake.h)

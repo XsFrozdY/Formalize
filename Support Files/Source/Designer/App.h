@@ -26,6 +26,7 @@ struct Options {
     int snapTolerance = 3;      // screen px
     bool solo = false;          // hide others while editing
     bool codeMode = true;      // Edit (tokens) vs Preview (sample values)
+    bool fitPage = true;        // another aspect ratio moves and resizes the UI to fit
     bool guides = true;         // the recommended sizes left of the page
     bool help = true;           // help bubbles
     bool profiling = false;

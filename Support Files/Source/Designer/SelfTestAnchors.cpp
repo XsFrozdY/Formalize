@@ -2,11 +2,14 @@
 // does so alone. The members of a group (party, raid, boss, arena) are copies of the first: each has its own pose,
 // never swung round the first one's. A Widget that hangs on another follows its place and nothing else.
 #include "SelfTestKit.h"
+#include "Anim/Hang.h"
 #include "Anim/Keyframes.h"
 #include "Anim/Pose.h"
 #include "Core/Json.h"
+#include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Doc/ShapeGen.h"
+#include "Lua/LiveGame.h"
 #include "Tools/Modes.h"
 #include "Tools/Transform.h"
 #include "Ui/CanvasPanel.h"
@@ -155,6 +158,68 @@ void AddAnchorSteps() {
             still(std::string("set ") + ch);
         }
         Check(bad.empty(), "Anchors: turning, scaling, moving or fading a Widget leaves what hangs on it alone, also two deep", bad);
+
+        // Each checkmark alone: that transform is taken over, two deep as well, and nothing else is.
+        bad.clear();
+        w[0]->props.erase("opacity");
+        const std::pair<const char*, const char*> marks[] = { { "x", "move" }, { "y", "move" }, { "scale", "scale" }, { "rotation", "turn" }, { "opacity", "fade" } };
+        for (const char* mark : { "move", "scale", "turn", "fade" }) {
+            for (int i = 1; i < 3; ++i) for (const char* m : { "move", "scale", "turn", "fade" }) w[i]->PutProp(std::string("anchor.take.") + m, std::string(m) == mark ? "1" : "0");
+            for (auto& [ch, takes] : marks) {
+                double v = 0;
+                for (auto& [c0, v0] : kAll) if (std::string(c0) == ch) v = v0;
+                Hold(w[0], ch, v);
+                const anim::Pose lead = anim::PoseAt(part[0], 0, boundsOf);
+                for (int i = 1; i < 3; ++i) {
+                    const anim::Pose p = anim::PoseAt(part[i], 0, boundsOf);
+                    const bool same = std::fabs(p.a - lead.a) + std::fabs(p.b - lead.b) + std::fabs(p.e - lead.e) + std::fabs(p.f - lead.f) + std::fabs(p.opacity - lead.opacity) < 1e-6;
+                    const bool none = !p.moved && p.opacity == 1;
+                    if (std::string(takes) == mark ? !same : !none) bad += std::string(mark) + " on, animated " + ch + ": Widget " + std::to_string(i) + (same ? " takes it over; " : none ? " doesn't; " : " takes something else over; ");
+                }
+                Free(w[0]);
+            }
+        }
+        // Editing takes along what the checkmarks say, and nothing else.
+        for (const char* m : { "move", "scale", "turn", "fade" }) w[1]->PutProp(std::string("anchor.take.") + m, std::string(m) == "turn" ? "0" : "1");
+        w[2]->PutProp("anchor.to", part[1]->id);
+        {   // the row with its checkmarks, to look at
+            app().Select(w[1]);
+            RedrawWindow(S.win->props.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+            S.win->props.Reveal("anchor.to");
+            Shot("anchor_checkmarks", S.win->props.hwnd());
+            app().Select({});
+        }
+        for (const char* m : { "move", "scale", "turn", "fade" }) w[2]->PutProp(std::string("anchor.take.") + m, "1");
+        const auto l1 = Bounds(part[1]).l, l2 = Bounds(part[2]).l;
+        transform::Set(w[0], "x", transform::Get(w[0], "x", 0) + 40, 0);
+        if (std::fabs(Bounds(part[1]).l - l1 - 40) > 0.01 || std::fabs(Bounds(part[2]).l - l2 - 40) > 0.01) bad += "editing the position isn't followed; ";
+        const Rect r1 = Bounds(part[1]);
+        transform::Set(w[0], "rotation", transform::Get(w[0], "rotation", 0) + 30, 0);
+        if (std::fabs(Bounds(part[1]).l - r1.l) + std::fabs(Bounds(part[1]).t - r1.t) > 0.01) bad += "editing the rotation turns what hangs on it with the checkmark off; ";
+        if (!anim::Circle(w[0], w[2]) || anim::Circle(w[2], w[0])) bad += "circles aren't seen; ";
+        // The addon does the same: every transform at once, on the first, where Live shows the other two (the last hangs on a part).
+        w[1]->PutProp("anchor.take.turn", "1");
+        for (auto& [ch, v] : kAll) Hold(w[0], ch, v);
+        app().Changed("All");
+        live::Start(app().doc);
+        for (const ULONGLONG t0 = GetTickCount64(); live::Now() != live::State::Running && live::Now() != live::State::Failed && GetTickCount64() - t0 < 60000;) Sleep(15);
+        const unsigned first = live::Count();
+        for (const ULONGLONG t0 = GetTickCount64(); live::Count() < first + 5 && GetTickCount64() - t0 < 10000;) Sleep(15);
+        if (const auto screen = live::Latest(); !screen) bad += "Live shows nothing (" + Narrow(live::Say()) + "); ";
+        else for (int i = 0; i < 3; ++i) {
+            const Vec2 at = anim::PoseAt(part[i], 0, boundsOf).Apply(Bounds(part[i]).Center());
+            double nearest = 1e9, a = 0, turn = 0;
+            for (const live::Item& it : screen->items) {
+                if (it.kind != live::Item::Picture) continue;
+                if (const double d = Dist(at, { it.l + it.w / 2.0, it.t + it.h / 2.0 }); d < nearest) { nearest = d; a = it.a; turn = it.turn * 180 / 3.14159265358979; }
+            }
+            if (nearest > 2 || std::fabs(a - 0.45) > 0.02 || std::fabs(std::fabs(turn) - 28) > 0.5)
+                bad += "Live: Widget " + std::to_string(i) + " is " + std::to_string(nearest) + " px off, opacity " + std::to_string(a) + ", turned " + std::to_string(turn) + "; ";
+        }
+        if (!live::Errors().empty()) bad += "addon errors: " + live::Errors();
+        live::Stop();
+        Free(w[0]);
+        Check(bad.empty(), "Anchors: each checkmark takes over its own transform and no other, two deep, on a Widget or a part, animated and edited", bad);
         Json j; std::string err;
         if (Json::Parse(g_was, j)) app().doc.FromJson(j, err);
         app().SelectNone();

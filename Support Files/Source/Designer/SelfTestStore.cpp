@@ -226,12 +226,12 @@ void AddStoreSteps() {
             return id;
         };
         upload::InstallIdentity A = ident(L"alice"), B = ident(L"bob"), C = ident(L"carol"), E = ident(L"eve"), F = ident(L"frank");
-        upload::Bytes pkg = store::ZipPackage(paths::Support(L"Presets\\Store\\Slant Static"));
+        upload::Bytes pkg = store::ZipPackage(OwnPackage());
         // the same package with one Widget changed (same IDs)
         upload::Bytes changed;
         {
             std::string d;
-            paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store\\Slant Static"), L"design.fpf"), d);
+            paths::ReadFile(paths::Join(OwnPackage(), L"design.fpf"), d);
             Json j;
             Document doc;
             std::string err;
@@ -244,7 +244,7 @@ void AddStoreSteps() {
             paths::WriteFileAtomic(paths::Join(tmp, L"design.fpf"), doc.ToJson().Dump());
             std::string b;
             for (const wchar_t* f : { L"thumbnail.png", L"info.txt" }) {
-                paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store\\Slant Static"), f), b);
+                paths::ReadFile(paths::Join(OwnPackage(), f), b);
                 paths::WriteFileAtomic(paths::Join(tmp, f), b);
             }
             changed = store::ZipPackage(tmp);
@@ -444,7 +444,7 @@ void AddStoreSteps() {
         upload::InstallIdentity A;
         std::string e;
         upload::LoadOrCreateIdentity(Narrow(paths::Join(root, L"id_alice")), A, e);
-        const std::wstring blade = paths::Support(L"Presets\\Store\\Slant Static");
+        const std::wstring blade = OwnPackage();
         auto pack = [&](const wchar_t* name, const char* extraName, const std::string& extra) {
             const std::wstring dir = paths::Join(root, name);
             paths::EnsureDir(dir);
@@ -518,7 +518,7 @@ void AddStoreSteps() {
     // the index and a checked download (a package that doesn't match the index is refused).
     st.push_back([] {
         const upload::Policy* pol = upload::LocalPolicy();
-        upload::Bytes pkg = store::ZipPackage(paths::Support(L"Presets\\Store\\Slant Static"));
+        upload::Bytes pkg = store::ZipPackage(OwnPackage());
         std::string gistContent, issueBody, outboxBefore;
         paths::ReadFile(paths::Support(L"Outbox\\outbox.json"), outboxBefore);
         DeleteFileW(paths::Support(L"Outbox\\outbox.json").c_str());
@@ -571,7 +571,7 @@ void AddStoreSteps() {
         store::OutboxItem up;
         up.kind = "upload";
         up.fields["name"] = "Slant Static";
-        up.packageFolder = Narrow(paths::Support(L"Presets\\Store\\Slant Static"));
+        up.packageFolder = Narrow(OwnPackage());
         store::Queue(up);
         int first = store::SendDue(log);
         auto box = store::Outbox();
@@ -642,8 +642,8 @@ void AddStoreSteps() {
     // Home's posts (red star until read, "Read just now"), Users, and sign-in not set up.
     st.push_back([] {
         std::string thumb, pkgSha;
-        paths::ReadFile(paths::Join(paths::Support(L"Presets\\Store\\Slant Static"), L"thumbnail.png"), thumb);
-        upload::Bytes pkg = store::ZipPackage(paths::Support(L"Presets\\Store\\Slant Static"));
+        paths::ReadFile(paths::Join(OwnPackage(), L"thumbnail.png"), thumb);
+        upload::Bytes pkg = store::ZipPackage(OwnPackage());
         pkgSha = upload::Sha512Hex(pkg);
         std::string readBefore;
         paths::ReadFile(paths::Support(L"Settings\\store_read.json"), readBefore);

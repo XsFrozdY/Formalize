@@ -71,7 +71,7 @@ function R.CloneBar(host, layout, tl, w, h, level)
         end
         for i, s in ipairs(tl.slices) do
             sl[i] = { x = ((s.x or 0) - (tl.x or 0)) * sx, y = ((s.y or 0) - (tl.y or 0)) * sy,
-                w = (s.w or 1) * sx, h = (s.h or 1) * sy, f0 = s.f0, f1 = s.f1, dir = s.dir }
+                w = (s.w or 1) * sx, h = (s.h or 1) * sy, f0 = s.f0, f1 = s.f1, dir = s.dir, fade = s.fade, edge = s.edge }
         end
         copy.slices = sl
         widget = BuildSlicedBar(f, layout, copy, w, h)

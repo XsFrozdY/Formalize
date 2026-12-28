@@ -1,7 +1,8 @@
 -- Formalize: where every general setting lives in the settings window, so each is in one place and
 -- only there when the designs in use have what it changes:
---   the Components tab   on the parts of its kind (chat settings on the chat, bag settings on the bags)
---   the Widgets tab      on the Widgets of its kind (party settings on the party frames)
+--   an element's own tab what is the same for all damage meters, all unit frames, the chat, the bags, ...
+--   the Components tab   what belongs to one part
+--   the Widgets tab      what belongs to one Widget
 --   the UI tab           everything about the whole UI and the game, and what has no part of its own
 local S = Formalize
 local H = {}
@@ -35,6 +36,24 @@ H.WIDGETS = {
     party = { "group.range", "group.los" },
     raid = { "raid.when" },
     threat = { "threat.show" },
+}
+-- The elements with a tab of their own: the kinds of Component and of Widget whose settings it holds. The first
+-- one that fits is a Widget's own (its right-click menu opens that tab).
+H.ELEMENTS = {
+    { id = "meter", label = "Damage Meters", kinds = { "meter" } },
+    { id = "threat", label = "Threat", kinds = { "threatmeter" }, widgets = { "threat" } },
+    { id = "group", label = "Party and Raid", widgets = { "party", "raid" } },
+    { id = "units", label = "Unit Frames", widgets = { "unit" } },
+    { id = "bars", label = "Action Bars", kinds = { "actionbar" } },
+    { id = "auras", label = "Buffs and Debuffs", kinds = { "aura" } },
+    { id = "cast", label = "Cast Bars", kinds = { "bar.cast" } },
+    { id = "cooldowns", label = "Cooldowns", kinds = { "cooldowns" } },
+    { id = "chat", label = "Chat", kinds = { "chat" } },
+    { id = "bags", label = "Bags", kinds = { "bagitems" } },
+    { id = "quests", label = "Quests", kinds = { "questlist" } },
+    { id = "maps", label = "Maps", kinds = { "minimap", "map" } },
+    { id = "nameplates", label = "Nameplates", kinds = { "nameplate" } },
+    { id = "micro", label = "Micro Menu", kinds = { "micromenu" } },
 }
 -- shown on the UI tab when the design has such a part: the one switch for all of them
 -- always there, whatever is in use
@@ -87,20 +106,64 @@ function H.Has()
     return has
 end
 
-function H.OfKind(kind)
+function H.Element(id) for _, e in ipairs(H.ELEMENTS) do if e.id == id then return e end end end
+local function ElementWith(field, kind)
+    for _, e in ipairs(H.ELEMENTS) do for _, k in ipairs(e[field] or {}) do if k == kind then return e end end end
+end
+-- The element a kind of Component belongs to (its id), or nil.
+function H.ElementOfKind(kind) local e = ElementWith("kinds", kind) return e and e.id or nil end
+-- The element a Widget is: what it is drawn for first. A frame with a health bar is a unit frame, whatever else is
+-- in it; one that only shows a unit's cast bar or auras is that.
+function H.ElementOf(p)
+    if type(p) ~= "table" then return nil end
+    local widget, has = H.WidgetKinds(p), {}
+    for _, l in ipairs(not p.settings and type(p.layers) == "table" and p.layers or {}) do if S.Parts.Listed(l) then has[S.Parts.Kind(l)] = true end end
+    local late
+    for _, e in ipairs(H.ELEMENTS) do
+        for _, k in ipairs(e.widgets or {}) do
+            if widget[k] and (k ~= "unit" or has["bar.health"]) then return e.id end
+            if widget[k] then late = e.id end
+        end
+        for _, k in ipairs(e.kinds or {}) do if has[k] then return e.id end end
+    end
+    return late
+end
+-- The settings on an element's tab, and the elements that have a tab now.
+function H.ElementKeys(id, has)
+    has = has or H.Has()
     local out = {}
-    for _, key in ipairs(H.KINDS[kind] and C.Keys() or {}) do if not H.ALWAYS[key] and Match(key, H.KINDS[kind]) then out[#out + 1] = key end end
+    for _, key in ipairs(C.Keys()) do if H.TabOf(key, has) == id then out[#out + 1] = key end end
     return out
 end
-function H.OfWidget(p)
-    local out, kinds = {}, H.WidgetKinds(p)
-    for _, key in ipairs(C.Keys()) do
-        for k in pairs(kinds) do if Match(key, H.WIDGETS[k]) then out[#out + 1] = key break end end
+function H.Elements()
+    local out, has, widgets = {}, H.Has(), {}
+    for _, w in ipairs(H.Widgets()) do if not w.f.FormalizeSkin then widgets[H.ElementOf(w.f.FormalizeDef) or ""] = true end end
+    for _, e in ipairs(H.ELEMENTS) do if widgets[e.id] or #H.ElementKeys(e.id, has) > 0 then out[#out + 1] = e end end
+    return out
+end
+-- The rows of an element's tab: what is the same for all of them, then the way to each one's own settings
+-- (the Widget the tab was opened for first).
+H.EXTRA = {}   -- [element id] = function(out, head): more rows, by the element's own file
+function H.ElementItems(id, widget)
+    local out, e = {}, H.Element(id)
+    if not e then return out end
+    local function head(t) out[#out + 1] = { kind = "heading", label = t } end
+    local keys = H.ElementKeys(id)
+    if #keys > 0 then head(e.label) end
+    for _, k in ipairs(keys) do out[#out + 1] = H.Item(k) end
+    if H.EXTRA[id] then H.EXTRA[id](out, head) end
+    local each = {}
+    for _, w in ipairs(H.Widgets()) do
+        if not w.f.FormalizeSkin and H.ElementOf(w.f.FormalizeDef) == id then table.insert(each, w.f.FormalizeKey == widget and 1 or #each + 1, w) end
+    end
+    if #each > 0 then head("Each one's place and look") end
+    for _, w in ipairs(each) do
+        out[#out + 1] = { kind = "action", label = w.name, button = "Open", target = w.f, run = function() S.Settings.OpenTab("widgets", w.f.FormalizeKey) end }
     end
     return out
 end
 
--- Which tab a setting is on now: "components", "widgets", "ui", or nil when nothing in use has it.
+-- Which tab a setting is on now: an element's id, "ui", or nil when nothing in use has it.
 function H.TabOf(key, has)
     has = has or H.Has()
     local d = C.Def(key)
@@ -112,13 +175,13 @@ function H.TabOf(key, has)
     if H.INSTEAD[key] then return not has[H.INSTEAD[key]] and "ui" or nil end
     for kind, list in pairs(H.KINDS) do
         if Match(key, list) then
-            if has[kind] then return "components" end
+            if has[kind] then return H.ElementOfKind(kind) end
             for _, k in ipairs(list) do if H.DRAWN[k] and Match(key, { k }) then return nil end end
         end
     end
     for kind, list in pairs(H.WIDGETS) do
         if Match(key, list) then
-            if has["widget:" .. kind] then return "widgets" end
+            if has["widget:" .. kind] then return ElementWith("widgets", kind).id end
             if H.DRAWN[key] then return nil end
         end
     end
@@ -265,9 +328,11 @@ function H.WidgetItems(f)
         head("All its shapes")
         field({ kind = "color", label = "Colour" }, "tint")
     end
-    local keys = H.OfWidget(p)
-    if #keys > 0 then head((p.group == "party" or p.group == "raid") and "Party and raid frames" or "Every Widget of this kind") end
-    for _, k in ipairs(keys) do out[#out + 1] = H.Item(k) end
+    local el = H.Element(H.ElementOf(p))
+    if el and #H.ElementKeys(el.id) > 0 then
+        head("Every one of its kind")
+        out[#out + 1] = { kind = "action", label = "What is the same for all of them", button = el.label, run = function() S.Settings.OpenTab(el.id, key) end }
+    end
     head(p.offscreen and "This window" or "This widget")
     out[#out + 1] = { kind = "action", label = "Everything back to the design's", button = "Reset all", run = function()
         if InCombatLockdown() then S.Print("You can't do that in combat.") return end

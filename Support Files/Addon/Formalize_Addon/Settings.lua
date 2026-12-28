@@ -1,6 +1,6 @@
 -- Formalize: the settings window (/formalize settings and the minimap gear).
 --
--- Its three tabs, UI, Widgets and Components, always show what the designs in use have
+-- Its tabs, UI, Widgets, Components and one for every element, always show what the designs in use have
 -- (Tabs.lua draws them; Homes.lua and Parts.lua say what is on them).
 --   * A design's own Settings Window with control layers (designer props control.*, Controls.lua) is
 --     used as designed. Lists bound to "ui", "widgets", "components" or "tabs" hold the tabs in it.
@@ -254,19 +254,31 @@ function T.Toggle()
     fallback.pane.Show()
 end
 
--- Opens a tab ("ui", "widgets", "components"), at a Widget (its frame key) and a part of it (its id):
--- in the design's own window when it has the tab, else in the plain one.
+-- Opens a tab ("ui", "widgets", "components" or an element's, Homes.lua), at a Widget (its frame key) and a part
+-- of it (its id): in the design's own window when it has the tab, else in the plain one. An open window only
+-- changes its tab. In combat a closed one can't open: it says so, and opens when the fight is over.
+local later = CreateFrame("Frame")
+later:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    local w = self.want
+    self.want = nil
+    if w then T.OpenTab(w[1], w[2], w[3]) end
+end)
+T.later = later
 function T.OpenTab(tab, widget, part)
-    if InCombatLockdown() then
-        S.Print("The settings window can't open in combat.")
+    local f = Designed()
+    if InCombatLockdown() and not ((f and f:IsShown()) or (fallback and fallback:IsShown())) then
+        S.Print("The settings window can't open in combat. It opens when the fight is over.")
+        later.want = { tab, widget, part }
+        later:RegisterEvent("PLAYER_REGEN_ENABLED")
         return false
     end
-    local f = Designed()
+    later.want = nil
     if f then
         EnsurePanel(f)
         for _, pane in ipairs(f.FormalizePanes or {}) do
-            if not pane.only or pane.only == tab then
-                ShowDesigned(f)
+            if not pane.only or pane.only == tab or (pane.only == "widgets" and S.Homes.Element(tab)) then
+                if not f:IsShown() then ShowDesigned(f) end
                 if pane.page then S.Controls.SelectPage(f, pane.page) end
                 pane.Select(tab, widget, part)
                 return true
@@ -278,4 +290,13 @@ function T.OpenTab(tab, widget, part)
     return true
 end
 -- The right-click menu's "Open this widget's / window's settings". Returns true when it opened.
-function T.OpenFor(key) return T.OpenTab("widgets", key) end
+-- The one way every right-click menu takes: `what` is a Widget's frame key, or an element's id ("meter").
+-- A Widget that is no element (a panel, a clock) has its own page on the Widgets tab.
+function T.OpenFor(what)
+    if S.Homes.Element(what) then return T.OpenTab(what) end
+    local id
+    for _, w in ipairs(S.Homes.Widgets()) do
+        if w.f.FormalizeKey == what and not w.f.FormalizeSkin then id = S.Homes.ElementOf(w.f.FormalizeDef) end
+    end
+    return T.OpenTab(id or "widgets", what)
+end

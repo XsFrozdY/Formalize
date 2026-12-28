@@ -3,7 +3,8 @@
 -- every step what the addon shows, so the Designer can draw it (Lua/LiveGame.cpp).
 --   arg = { addon folder, screen width, screen height }
 --   live_tick(seconds)      time passes
---   live_list()             -> { kind, l, t, w, h, alpha, r, g, b, what, turn, cl, ct, cr, cb, more, ... }, count
+--   live_list()             -> { frame, ... }, count, { frame, its count, its things, ... }, count: the frames shown, and
+--                              what those show that changed: { kind, l, t, w, h, alpha, r, g, b, what, turn, cl, ct, cr, cb, more, id, ... }
 --   live_errors()           -> text
 -- What only the game has (its icons, models and portraits) is drawn as a plain stand-in.
 local live_read, live_measure = live_read, live_measure   -- (the Designer's own helpers: not for the addon)
@@ -23,20 +24,56 @@ local function call(what, f, ...)
 end
 
 -------------------------------------------------------------------- objects
-local STRIDE = 16
-local version = 1            -- goes up whenever something moves: rectangles are worked out once per version
+local STRIDE = 17
 local order = 0
 local frames, byEvent, updaters = {}, {}, {}
 local M = {}                 -- the methods every object has
 local new
 
-local function touch() version = version + 1 end
+-- Where something is gets worked out once, and again only when it or something it hangs on has moved: `_deps` are those
+-- that hang on it. (Not known any more here means not known any more there: what isn't known needs no second telling.)
+-- Every frame also remembers whether anything it shows has changed since it was last listed (live_list): `changed`
+-- is told by everything that sets something to be seen.
+local todo, todos = {}, 0     -- frames that were shown, hidden, faded, raised, cut ...: what is in them is looked at again
+local function look(f)
+    if f._look or not f.kids then return end
+    f._look = true
+    todos = todos + 1
+    todo[todos] = f
+end
+local function changed(o)
+    if not o._region then o._same = false return end
+    if o.parent then o.parent._same = false end
+    if o._maskOf then for r in pairs(o._maskOf) do if r.parent then r.parent._same = false end end end
+end
+local function moved(o)
+    if not o._rok then return end
+    o._rok = false
+    if o._region or o.kind == "PlayerModel" then changed(o) end
+    if o.clips then look(o) end
+    if o._deps then for d in pairs(o._deps) do moved(d) end end
+end
+local function rescaled(o)
+    if not o._eok then return end
+    o._eok = false
+    moved(o)
+    if o.kids then
+        for i = 1, #o.kids do rescaled(o.kids[i]) end
+        for i = 1, #o.regions do rescaled(o.regions[i]) end
+    end
+end
+local function hangs(o, on)
+    if type(on) ~= "table" or on == o then return end
+    local d = on._deps
+    if not d then d = {} on._deps = d end
+    d[o] = true
+end
 local eff
 function eff(o)
-    if o.ev == version then return o.es end
+    if o._eok then return o.es end
     local p = o.parent
     local s = o.scale * (p and eff(p) or 1)
-    o.ev, o.es = version, s
+    o._eok, o.es = true, s
     return s
 end
 
@@ -59,7 +96,7 @@ end
 
 -- l, t, r, b on the screen (pixels, down from the top)
 local function rect(o)
-    if o.rv == version then return o.rl, o.rt, o.rr, o.rb end
+    if o._rok then return o.rl, o.rt, o.rr, o.rb end
     if o.busy then return 0, 0, 0, 0 end
     if o.root then return 0, 0, SW, SH end
     o.busy = true
@@ -97,7 +134,7 @@ local function rect(o)
         elseif y5 then t, b = y5 - h / 2, y5 + h / 2 else t, b = 0, h end
     end
     o.busy = nil
-    o.rv, o.rl, o.rt, o.rr, o.rb = version, l, t, r, b
+    o._rok, o.rl, o.rt, o.rr, o.rb = true, l, t, r, b
     return l, t, r, b
 end
 
@@ -111,8 +148,8 @@ local function tellShown(o, what)   -- OnShow / OnHide reach everything inside t
     for _, c in ipairs(o.kids or {}) do if not c.hidden then tellShown(c, what) end end
 end
 
-function M:Show() if self.hidden then self.hidden = false touch() if self.kids and shownUp(self) then tellShown(self, "OnShow") end end end
-function M:Hide() if not self.hidden then local was = self.kids and shownUp(self) self.hidden = true touch() if was then tellShown(self, "OnHide") end end end
+function M:Show() if self.hidden then self.hidden = false if self._region then changed(self) else look(self) end if self.kids and shownUp(self) then tellShown(self, "OnShow") end end end
+function M:Hide() if not self.hidden then local was = self.kids and shownUp(self) self.hidden = true if self._region then changed(self) else look(self) end if was then tellShown(self, "OnHide") end end end
 M.ShowBase, M.HideBase = M.Show, M.Hide
 function M:SetShown(v) if v then self:Show() else self:Hide() end end
 function M:IsShown() return not self.hidden end
@@ -123,14 +160,18 @@ function M:SetParent(p)
     if self.parent == p then return end
     local list = self.parent and (self.kids and self.parent.kids or self.parent.regions)
     if list then for i, c in ipairs(list) do if c == self then table.remove(list, i) break end end end
+    look(self)
+    if self._region then changed(self) end
     self.parent = p or false
+    if self._region and p and not p._on then look(p) elseif p and p.regions and #p.regions < 2 then look(p) end
+    if self._region then changed(self) end
     if p then local into = self.kids and p.kids or p.regions if into then into[#into + 1] = self end end
-    touch()
+    rescaled(self)
 end
 local function sized(o, w, h)
     if o.w == w and o.h == h then return end
     o.w, o.h = w, h
-    touch()
+    moved(o)
     if o.scripts and o.scripts.OnSizeChanged then script(o, "OnSizeChanged", w or 0, h or 0) end
 end
 function M:SetSize(w, h) sized(self, tonumber(w) or 0, tonumber(h) or tonumber(w) or 0) end
@@ -145,7 +186,7 @@ function M:GetRight() local _, _, r = rect(self) return r / eff(self) end
 function M:GetTop() local _, t = rect(self) return (SH - t) / eff(self) end
 function M:GetBottom() local _, _, _, b = rect(self) return (SH - b) / eff(self) end
 function M:GetCenter() local l, t, r, b = rect(self) local s = eff(self) return (l + r) / 2 / s, (SH - (t + b) / 2) / s end
-function M:ClearAllPoints() if #self.pts > 0 then self.pts = {} touch() end end
+function M:ClearAllPoints() if #self.pts > 0 then self.pts = {} moved(self) end end
 function M:SetPoint(point, a, b, c, d)
     point = tostring(point):upper()
     if not XPOS[point] then error("SetPoint: unknown point " .. point, 2) end
@@ -161,26 +202,29 @@ function M:SetPoint(point, a, b, c, d)
     for i, p in ipairs(self.pts) do
         if p[1] == point then
             if p[2] == rel and p[3] == to and p[4] == x and p[5] == y then return end
+            if p[2] ~= rel then hangs(self, rel) end
             self.pts[i] = { point, rel, to, x, y }
-            touch()
+            moved(self)
             return
         end
     end
     self.pts[#self.pts + 1] = { point, rel, to, x, y }
-    touch()
+    hangs(self, rel)
+    moved(self)
 end
 function M:SetAllPoints(to)
     if type(to) == "string" then to = G[to] end
     to = to or self.parent
     self.pts = { { "TOPLEFT", to, "TOPLEFT", 0, 0 }, { "BOTTOMRIGHT", to, "BOTTOMRIGHT", 0, 0 } }
-    touch()
+    hangs(self, to)
+    moved(self)
 end
 function M:GetNumPoints() return #self.pts end
 function M:GetPoint(i) local p = self.pts[type(i) == "number" and i or 1] if p then return p[1], p[2], p[3], p[4], p[5] end end
-function M:SetScale(s) s = tonumber(s) or 1 if s <= 0 then error("SetScale: the scale must be above 0", 2) end if self.scale ~= s then self.scale = s touch() end end
+function M:SetScale(s) s = tonumber(s) or 1 if s <= 0 then error("SetScale: the scale must be above 0", 2) end if self.scale ~= s then self.scale = s rescaled(self) end end
 function M:GetScale() return self.scale or 1 end
 function M:GetEffectiveScale() return eff(self) end
-function M:SetAlpha(a) self.alpha = math.max(0, math.min(1, tonumber(a) or 1)) end
+function M:SetAlpha(a) a = math.max(0, math.min(1, tonumber(a) or 1)) if self.alpha ~= a then self.alpha = a if self._region then changed(self) else look(self) end end end
 function M:GetAlpha() return self.alpha or 1 end
 function M:GetEffectiveAlpha() local a, o = 1, self while o do a = a * (o.alpha or 1) o = o.parent end return a end
 function M:GetObjectType() return self.kind end
@@ -203,10 +247,11 @@ local function lineEnd(self, k, point, rel, x, y)
     if not XPOS[point] then error("a line's end: unknown point " .. point, 3) end
     if type(rel) == "string" then rel = G[rel] end
     self[k] = { point, rel or self.parent, tonumber(x) or 0, tonumber(y) or 0 }
+    changed(self)
 end
 function M:SetStartPoint(point, rel, x, y) lineEnd(self, "from", point, rel, x, y) end
 function M:SetEndPoint(point, rel, x, y) lineEnd(self, "to", point, rel, x, y) end
-function M:SetThickness(v) self.thick = tonumber(v) or 1 end
+function M:SetThickness(v) self.thick = tonumber(v) or 1 changed(self) end
 function M:GetThickness() return self.thick or 1 end
 function M:CreateFontString(name, layer) local t = new("FontString", name, self, layer or "OVERLAY") t.isText = true return t end
 function M:GetRegions() return unpack(self.regions or {}) end
@@ -216,17 +261,18 @@ function M:GetNumChildren() return #(self.kids or {}) end
 local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
 local LAYER = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 5 }
 function M:GetFrameStrata() local o = self while o do if o.strata then return o.strata end o = o.parent end return "MEDIUM" end
-function M:SetFrameStrata(s) self.strata = STRATA[s] and s or "MEDIUM" end
+function M:SetFrameStrata(s) self.strata = STRATA[s] and s or "MEDIUM" look(self) end
 function M:GetFrameLevel() return self.level or 1 end
 function M:SetFrameLevel(l)
     l = math.max(0, math.floor(tonumber(l) or 0))
     local d = l - (self.level or 1)
     if d == 0 then return end
     self.level = l
+    look(self)
     for _, c in ipairs(self.kids or {}) do c:SetFrameLevel((c.level or 1) + d) end   -- (what is inside moves along)
 end
 function M:Raise() self:SetFrameLevel((self.level or 1) + 20) end
-function M:SetClipsChildren(v) self.clips = v and true or false end
+function M:SetClipsChildren(v) self.clips = v and true or false look(self) end
 function M:SetScript(w, f)
     self.scripts[w] = f
     if w == "OnUpdate" then updaters[self] = f and true or nil end
@@ -245,9 +291,10 @@ function M:SetID(v) self.id = v end
 function M:GetID() return self.id or 0 end
 
 -- pictures
-function M:SetSVG(file) self.what, self.file = "svg", tostring(file) return true end
+function M:SetSVG(file) file = tostring(file) if self.what ~= "svg" or self.file ~= file then self.what, self.file = "svg", file changed(self) end return true end
 function M:HasSVG() return self.what == "svg" end
 function M:SetTexture(t, ...)
+    changed(self)
     if t == nil then self.what = false self.file = false return true end
     self.file = t
     local s = type(t) == "string" and t:lower() or ""
@@ -256,36 +303,42 @@ function M:SetTexture(t, ...)
     return true
 end
 function M:GetTexture() return self.file or nil end
-function M:SetAtlas(a) self.what, self.file = false, a return true end
+function M:SetAtlas(a) self.what, self.file = false, a changed(self) return true end
 function M:GetAtlas() return not self.what and self.file or nil end
-function M:SetColorTexture(r, g, b, a) self.what, self.cr, self.cg, self.cb, self.ca = "color", r or 1, g or 1, b or 1, a or 1 end
-function M:SetVertexColor(r, g, b, a) self.vr, self.vg, self.vb, self.va = r or 1, g or 1, b or 1, a or 1 end
+function M:SetColorTexture(r, g, b, a) self.what, self.cr, self.cg, self.cb, self.ca = "color", r or 1, g or 1, b or 1, a or 1 changed(self) end
+local function coloured(self, r, g, b, a)
+    r, g, b, a = r or 1, g or 1, b or 1, a or 1
+    if self.vr == r and self.vg == g and self.vb == b and self.va == a then return end
+    self.vr, self.vg, self.vb, self.va = r, g, b, a
+    changed(self)
+end
+function M:SetVertexColor(r, g, b, a) coloured(self, r, g, b, a) end
 function M:GetVertexColor() return self.vr or 1, self.vg or 1, self.vb or 1, self.va or 1 end
-function M:SetRotation(a, o) self.turn = tonumber(a) or 0 if type(o) == "table" then self.tx, self.ty = o.x or 0.5, o.y or 0.5 end end
+function M:SetRotation(a, o) a = tonumber(a) or 0 if self.turn ~= a then self.turn = a changed(self) end if type(o) == "table" then self.tx, self.ty = o.x or 0.5, o.y or 0.5 end end
 function M:GetRotation() return self.turn or 0 end
-function M:SetBlendMode(m) self.blend = m end
+function M:SetBlendMode(m) if self.blend ~= m then self.blend = m changed(self) end end
 function M:GetBlendMode() return self.blend or "BLEND" end
 function M:SetDesaturated() end
-function M:SetDrawLayer(l, sub) self.layer, self.sub = l or self.layer, sub or 0 end
+function M:SetDrawLayer(l, sub) self.layer, self.sub = l or self.layer, sub or 0 changed(self) end
 function M:GetDrawLayer() return self.layer or "ARTWORK", self.sub or 0 end
-function M:AddMaskTexture(m) self.mask = m end
-function M:RemoveMaskTexture() self.mask = false end
+function M:AddMaskTexture(m) self.mask = m if type(m) == "table" then m._maskOf = m._maskOf or {} m._maskOf[self] = true end changed(self) end
+function M:RemoveMaskTexture() self.mask = false changed(self) end
 function M:GetNumMaskTextures() return self.mask and 1 or 0 end
 
 -- texts
-function M:SetText(t) if self.isText then local v = t == nil and "" or tostring(t) if v ~= self.text then self.text = v if (self.w or 0) == 0 or (self.h or 0) == 0 then touch() end end
+function M:SetText(t) if self.isText then local v = t == nil and "" or tostring(t) if v ~= self.text then self.text = v changed(self) if (self.w or 0) == 0 or (self.h or 0) == 0 then moved(self) end end
     else self.text = t if self.label or self.kind == "Button" then self:GetFontString():SetText(t) end end end
 function M:SetFormattedText(f, ...) self:SetText(f:format(...)) end
 function M:GetText() return self.text end
 function M:GetFontString() if not self.label then self.label = self:CreateFontString() self.label:SetPoint("CENTER") end return self.label end
-function M:SetFont(file, size, flags) self.fontFile, self.fontSize, self.fontFlags = file, tonumber(size) or 12, flags or "" touch() return true end
+function M:SetFont(file, size, flags) self.fontFile, self.fontSize, self.fontFlags = file, tonumber(size) or 12, flags or "" self._moreOf = false changed(self) moved(self) return true end
 function M:GetFont() return self.fontFile or "Fonts\\FRIZQT__.TTF", self.fontSize or 12, self.fontFlags or "" end
 function M:SetFontObject() end
-function M:SetTextColor(r, g, b, a) self.vr, self.vg, self.vb, self.va = r or 1, g or 1, b or 1, a or 1 end
+function M:SetTextColor(r, g, b, a) coloured(self, r, g, b, a) end
 function M:GetTextColor() return self.vr or 1, self.vg or 1, self.vb or 1, self.va or 1 end
-function M:SetJustifyH(v) self.jh = v end
+function M:SetJustifyH(v) self.jh = v self._moreOf = false changed(self) end
 function M:GetJustifyH() return self.jh or "CENTER" end
-function M:SetJustifyV(v) self.jv = v end
+function M:SetJustifyV(v) self.jv = v self._moreOf = false changed(self) end
 function M:SetWordWrap(v) self.wrap = v end
 function M:GetStringWidth() return (textSize(self)) end
 M.GetUnboundedStringWidth, M.GetWrappedWidth, M.GetTextWidth = M.GetStringWidth, M.GetStringWidth, function(self) return self.isText and (textSize(self)) or (textSize(self:GetFontString())) end
@@ -294,13 +347,13 @@ function M:GetLineHeight() return (self.fontSize or 12) * 1.2 end
 function M:GetNumLines() return 1 end
 
 -- status bars, sliders and checks
-function M:SetMinMaxValues(a, b) a, b = tonumber(a) or 0, tonumber(b) or 1 if a ~= self.min or b ~= self.max then self.min, self.max = a, b touch() end end
+function M:SetMinMaxValues(a, b) a, b = tonumber(a) or 0, tonumber(b) or 1 if a ~= self.min or b ~= self.max then self.min, self.max = a, b if self.fillTex then moved(self.fillTex) end end end
 function M:GetMinMaxValues() return self.min or 0, self.max or 1 end
-function M:SetValue(v) v = tonumber(v) or 0 if v ~= self.value then self.value = v touch() script(self, "OnValueChanged", v) end end
+function M:SetValue(v) v = tonumber(v) or 0 if v ~= self.value then self.value = v if self.fillTex then moved(self.fillTex) end script(self, "OnValueChanged", v) end end
 function M:GetValue() return self.value or 0 end
-function M:SetOrientation(o) self.orient = o touch() end
+function M:SetOrientation(o) self.orient = o if self.fillTex then moved(self.fillTex) end end
 function M:GetOrientation() return self.orient or "HORIZONTAL" end
-function M:SetReverseFill(v) self.reverse = v and true or false touch() end
+function M:SetReverseFill(v) self.reverse = v and true or false if self.fillTex then moved(self.fillTex) end end
 function M:GetReverseFill() return self.reverse or false end
 function M:SetStatusBarTexture(t)
     local tex = self:GetStatusBarTexture()
@@ -309,7 +362,7 @@ function M:SetStatusBarTexture(t)
     return true
 end
 function M:GetStatusBarTexture()
-    if not self.fillTex then self.fillTex = new("Texture", nil, self, "ARTWORK") self.fillTex.fillOf = self end
+    if not self.fillTex then self.fillTex = new("Texture", nil, self, "ARTWORK") self.fillTex.fillOf = self hangs(self.fillTex, self) end
     return self.fillTex
 end
 function M:SetStatusBarColor(r, g, b, a) self:GetStatusBarTexture():SetVertexColor(r, g, b, a) end
@@ -330,7 +383,7 @@ for _, n in ipairs({ "Normal", "Highlight", "Pushed", "Checked", "Disabled" }) d
         return self["tex" .. n]
     end
 end
-function M:SetScrollChild(c) self.scrollChild = c if type(c) == "table" then c:SetParent(self) if #c.pts == 0 then c:SetPoint("TOPLEFT", self) end end self.clips = true end
+function M:SetScrollChild(c) self.scrollChild = c if type(c) == "table" then c:SetParent(self) if #c.pts == 0 then c:SetPoint("TOPLEFT", self) end end self.clips = true look(self) end
 function M:GetScrollChild() return self.scrollChild end
 function M:CreateAnimationGroup() return new("AnimationGroup", nil, self) end
 function M:CreateAnimation(k) return new(k or "Animation", nil, self) end
@@ -369,8 +422,10 @@ function new(kind, name, parent, layer, sub)
     local o = { kind = kind, name = name, pts = {}, order = order, layer = layer or "ARTWORK", sub = tonumber(sub) or 0,
         -- (set from the start: asking for a field that isn't there is slow)
         hidden = false, busy = false, root = false, fillOf = false, isText = false, isMask = false, clips = false, strata = false, what = false, mask = false, from = false, to = false,
-        parent = false, scale = 1, alpha = 1, w = 0, h = 0, rv = 0, ev = 0, turn = 0, vr = 1, vg = 1, vb = 1, va = 1, file = false, blend = false, scripts = false }
+        parent = false, scale = 1, alpha = 1, w = 0, h = 0, _rok = false, _eok = false, _region = true, _same = false, _look = false, _on = false, _key = false, _oa = 1, _oc = false, _os = false, _maskOf = false, _a = false, _c1 = 0, _c2 = 0, _c3 = 0, _c4 = 0, _out = false, _n = 0, _deps = false, fillTex = false, _plainOf = false, _plainText = false, _moreOf = false, _more = false, turn = 0, vr = 1, vg = 1, vb = 1, va = 1, file = false, blend = false, scripts = false }
+    o._region = true
     if FRAMELIKE[kind] == nil and layer == nil then
+        o._region = false
         o.kids, o.regions, o.scripts = {}, {}, {}
         o.level = parent and (parent.level or 1) + 1 or 1
     end
@@ -386,12 +441,14 @@ UIParent.root = true
 WorldFrame = new("Frame", "WorldFrame")
 WorldFrame.root = true
 UIParent.w, UIParent.h, UIParent.level = SW, SH, 0
+look(UIParent)
 function CreateFrame(kind, name, parent, template)
     if type(parent) == "string" then parent = G[parent] end
     if name and parent and parent.name then name = name:gsub("%$parent", parent.name) end
     local f = new(kind or "Frame", name, parent)
     f.template = template
     if kind == "Cooldown" then f.hidden = false end
+    look(f)
     frames[#frames + 1] = f
     return f
 end
@@ -566,7 +623,7 @@ function IsCurrentAction() return false end
 function GetSpellInfo() return "Frostbolt", nil, 135846, 2500, 0, 30, 116 end
 function GetSpellTexture() return 135846 end
 function GetInventoryItemTexture() return 135005 end
-function SetPortraitTexture(t) t.what = "portrait" end
+function SetPortraitTexture(t) if t.what ~= "portrait" then t.what = "portrait" changed(t) end end
 
 -- macro conditions, as far as the addon asks: [group:raid], [combat], [@party1,exists], ...
 local function holds(c)
@@ -818,7 +875,8 @@ function live_tick(dt)
 end
 
 -------------------------------------------------------------------- what is on the screen
-local out, n = {}, 0
+local out, n = {}, 0        -- (of one frame)
+local byKey, sorted, stale = {}, {}, true   -- the frames that are seen, by their place in the drawing order (the frame's own number is in it)
 local function put(kind, o, alpha, clip, what, more)
     local l, t, r, b, turn
     if o.from and o.to then   -- a line: a box as long as it is, turned about its middle
@@ -843,7 +901,7 @@ local function put(kind, o, alpha, clip, what, more)
     local k = n * STRIDE
     out[k + 1], out[k + 2], out[k + 3], out[k + 4], out[k + 5], out[k + 6] = kind, l, t, r - l, b - t, alpha
     out[k + 7], out[k + 8], out[k + 9], out[k + 10], out[k + 11] = vr, vg, vb, what or "", turn or o.turn or 0
-    out[k + 12], out[k + 13], out[k + 14], out[k + 15], out[k + 16] = clip[1], clip[2], clip[3], clip[4], more or ""
+    out[k + 12], out[k + 13], out[k + 14], out[k + 15], out[k + 16], out[k + 17] = clip[1], clip[2], clip[3], clip[4], more or "", o.order
     n = n + 1
 end
 local function byLayer(a, b)
@@ -852,45 +910,86 @@ local function byLayer(a, b)
     if a.sub ~= b.sub then return a.sub < b.sub end
     return a.order < b.order
 end
-function live_list()
-    n = 0
-    local list, by = {}, {}   -- sort keys (plain numbers sort far quicker than tables), and what they stand for
-    local function walk(f, alpha, clip, strata)
-        if f.hidden then return end
-        alpha = alpha * (f.alpha or 1)
-        if alpha < 0.004 then return end
-        strata = f.strata or strata
-        if f.clips then
-            local l, t, r, b = rect(f)
-            clip = { math.max(l, clip[1]), math.max(t, clip[2]), math.min(r, clip[3]), math.min(b, clip[4]) }
-            if clip[3] - clip[1] < 0.05 or clip[4] - clip[2] < 0.05 then return end
-        end
-        if #f.regions > 0 or f.kind == "PlayerModel" then
-            local key = ((STRATA[strata] or 3) * 65536 + (f.level or 1)) * 4194304 + f.order
-            list[#list + 1] = key
-            by[key] = { f, alpha, clip }
-        end
-        for _, c in ipairs(f.kids) do walk(c, alpha, clip, strata) end
+-- Which frames are seen, how see-through and cut off by what: kept for every frame (_on, _oa, _oc, _os = what it hands
+-- on to those inside it), and looked at again only from a frame downwards that `look` was told of.
+local SCREEN = { 0, 0, SW, SH }
+local drop, walk
+function drop(f)
+    if not f._on then return end
+    f._on = false
+    if f._key then byKey[f._key] = nil f._key = false stale = true end
+    local kids = f.kids
+    for i = 1, #kids do drop(kids[i]) end
+end
+function walk(f, alpha, clip, strata)
+    f._look = false
+    if f.hidden then return drop(f) end
+    alpha = alpha * (f.alpha or 1)
+    if alpha < 0.004 then return drop(f) end
+    strata = f.strata or strata
+    if f.clips then
+        local l, t, r, b = rect(f)
+        clip = { math.max(l, clip[1]), math.max(t, clip[2]), math.min(r, clip[3]), math.min(b, clip[4]) }
+        if clip[3] - clip[1] < 0.05 or clip[4] - clip[2] < 0.05 then return drop(f) end
     end
-    local all = { 0, 0, SW, SH }
-    walk(UIParent, 1, all, "MEDIUM")
-    for _, f in ipairs(frames) do if not f.parent then walk(f, 1, all, "MEDIUM") end end
-    table.sort(list)
+    f._on, f._oa, f._oc, f._os = true, alpha, clip, strata
+    local key = (#f.regions > 0 or f.kind == "PlayerModel") and ((STRATA[strata] or 3) * 65536 + (f.level or 1)) * 4194304 + f.order
+    if f._key ~= key then
+        if f._key then byKey[f._key] = nil end
+        if key then byKey[key] = f end
+        f._key, stale = key, true
+    end
+    local kids = f.kids
+    for i = 1, #kids do walk(kids[i], alpha, clip, strata) end
+end
+-- Only what changed is told again: shown = the frames there are, from the lowest up; new = { frame, count, its things, ... }.
+function live_list()
+    local shown, new, news = {}, {}, 0
+    for i = 1, todos do
+        local f = todo[i]
+        todo[i] = nil
+        if f._look then
+            local p = f.parent
+            if not p then walk(f, 1, SCREEN, "MEDIUM") elseif p._on then walk(f, p._oa, p._oc, p._os) else drop(f) f._look = false end
+        end
+    end
+    todos = 0
+    if stale then
+        stale, sorted = false, {}
+        for key in pairs(byKey) do sorted[#sorted + 1] = key end
+        table.sort(sorted)
+    end
+    local list = sorted
     for i = 1, #list do
-        local e = by[list[i]]
-        local f, alpha, clip = e[1], e[2], e[3]
+        local f = byKey[list[i]]
+        local alpha, clip = f._oa, f._oc
+        shown[i] = f.order
+        if not (f._same and f._a == alpha and f._c1 == clip[1] and f._c2 == clip[2] and f._c3 == clip[3] and f._c4 == clip[4]) then
+        f._a, f._c1, f._c2, f._c3, f._c4 = alpha, clip[1], clip[2], clip[3], clip[4]
+        f._same = true
+        out, n = f._out or {}, 0
+        f._out = out
         if f.kind == "PlayerModel" then put("model", f, alpha, clip) end
         local regions = f.regions
         if not f.sorted or f.sorted ~= #regions then table.sort(regions, byLayer) f.sorted = #regions end
-        for _, o in ipairs(regions) do
+        for r = 1, #regions do
+            local o = regions[r]
             if not o.hidden and not o.isMask and o.layer ~= "HIGHLIGHT" then
+                if o.from then f._same = false end   -- (a line hangs on two others: looked at every time)
                 local a = alpha * (o.alpha or 1) * (o.va or 1) * (o.what == "color" and o.ca or 1)
                 if a >= 0.004 then
                     if o.isText then
-                        local text = plain(o.text)
+                        local raw = o.text or ""
+                        if o._plainOf ~= raw then o._plainOf, o._plainText = raw, plain(raw) end
+                        local text = o._plainText
                         if text ~= "" then
+                            local s = (o.fontSize or 12) * eff(o)
+                            if o._moreOf ~= s then
+                            o._moreOf = s
                             local flags = (o.fontFlags or ""):find("THICK") and "T" or (o.fontFlags or ""):find("OUTLINE") and "O" or "-"
-                            put("text", o, a, clip, text, ("%.3f;%s;%s;%s"):format((o.fontSize or 12) * eff(o), (o.jh or "CENTER"):sub(1, 1), (o.jv or "MIDDLE"):sub(1, 1), flags))
+                            o._more = ("%.3f;%s;%s;%s"):format(s, (o.jh or "CENTER"):sub(1, 1), (o.jv or "MIDDLE"):sub(1, 1), flags)
+                            end
+                            put("text", o, a, clip, text, o._more)
                         end
                     elseif o.what then
                         local mask = o.mask and not o.mask.hidden and tostring(o.mask.file or "") or ""
@@ -899,8 +998,11 @@ function live_list()
                 end
             end
         end
+        new[news + 1], new[news + 2], new[news + 3] = f.order, n, out
+        news = news + 3
+        end
     end
-    return out, n
+    return shown, #list, new, news
 end
 function live_errors() return table.concat(errors, "\n") end
 function live_state() return combat, cast ~= nil, units.player.hp / units.player.max end

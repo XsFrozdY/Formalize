@@ -1,6 +1,7 @@
--- Formalize: the three tabs of the settings window, UI, Widgets and Components, drawn in any box:
+-- Formalize: the tabs of the settings window (UI, Widgets, Components, and one for every element in use: Damage
+-- Meters, Unit Frames, Chat, ...; Homes.lua), drawn in any box:
 -- in the plain window (/formalize settings), or in a designed Settings Window, in a list control
--- bound to "ui", "widgets" or "components" (or "tabs" for all three).
+-- bound to "ui", "widgets" or "components" (or "tabs" for all). There the elements' tabs stand over the Widgets.
 --   UI           the design in use, its layout and its own settings, and the whole game's
 --   Widgets      left the Widgets and Windows on screen, right the settings of the one picked
 --   Components   left the Widgets with their parts, right the settings of the part picked
@@ -450,26 +451,56 @@ function T.New(host, w, h, kit, only)
     pane.kit, pane.tab, pane.only = kit, only or "ui", only
     pane.pool, pane.rows, pane.items, pane.listRows, pane.find = {}, {}, {}, {}, ""
     local top = 0
-    if not only then
-        pane.tabs = {}
-        local bw = math.floor((w - 8) / 3)
-        for i, t in ipairs(T.TABS) do
-            local b = T.Button(pane, t.label, bw, 28, kit)
-            b:SetPoint("TOPLEFT", (i - 1) * (bw + 4), 0)
-            b.on = Line(b, 0.35, 0.82, 0.84, 1)
-            b.on:SetPoint("BOTTOMLEFT")
-            b.on:SetPoint("BOTTOMRIGHT")
-            b.on:SetHeight(2)
-            b:SetScript("OnClick", function() pane.Select(t.id) end)
-            pane.tabs[t.id] = b
+    pane.tabs = {}
+    local function tabButton(t)
+        local b = pane.tabs[t.id]
+        if b then return b end
+        b = T.Button(pane, t.label, 60, 24, kit)
+        b.on = Line(b, 0.35, 0.82, 0.84, 1)
+        b.on:SetPoint("BOTTOMLEFT")
+        b.on:SetPoint("BOTTOMRIGHT")
+        b.on:SetHeight(2)
+        b:SetScript("OnClick", function() pane.Select(t.id) end)
+        pane.tabs[t.id] = b
+        return b
+    end
+    -- The tab buttons: the three first, then the elements in use, as many to a row as fit.
+    local function layTabs()
+        local rows = {}
+        if not only then rows[1] = T.TABS end
+        if not only or only == "widgets" then
+            local list = S.Homes.Elements()
+            if only and #list > 0 then table.insert(list, 1, { id = "widgets", label = "All Widgets" }) end
+            local per = math.max(1, math.floor((w + 4) / 118))
+            local lines = math.ceil(#list / per)
+            per = lines > 0 and math.ceil(#list / lines) or per
+            for i, t in ipairs(list) do
+                local at = #rows + ((i - 1) % per == 0 and 1 or 0)
+                rows[at] = rows[at] or {}
+                table.insert(rows[at], t)
+            end
+            pane.perRow = per
         end
-        top = 36
+        for _, b in pairs(pane.tabs) do b:Hide() end
+        top = 0
+        for r, row in ipairs(rows) do
+            local n = (not only and r == 1) and #row or pane.perRow
+            local bw = math.floor((w - 4 * (n - 1)) / n)
+            for i, t in ipairs(row) do
+                local b = tabButton(t)
+                b:SetSize(bw, 24)
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", (i - 1) * (bw + 4), -top)
+                b.on:SetShown(t.id == pane.tab)
+                b:Show()
+            end
+            top = top + 28
+        end
+        if top > 0 then top = top + 4 end
     end
     local listW = math.floor(math.max(120, math.min(230, w * 0.32)))
     -- left: search, then the list
     pane.left = CreateFrame("Frame", nil, pane)
-    pane.left:SetPoint("TOPLEFT", 0, -top)
-    pane.left:SetSize(listW, h - top)
     T.Art(pane.left, "inset", kit, 0.05, 0.065, 0.08)
     local search = CreateFrame("EditBox", nil, pane.left)
     search:SetPoint("TOPLEFT", 6, -6)
@@ -491,8 +522,7 @@ function T.New(host, w, h, kit, only)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     pane.list, pane.listContent = Scroll(pane.left, kit)
     pane.list:SetPoint("TOPLEFT", 2, -34)
-    pane.list.w, pane.list.h = listW - 4, h - top - 38
-    pane.list:SetSize(pane.list.w, pane.list.h)
+    pane.list.w, pane.list.h = listW - 4, 1
     pane.listContent:SetWidth(pane.list.w)
     -- right: its name, then its settings
     pane.right = CreateFrame("Frame", nil, pane)
@@ -506,7 +536,13 @@ function T.New(host, w, h, kit, only)
     pane.scroll, pane.content = Scroll(pane.right, kit)
 
     local function lay()
-        local list = pane.tab ~= "ui"
+        layTabs()
+        local list = pane.tab == "widgets" or pane.tab == "components"
+        pane.left:ClearAllPoints()
+        pane.left:SetPoint("TOPLEFT", 0, -top)
+        pane.left:SetSize(listW, h - top)
+        pane.list.h = h - top - 38
+        pane.list:SetSize(pane.list.w, pane.list.h)
         local rw = list and (w - listW - 8) or w
         pane.left:SetShown(list)
         pane.right:ClearAllPoints()
@@ -526,11 +562,18 @@ function T.New(host, w, h, kit, only)
     -- The list and the settings, made again from what is in use now.
     function pane.Show()
         K.CloseMenu()
-        for id, b in pairs(pane.tabs or {}) do b.on:SetShown(id == pane.tab) end
+        local el = S.Homes.Element(pane.tab)
+        if el then   -- (its last one may have gone with another design)
+            local there = false
+            for _, e in ipairs(S.Homes.Elements()) do there = there or e == el end
+            if not there then pane.tab, el = only or "ui", nil end
+        end
         lay()
         pane.target, pane.make = nil, nil
         if pane.tab == "ui" then
             pane.make = S.Homes.UiItems
+        elseif el then
+            pane.make = function() return S.Homes.ElementItems(el.id, pane.widget) end
         else
             local first, found
             for _, e in ipairs(S.Homes.Widgets()) do
@@ -559,7 +602,7 @@ function T.New(host, w, h, kit, only)
         T.Mark(pane:IsVisible() and pane.target or nil)
     end
     function pane.Select(tab, widget, part)
-        if pane.only then tab = pane.only end
+        if pane.only and not (pane.only == "widgets" and S.Homes.Element(tab)) then tab = pane.only end
         local same = pane.tab == tab and widget == nil
         pane.tab = tab
         if widget then pane.widget, pane.part = widget, part end

@@ -40,6 +40,8 @@ struct SelfTestAccess {
     }
     // Middle of a Structure row, and of its eye, in panel DIPs.
     static bool Row(StructurePanel& t, const std::string& name, Vec2& mid, Vec2& eye) {
+        t.BuildRows();   // (scrolled to it, as somebody would)
+        for (size_t i = 0; i < t.rows_.size(); ++i) if (t.rows_[i].node->name == name) { t.ScrollTo((int)i); t.BuildRows(); break; }
         for (auto& r : t.rows_) if (r.node->name == name) {
             double cy = (r.r.t + r.r.b) / 2;
             mid = { r.r.l + 6 + r.depth * 16 + 70, cy };

@@ -74,14 +74,17 @@ void AddCanvasSteps() {
                       app().doc.screen.width == w0 * 2;
         app().Undo();
         bool back = std::fabs(app().doc.Find(id)->shape->Bounds().l - before.l) < 0.01 && app().doc.screen.res == 1080;
+        const bool fit = app().opt.fitPage;
+        app().opt.fitPage = false;   // (with it on the UI follows: SelfTestFit.cpp)
         g_menuTestPick = "21:9 (43:18)";
         ClickHit(c, aspId);
+        app().opt.fitPage = fit;
         Rect same = app().doc.Find(id)->shape->Bounds();
         bool widened = app().doc.screen.height == h0 && app().doc.screen.width == 2580 && std::fabs(same.l - before.l) < 0.01 && std::fabs(same.W() - before.W()) < 0.01;
         app().Undo();
         Check(scaled && back, "Changing the resolution scales the whole design (one undo step)",
               FormatNumber(before.l, 2) + " " + FormatNumber(before.W(), 2) + " -> " + FormatNumber(after.l, 2) + " " + FormatNumber(after.W(), 2) + (back ? "" : ", not back"));
-        Check(widened && app().doc.screen.width == w0, "Changing the aspect only widens or narrows the bounds",
+        Check(widened && app().doc.screen.width == w0, "Changing the aspect only widens or narrows the bounds while \"Fit the UI to the aspect ratio\" is off",
               std::to_string(app().doc.screen.width) + "x" + std::to_string(app().doc.screen.height));
     });
 

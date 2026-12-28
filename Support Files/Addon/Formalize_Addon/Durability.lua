@@ -1,7 +1,8 @@
 -- Formalize: durability (checklist 4.23). Native: works without any design.
 --   * instead of the game's armour figure, a small bar per gear slot (head ... ranged) under the
 --     minimap, green > yellow > red, shown while anything is at 50 % or less (or always, with
---     durability.always); the game's figure is made see-through (nothing else about it changes)
+--     durability.always); the game's figure is made see-through (nothing else about it changes). A worn part
+--     has its item's icon under its bar, never on it
 --   * the same thin bar along the bottom of each slot on the character sheet
 --   * a repair reminder in chat when the worst item drops to 25 % (once per drop) and at a vendor
 --     that repairs when auto-repair is off ("Repair all: 1g 20s")
@@ -26,6 +27,53 @@ end
 
 D.SLOTS = { { 1, "Head" }, { 3, "Shoulder" }, { 5, "Chest" }, { 6, "Waist" }, { 7, "Legs" }, { 8, "Feet" },
     { 9, "Wrist" }, { 10, "Hands" }, { 16, "MainHand" }, { 17, "SecondaryHand" }, { 18, "Ranged" } }
+D.NAMES = { Head = "Head", Shoulder = "Shoulders", Chest = "Chest", Waist = "Waist", Legs = "Legs", Feet = "Feet",
+    Wrist = "Wrists", Hands = "Hands", MainHand = "Main hand", SecondaryHand = "Off hand", Ranged = "Ranged" }
+
+-- The picture of a slot: the item worn there, or the empty slot's own.
+function D.Icon(slot)
+    local tex = Call(GetInventoryItemTexture, "player", slot)
+    if tex then return tex end
+    for _, s in ipairs(D.SLOTS) do
+        if s[1] == slot then local _, empty = Call(GetInventorySlotInfo, s[2] .. "Slot"); return empty end
+    end
+end
+
+-- Where a row of bars and icons goes in w x h: a list of { slot, frac, bar = { x, y, w, h }, icon = { x, y, size } or nil }
+-- (x, y from the bottom left). Each worn part (below 100 %) has its icon beside its bar, under it or to the left,
+-- whichever leaves the larger icon. Where all of them would leave no room for icons, only the worn parts are there.
+D.MIN_ICON = 10
+function D.Arrange(fr, w, h)
+    local all, worn = {}, {}
+    for _, s in ipairs(D.SLOTS) do
+        local f = fr[s[1]]
+        if f then all[#all + 1] = { slot = s[1], frac = f }; if f < 1 then worn[#worn + 1] = all[#all] end end
+    end
+    local gap
+    local function size(list)
+        gap = math.min(2, 0.15 * w / math.max(1, #list))
+        local cw = (w - gap * (#list - 1)) / math.max(1, #list)
+        local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
+        if under >= beside then return under, false, cw end
+        return beside, true, cw
+    end
+    local list = all
+    local icon, side, cw = size(list)
+    if #worn > 0 and #worn < #all and icon < D.MIN_ICON then list = worn; icon, side, cw = size(list) end
+    for i, e in ipairs(list) do
+        local x = (i - 1) * (cw + gap)
+        local has = e.frac < 1
+        if #worn == 0 then e.bar = { x, 0, cw, h }
+        elseif side then
+            e.bar = { x + cw * 0.6, 0, cw * 0.4, h }
+            if has then e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon } end
+        else
+            e.bar = { x, icon + 1, cw, h - icon - 1 }
+            if has then e.icon = { x + (cw - icon) / 2, 0, icon } end
+        end
+    end
+    return list
+end
 
 -- { [slot] = fraction 0-1 } for items that have durability, and the worst fraction.
 function D.Read()
@@ -50,18 +98,24 @@ end
 
 -------------------------------------------------------------------- the panel
 local panel = CreateFrame("Frame", "FormalizeDurability", UIParent)
-panel:SetSize(#D.SLOTS * 7 + 8, 26)
+local COL = 16   -- a part's column: its bar, and under it the icon
+panel:SetSize(#D.SLOTS * COL + 6, 42)
 panel:SetPoint("TOPRIGHT", Minimap or UIParent, "BOTTOMRIGHT", 0, -34)
 panel.bars = {}
 for i, s in ipairs(D.SLOTS) do
     local bg = panel:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(5, 20)
-    bg:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 4 + (i - 1) * 7, 3)
+    bg:SetSize(6, 20)
+    bg:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 8 + (i - 1) * COL, 19)
     bg:SetColorTexture(0, 0, 0, 0.6)
     local fill = panel:CreateTexture(nil, "ARTWORK")
-    fill:SetWidth(5)
+    fill:SetWidth(6)
     fill:SetPoint("BOTTOM", bg, "BOTTOM")
-    panel.bars[s[1]] = { bg = bg, fill = fill }
+    local icon = panel:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(14, 14)
+    icon:SetPoint("TOP", bg, "BOTTOM", 0, -2)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:Hide()
+    panel.bars[s[1]] = { bg = bg, fill = fill, icon = icon }
 end
 panel:Hide()
 D.panel = panel
@@ -93,9 +147,13 @@ function D.Update()
             bar.fill:SetHeight(math.max(1, 20 * f))
             bar.fill:SetColorTexture(D.RGB(f))
             bar.fill:Show(); bar.bg:Show()
+            bar.bg:SetAlpha(1)
         else
             bar.fill:Hide(); bar.bg:SetAlpha(0.25)
         end
+        local picture = f and f < 1 and D.Icon(s[1])
+        if picture then bar.icon:SetTexture(picture) end
+        bar.icon:SetShown(picture and true or false)
         local sb = on and SheetBar(s[2])
         if sb then
             if f and f < 1 then
@@ -110,7 +168,15 @@ function D.Update()
     panel:SetShown(D.shown)
     -- the reminder: once each time the worst item drops to 25 %
     if on and worst <= 0.25 and D.lastWorst > 0.25 then
-        S.Print(("Your gear is at %d%%: repair soon."):format(math.floor(worst * 100 + 0.5)))
+        local parts = {}
+        for _, s in ipairs(D.SLOTS) do
+            local f = fr[s[1]]
+            if f and f <= 0.25 then
+                local picture = D.Icon(s[1])
+                parts[#parts + 1] = (picture and ("|T%s:14|t "):format(tostring(picture)) or "") .. D.NAMES[s[2]] .. (" %d%%"):format(math.floor(f * 100 + 0.5))
+            end
+        end
+        S.Print(("Your gear is at %d%%: repair soon. "):format(math.floor(worst * 100 + 0.5)) .. table.concat(parts, ", "))
         D.reminded = worst
     end
     D.lastWorst = worst

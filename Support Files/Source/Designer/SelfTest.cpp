@@ -7,11 +7,13 @@
 #include "Core/Report.h"
 #include "Core/Settings.h"
 #include "Core/Text.h"
+#include "Tools/Modes.h"
 #include "Plugins/PluginHost.h"
 #include "Render/ImageOut.h"
 #include "Ui/MainWindow.h"
 #include "Ui/GoToId.h"
 #include "Ui/Dialogs.h"
+#include <fstream>
 #include <cmath>
 #include <dwmapi.h>
 #include <cstring>
@@ -127,6 +129,11 @@ Vec2 On(Node* n, Node* picked) {
     }
     return rows.empty() ? b.Center() : Vec2{ (rows[0].from + rows[0].to) / 2, rows[0].y };
 }
+
+// How many items a thing is, itself and all inside.
+int Under(const Node* n) { int k = 1; for (const auto& c : n->children) k += Under(c.get()); return k; }
+
+std::string g_opened;   // the preset as it was opened
 
 // Room where the preset has nothing.
 bool Free(double w, double h, Vec2& at) {
@@ -292,7 +299,10 @@ void Build() {
     st.push_back([&] {
         Node* bar = ByName("Health Bar");
         Rect before = Bounds(bar);
-        Drag(w.canvas, W(OnBar().x, OnBar().y), W(OnBar().x + 40, OnBar().y));
+        w.canvas.ZoomAt(W(before.Center().x, before.Center().y), 1 / w.canvas.zoom);   // (close enough that its handles aren't all over it)
+        const Vec2 from = OnBar();
+        Drag(w.canvas, W(from.x, from.y), W(from.x + 40, from.y));
+        w.canvas.ResetView();
         Rect after = Bounds(bar);
         Check(std::fabs((after.l - before.l) - 40) < 4.5, "Select: drag moves the selection",
               "dx=" + std::to_string(after.l - before.l));
@@ -368,7 +378,7 @@ void Build() {
         int before = CountNodes();
         app().Paste(false);
         Node* p = app().Primary();
-        Check(CountNodes() == before + 1 && p && p->name == "Health Bar 2", "Paste: copy gets a unique name",
+        Check(p && CountNodes() == before + Under(p) && p->name == "Health Bar 2", "Paste: copy gets a unique name",
               p ? p->name : "nothing");
         Check(p && Bounds(p).t > Bounds(ByName("Health Bar")).t, "Paste button: pastes just below the original");
         app().Undo();
@@ -475,6 +485,7 @@ void Build() {
         RedrawWindow(w.tree.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         Vec2 mid, eye;
         SelfTestAccess::Row(w.tree, "Name Text", mid, eye);
+        const std::string id = ByName("Name Text")->id;
         float s = w.tree.Scale();
         SendMessageW(w.tree.hwnd(), WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM((int)(mid.x * s), (int)(mid.y * s)));
         HWND e = SelfTestAccess::EditBox(w.tree);
@@ -485,9 +496,9 @@ void Build() {
             SendMessageW(e, WM_CHAR, L'\r', 0);
         }
         Node* p = ByName("Health Bar 2");
-        Check(p != nullptr && !ByName("Name Text"), "Structure: rename keeps names unique (Health Bar 2)");
+        Check(p != nullptr && p->id == id, "Structure: rename keeps names unique (Health Bar 2)");
         app().Undo();
-        Check(ByName("Name Text") != nullptr, "Structure: Ctrl+Z undoes a rename");
+        Check(app().doc.Find(id) && app().doc.Find(id)->name == "Name Text", "Structure: Ctrl+Z undoes a rename");
     });
     // Structure: F2 renames the selected item; Esc cancels
     st.push_back([&] {
@@ -509,6 +520,8 @@ void Build() {
         Vec2 a, b, eye;
         SelfTestAccess::Row(w.tree, "Name Text", a, eye);
         const std::string top = Plate()->name;
+        SelfTestAccess::Row(w.tree, top, b, eye);
+        SelfTestAccess::Row(w.tree, "Name Text", a, eye);   // (the list may have scrolled)
         SelfTestAccess::Row(w.tree, top, b, eye);
         Node* widget = ByName("Player Frame");
         Drag(w.tree, a, b + Vec2{ 0, -7 });
@@ -592,7 +605,7 @@ void Build() {
     // FZ_TEST_ONLY=shipped,live,canvas,timeline,effects: only those groups (for trying a change; the full run proves it).
     if (const char* only = std::getenv("FZ_TEST_ONLY")) {
         const std::string which = only;
-        st.clear();
+        if (which.find("base") == std::string::npos) st.clear();   // (the steps above)
         if (which.find("shipped") != std::string::npos) AddShippedSteps();
         if (which.find("live") != std::string::npos) AddLiveSteps();
         if (which.find("canvas") != std::string::npos) AddCanvasSteps();
@@ -628,42 +641,64 @@ void Build() {
         st.push_back([&] { Finish(); });
         return;
     }
-    AddToolSteps();      // SelfTestTools.cpp
-    AddWalkSteps();      // SelfTestWalk.cpp
-    AddPathingSteps();   // SelfTestPathing.cpp
-    AddStretchSteps();   // SelfTestStretch.cpp
-    AddLevelSteps();     // SelfTestLevels.cpp
-    AddProjectSteps();   // SelfTestProject.cpp
-    AddOptionsSteps();   // SelfTestOptions.cpp
-    AddTreeSteps();      // SelfTestTree.cpp
-    AddShapeSteps();     // SelfTestShapes.cpp
-    AddPanelSteps();     // SelfTestPanels.cpp
-    AddCanvasSteps();    // SelfTestCanvas.cpp
-    AddRoleSteps();      // SelfTestRoles.cpp
-    AddExportSteps();    // SelfTestExport.cpp
-    AddUploadSteps();    // SelfTestUpload.cpp
-    AddLiveSteps();      // SelfTestLive.cpp
-    AddHomeSteps();      // SelfTestHome.cpp
-    AddWordSteps();      // SelfTestWords.cpp
-    AddTimelineSteps();  // SelfTestTimeline.cpp
-    AddStoreSteps();     // SelfTestStore.cpp
-    AddTalkSteps();      // SelfTestTalk.cpp
-    AddClockSteps();     // SelfTestClock.cpp
-    AddModeSteps();      // SelfTestModes.cpp
-    AddAnchorSteps();    // SelfTestAnchors.cpp
-    AddStatusSteps();    // SelfTestStatus.cpp
-    AddFitSteps();       // SelfTestFit.cpp
-    AddTlsSteps();       // SelfTestTls.cpp
-    AddGuideSteps();     // SelfTestGuides.cpp
-    AddActionSteps();    // SelfTestActions.cpp
-    AddSuiteSteps();     // SelfTestSuite.cpp
-    AddFrontSteps();     // SelfTestFront.cpp
-    AddAdditionSteps();  // SelfTestAddition.cpp
-    AddProofSteps();     // SelfTestProof.cpp
-    AddLogicSteps();     // SelfTestLogic.cpp
-    AddShippedSteps();   // SelfTestShipped.cpp
-    AddFxGameSteps();    // SelfTestFxGame.cpp
-    AddAddonCheckSteps(); // SelfTestLevels.cpp
+    // Every group starts with the preset as it was opened: what one leaves behind mustn't decide how the next one goes.
+    const auto left = [](const char* group) {
+        S.steps.push_back([group] {
+            app().EnterMode(modes::Mode::Edit);
+            std::string err;
+            Json j;
+            const std::string& was = g_opened;
+            const std::string now = app().doc.ToJson().Dump();
+            if (now != was) {
+                size_t i = 0;
+                while (i < was.size() && i < now.size() && was[i] == now[i]) ++i;
+                const size_t from = i > 160 ? i - 160 : 0;
+                std::ofstream(std::filesystem::path(paths::Join(S.folder, L"left_behind.txt")), std::ios::app)
+                    << group << ": " << CountNodes() << " of " << S.items << " items\n  was " << was.substr(from, 260) << "\n  now " << now.substr(from, 260) << "\n";
+                if (!Json::Parse(was, j) || !app().doc.FromJson(j, err)) Check(false, "the preset can be read again", err);
+            }
+            app().SelectNone();
+            app().hist.Reset();
+            app().SetTool(ToolId::Select);
+            S.win->canvas.ResetView();
+        });
+    };
+    AddToolSteps(); left("Tool");      // SelfTestTools.cpp
+    AddWalkSteps(); left("Walk");      // SelfTestWalk.cpp
+    AddPathingSteps(); left("Pathing");   // SelfTestPathing.cpp
+    AddStretchSteps(); left("Stretch");   // SelfTestStretch.cpp
+    AddLevelSteps(); left("Level");     // SelfTestLevels.cpp
+    AddProjectSteps(); left("Project");   // SelfTestProject.cpp
+    AddOptionsSteps(); left("Options");   // SelfTestOptions.cpp
+    AddTreeSteps(); left("Tree");      // SelfTestTree.cpp
+    AddShapeSteps(); left("Shape");     // SelfTestShapes.cpp
+    AddPanelSteps(); left("Panel");     // SelfTestPanels.cpp
+    AddCanvasSteps(); left("Canvas");    // SelfTestCanvas.cpp
+    AddRoleSteps(); left("Role");      // SelfTestRoles.cpp
+    AddExportSteps(); left("Export");    // SelfTestExport.cpp
+    AddUploadSteps(); left("Upload");    // SelfTestUpload.cpp
+    AddLiveSteps(); left("Live");      // SelfTestLive.cpp
+    AddHomeSteps(); left("Home");      // SelfTestHome.cpp
+    AddWordSteps(); left("Word");      // SelfTestWords.cpp
+    AddTimelineSteps(); left("Timeline");  // SelfTestTimeline.cpp
+    AddStoreSteps(); left("Store");     // SelfTestStore.cpp
+    AddTalkSteps(); left("Talk");      // SelfTestTalk.cpp
+    AddClockSteps(); left("Clock");     // SelfTestClock.cpp
+    AddModeSteps(); left("Mode");      // SelfTestModes.cpp
+    AddAnchorSteps(); left("Anchor");    // SelfTestAnchors.cpp
+    AddStatusSteps(); left("Status");    // SelfTestStatus.cpp
+    AddFitSteps(); left("Fit");       // SelfTestFit.cpp
+    AddTlsSteps(); left("Tls");       // SelfTestTls.cpp
+    AddGuideSteps(); left("Guide");     // SelfTestGuides.cpp
+    AddActionSteps(); left("Action");    // SelfTestActions.cpp
+    AddSuiteSteps(); left("Suite");     // SelfTestSuite.cpp
+    AddFrontSteps(); left("Front");     // SelfTestFront.cpp
+    AddAdditionSteps(); left("Addition");  // SelfTestAddition.cpp
+    AddProofSteps(); left("Proof");     // SelfTestProof.cpp
+    AddLogicSteps(); left("Logic");     // SelfTestLogic.cpp
+    AddShippedSteps(); left("Shipped");   // SelfTestShipped.cpp
+    AddFxGameSteps(); left("FxGame");    // SelfTestFxGame.cpp
+    AddAddonCheckSteps(); left("AddonCheck"); // SelfTestLevels.cpp
     // Save and load back
     st.push_back([&] {
         std::wstring out = paths::Join(S.folder, L"saved.fpf");
@@ -688,6 +723,7 @@ void Start(MainWindow& win, const std::wstring& folder) {
     S.project = app().filePath;
     if (Node* bar = ByName("Health Bar")) S.barId = bar->id;
     S.items = CountNodes();
+    g_opened = app().doc.ToJson().Dump();
     // Some presets lay a gloss over the bar: what covers it is hidden, so the steps that click the bar reach it.
     for (int k = 0; k < 8; ++k) {
         const Node* bar = ByName("Health Bar");

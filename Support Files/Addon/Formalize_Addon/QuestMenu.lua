@@ -57,6 +57,7 @@ function QM.Items(q)
         { value = "lock", label = QM.Locked() and "Unlock tracker" or "Lock tracker" },
         { value = "ignoreglobal", label = "Ignore globally" },
         { value = "ignorechar", label = "Ignore on " .. tostring(name) },
+        { value = "settings", label = "Settings" },
         { value = "cancel", label = "Cancel" },
     }
 end
@@ -162,6 +163,7 @@ function QM.Do(q, v, state)
         if url then QM.ShowCopy("WoWHead: " .. tostring(q.title), url) else S.Print("This quest has no ID to look up.") end
     elseif v == "lock" then FormalizeDB.questLocked = not QM.Locked() or nil
     elseif v == "ignoreglobal" then if S.QuestIgnore then S.QuestIgnore.Ignore("global", q.id, q.title) end
+    elseif v == "settings" then S.Settings.OpenFor("quests")
     elseif v == "ignorechar" then if S.QuestIgnore then S.QuestIgnore.Ignore("char", q.id, q.title) end
     end
     if state and state.rebuild then pcall(state.rebuild) end

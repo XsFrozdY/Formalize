@@ -109,6 +109,19 @@ function A.Pose(anim, ms)
         v("anchorx", 50) / 100, v("anchory", 50) / 100
 end
 
+-- The same of something others hang on: only what they take over of it (take: m, s, t, f), with the opacity it is set to.
+local function Taken(g, ms)
+    local x, y, s, r, a, ax, ay = A.Pose(g.anim, ms)
+    local take = g.take
+    if take then
+        if not take:find("m", 1, true) then x, y = 0, 0 end
+        if not take:find("s", 1, true) then s = 1 end
+        if not take:find("t", 1, true) then r = 0 end
+        a = take:find("f", 1, true) and a * (tonumber(g.set) or 1) or 1
+    end
+    return x, y, s, r, a, ax, ay
+end
+
 -- True once a "once" or "continuous" timeline is past its last key (it then holds its end).
 -- How long one run of a timeline is.
 local function Length(anim)
@@ -131,6 +144,7 @@ local function Finished(anim, ms)
 end
 
 local function Over(e, ms)
+    for _, g in ipairs(e.links or {}) do if not Finished(g.anim, ms) then return false end end
     for _, g in ipairs(e.groups or {}) do if not Finished(g.anim, ms) then return false end end
     return Finished(e.own, ms) and Finished(e.parent, ms)
 end
@@ -238,6 +252,23 @@ function A.Veil(e, fx, alpha, low)
     end)
 end
 
+-- Placing a frame makes the game lay out everything in it again: one that is there already is left alone. (The frame
+-- itself is asked, since others place layers too; what it answered right after placing is what it is compared with.)
+local function Place(e, f, scale, x, y)
+    if e.ps == scale and e.px == x and e.py == y and f.GetPoint and f:GetNumPoints() == 1 and f:GetScale() == e.gs then
+        local _, _, _, gx, gy = f:GetPoint(1)
+        if not (issecretvalue and (issecretvalue(gx) or issecretvalue(gy))) and gx == e.gx and gy == e.gy then return end
+    end
+    f:SetScale(scale)
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", x, y)
+    e.ps, e.px, e.py = scale, x, y
+    if f.GetPoint and f.GetScale and f.GetNumPoints then
+        local _, _, _, gx, gy = f:GetPoint(1)
+        e.gs, e.gx, e.gy = f:GetScale(), gx, gy
+    else e.ps = nil end
+end
+
 -- Places one animated layer frame for time ms (fxms: its Effects' own time, when its timeline waits).
 local function Apply(e, ms, fxms)
     fxms = fxms or ms
@@ -314,18 +345,26 @@ local function Apply(e, ms, fxms)
         local plays = not e.still and (not S.Motion or S.Motion.Effects()) and e.frame:IsVisible()
         S.FxPlay.Step(e.frame, fxms, plays and function(fx) return FxOn(fx, true, e.unit) end or nil, e.own and function() return A.LocalTime(e.own, ms) end or nil)
     end
-    -- the parent's animation: about the parent's anchor, then its offset
-    -- (then the same for the Window and the UI it sits in, each about its own box)
-    for k = e.parent and 0 or 1, e.groups and #e.groups or 0 do
-        local g = k > 0 and e.groups[k]
-        local ox, oy, s, r, a, ax, ay = A.Pose(g and g.anim or e.parent, ms)
+    -- first what it hangs on itself; then the parent's animation: about the parent's anchor, then its offset
+    -- (then the same for what its Widget hangs on, and the Window and the UI it sits in, each about its own box)
+    local links = e.links and #e.links or 0
+    for k = -links, e.groups and #e.groups or 0 do   -- (-links .. -1: its own, 0: the parent, 1 on: the groups)
+        if k ~= 0 or e.parent then
+        local g = k > 0 and e.groups[k] or k < 0 and e.links[k + links + 1] or nil
+        local ox, oy, s, r, a, ax, ay
+        if g then ox, oy, s, r, a, ax, ay = Taken(g, ms) else ox, oy, s, r, a, ax, ay = A.Pose(e.parent, ms) end
         local px, py = e.pw * ax, e.ph * ay
-        if g then px, py = (g.x or 0) + (g.w or 0) * ax, (g.y or 0) + (g.h or 0) * ay end
+        if g then   -- (seen from the first member of a group: the others stand further on)
+            local f = k > 0 and e.holder   -- (its own part stands in the same member)
+            px = (g.x or 0) + (g.w or 0) * ax - (f and tonumber(f.FormalizeCellX) or 0)
+            py = (g.y or 0) + (g.h or 0) * ay - (f and tonumber(f.FormalizeCellY) or 0)
+        end
         local rad = math.rad(r)
         local dx, dy = (cx - px) * s, (cy - py) * s
         cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox
         cy = py + dx * math.sin(rad) + dy * math.cos(rad) + oy
         scale, rot, alpha = scale * s, rot + r, alpha * a
+        end
     end
     -- what the player changed in game (Parts.lua): the whole Widget turned about its middle, then
     -- the part moved, sized, turned and faded about its own
@@ -357,9 +396,7 @@ local function Apply(e, ms, fxms)
         f:SetSize(w, h)
     end
     scale = math.max(0.01, scale)
-    f:SetScale(scale)
-    f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
+    Place(e, f, scale, (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
     f:SetAlpha(alpha)
     if veil then A.Veil(e, veil[1], alpha, veil[2]) end
     if rot ~= e.turned then
@@ -436,12 +473,14 @@ function A.Attach(lf, holder, p, l, unit)
     local parent = type(p) == "table" and type(p.anim) == "table" and p.anim or nil
     local fx = type(l) == "table" and type(l.fx) == "table" and #l.fx > 0 and l.fx or nil
     local groups = type(p) == "table" and type(p.groups) == "table" and #p.groups > 0 and p.groups or nil
-    if not own and not parent and not fx and not groups then return end
+    local links = type(l) == "table" and type(l.links) == "table" and #l.links > 0 and l.links or nil
+    if not own and not parent and not fx and not groups and not links then return end
     clock0 = clock0 or Now()
     local e = A.Entry(lf, holder, p, l)
-    e.groups, e.unit, e.part = groups, unit or "player", lf
+    e.groups, e.links, e.unit, e.part = groups, links, unit or "player", lf
     e.own, e.parent, e.fx, e.t0, e.f0 = own, parent, fx, Now() - clock0, Now() - clock0
     local trig = (own and own.trigger and own) or (parent and parent.trigger and parent)
+    for _, g in ipairs(links or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
     for _, g in ipairs(groups or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
     if trig then
         e.event, e.spell, e.mode = trig.event, trig.spell, trig.trigger

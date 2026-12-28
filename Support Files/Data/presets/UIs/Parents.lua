@@ -67,7 +67,7 @@ function ui_parents(S, U, title)
         at("Meter", "World", nil, nil, nil, false); at("Threat", "World", nil, nil, nil, false)
         at("Arena Frames", "PvP", 1376, 290, 122); at("Quest Tracker", "PvP", nil, nil, nil, false); at("Quest Tracker", "Raid", nil, nil, nil, false)
         at("Party Frames", "Dungeon", 130, 440, 125); at("Raid Frames", "Dungeon", nil, nil, nil, false)
-    elseif U.places == "vertical" then places_vertical(at) elseif U.places == "small" then places_small(at) end
+    elseif U.places == "small" then places_small(at) end
     -- outside the page: the Settings Window, the Bag Window, the World Map and every window skin, shelf-packed
     local off = { { "Settings Window", "Settings Window", SETTINGS_W, SETTINGS_H }, { "Bag Window", "Bag Window", BAG_W, BAG_H }, { "World Map", "Map", 1002, 668 } }
     local skins = {}

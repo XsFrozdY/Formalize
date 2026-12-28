@@ -356,7 +356,7 @@ void AddSuiteSteps() {
         app().hist.Reset();
         app().SetTool(ToolId::Select);
         c.ResetView();
-        Check(read && CountNodes() == S.items, "Suite: the preset is as it was", err);
+        Check(read && app().doc.ToJson().Dump() == g_was, "Suite: the preset is as it was", err + " " + std::to_string(CountNodes()) + " of " + std::to_string(S.items));
         g_was.clear();
     });
 }

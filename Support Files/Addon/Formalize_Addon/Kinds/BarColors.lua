@@ -316,7 +316,14 @@ function R.BarColor(widget, layout, l, source)
             Gradient()
             if cs.g ~= f then
                 cs.g = f
-                SetAlphas(HealthAlphas(f, stops))
+                -- (between two stops only one colour changes: the others are left alone)
+                local now, was = HealthAlphas(f, stops), cs.alphas
+                if was then
+                    local new = {}
+                    for name, a in pairs(now) do if was[name] ~= a then new[name] = a end end
+                    SetAlphas(new)
+                else SetAlphas(now) end
+                cs.alphas = now
                 if tint then
                     local r, g, b = HealthRGB(f)
                     tint:SetVertexColor(r, g, b, 1)
@@ -325,6 +332,7 @@ function R.BarColor(widget, layout, l, source)
             return
         end
         -- secret values: the game evaluates the curves; without them the last colour stays
+        cs.alphas = nil
         local curves = type(pctFn) == "function" and HealthCurves(stops) or nil
         if not curves then return end
         local alphas, all = { red = 1 }, true

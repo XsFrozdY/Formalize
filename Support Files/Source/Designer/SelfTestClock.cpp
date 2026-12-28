@@ -83,7 +83,7 @@ void AddClockSteps() {
         upload::InstallIdentity me;
         std::string err;
         upload::LoadOrCreateIdentity(Narrow(paths::Join(root, L"id")), me, err);
-        const std::string now = TestNow(), end = TestNow(-60);
+        const std::string now = TestNow(), end = TestNow(-60), early = TestNow(-61);   // (read once: the steps take a moment)
         int n = 0;
         auto sent = [&](const char* list, const std::string& until, const std::string& created) {
             paths::WriteFileAtomic(paths::Join(ad, L"bans.json"), std::string("{\"") + list + "\":{\"bob\":{\"what\":[\"comments\"],\"reason\":\"spam\",\"until\":\"" + until + "\"}}}");
@@ -96,11 +96,11 @@ void AddClockSteps() {
             return o.empty() ? std::string("nothing") : o[0].label + (o[0].accepted ? "" : " " + o[0].comment);
         };
         auto is = [&](const std::string& have, const char* need, const char* what) { if (have.rfind(need, 0) != 0) bad += std::string(what) + " -> " + have + "; "; };
-        is(sent("restricted", end, TestNow(-61)), "restricted", "sent a second before the end, looked at later");
+        is(sent("restricted", end, early), "restricted", "sent a second before the end, looked at later");
         is(sent("restricted", end, end), "accepted", "sent as it ended");
         is(sent("restricted", end, TestNow(-5)), "accepted", "sent after the end");
         is(sent("restricted", TestNow(60), TestNow(3600)), "restricted", "a time after the run's own");
-        is(sent("logins", end, TestNow(-61)), "banned", "a ban, sent before its end");
+        is(sent("logins", end, early), "banned", "a ban, sent before its end");
         is(sent("logins", TestNow(3600), TestNow(-5)), "banned", "a ban that runs");
         Check(bad.empty(), "Bans: running, over, ending this very second and without a known time; the store judges by the time GitHub gives the request", bad);
     });

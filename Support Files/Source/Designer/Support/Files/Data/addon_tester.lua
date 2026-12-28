@@ -384,6 +384,45 @@ do
     end
 end
 
+-- What turns, scales, moves or fades does so alone: every member of a group about its own middle, a Widget that
+-- hangs on another not at all; an animation of the whole UI takes them along about one point.
+local soloNote
+do
+    local A, bad = Formalize.Anim, {}
+    local function part(cellX, cellY, own, parent, groups)
+        local at = {}
+        local lf = Object("Frame")
+        lf.SetPoint = function(_, _, _, _, x, y) at.x, at.y = x, y end
+        lf.SetScale = function(_, s) at.s = s end
+        lf.SetAlpha = function(_, a) at.a = a end
+        local holder = { FormalizeCellX = cellX, FormalizeCellY = cellY }
+        local e = A.Attach(lf, holder, { w = 200, h = 100, anim = parent, groups = groups }, { x = 80, y = 30, w = 40, h = 40, kind = "shape", anim = own }, "player")
+        lf.FormalizeAnimStop = true
+        if e then at.turned = e.turned else at = { x = 80, y = -30, s = 1, a = 1, turned = 0 } end
+        at.cx, at.cy = at.x * at.s + 20 * at.s, -at.y * at.s + 20 * at.s   -- its middle, seen from its own frame
+        return at
+    end
+    local function near(a, b) return math.abs(a - b) < 0.01 end
+    for ch, v in pairs({ rotation = 72, scale = 60, x = 22, y = 14, opacity = 45 }) do
+        local anim = { mode = "once", start = 0, stop = 0, ch = { [ch] = { 0, v, 0 } } }
+        for _, whose in ipairs({ "part", "Widget" }) do
+            local own, parent = whose == "part" and anim or nil, whose == "Widget" and anim or nil
+            local a, b = part(0, 0, own, parent), part(0, 104, own, parent)
+            if not (near(a.cx, b.cx) and near(a.cy, b.cy) and near(a.s, b.s) and near(a.a, b.a) and near(a.turned, b.turned)) then bad[#bad + 1] = whose .. " " .. ch .. ": the second member differs" end
+        end
+        local hung = part(0, 0)   -- (what it hangs on is animated; nothing of that is on it)
+        if not (near(hung.cx, 100) and near(hung.cy, 50) and near(hung.s, 1) and near(hung.a, 1) and near(hung.turned, 0)) then bad[#bad + 1] = "anchored " .. ch end
+    end
+    -- the UI turned by 90 degrees about (100, 154), the middle of two members
+    local g = { { anim = { mode = "once", start = 0, stop = 0, ch = { rotation = { 0, 90, 0 } } }, x = 0, y = 0, w = 200, h = 308 } }
+    local a, b = part(0, 0, nil, nil, g), part(0, 104, nil, nil, g)
+    if not (near(a.cx, 204) and near(a.cy, 154) and near(b.cx, 100) and near(b.cy + 104, 154)) then
+        bad[#bad + 1] = ("whole UI: %.1f,%.1f and %.1f,%.1f"):format(a.cx, a.cy, b.cx, b.cy + 104)
+    end
+    if #bad > 0 then note("turning alone: " .. table.concat(bad, "; ")) end
+    soloNote = "groups and anchors: every part turns, scales, moves and fades alone; the whole UI takes them along"
+end
+
 -------------------------------------------------------------------- Update 1 roles
 -- Every role of the "Extras" widget is built, has its update running, and none faulted.
 local xNote = "update 1 roles: none in the design"
@@ -764,6 +803,7 @@ io.write(pwNote .. "\n")
 io.write(nNote .. "\n")
 io.write(xNote .. "\n")
 io.write(aNote .. "\n")
+if soloNote then io.write(soloNote .. "\n") end
 io.write(faultNote .. "\n")
 io.write(wayNote .. "\n")
 io.write(missingNote .. "\n")

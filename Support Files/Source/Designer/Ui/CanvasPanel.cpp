@@ -690,7 +690,8 @@ void CanvasPanel::DrawDesign(Gfx& g) {
             D2D1_MATRIX_3X2_F now;
             g.rt()->GetTransform(&now);
             for (int i = 1; i < all; ++i) {
-                g.rt()->SetTransform(D2D1::Matrix3x2F::Translation((float)((i / per) * (cell.W() + gap)), (float)((i % per) * (cell.H() + gap))) * now);
+                const anim::Pose q = anim::CopyPoseAt(n, w, { (i / per) * (cell.W() + gap), (i % per) * (cell.H() + gap) }, ms, boundsOf);
+                g.rt()->SetTransform(D2D1::Matrix3x2F((float)q.a, (float)q.b, (float)q.c, (float)q.d, (float)q.e, (float)q.f) * view);
                 member_ = i;
                 DrawPart(g, n, 0, ms, a);
             }

@@ -19,6 +19,9 @@ struct Pose {
 
 // The pose of `n` at `ms` on the timeline. `bounds` gives an item's box (for its anchor).
 Pose PoseAt(const Node* n, double ms, const std::function<Rect(const Node*)>& bounds);
+// The same for a copy of it that stands `by` further: the members of a group are copies of what `group` holds.
+// The part and the group's Widget pose each copy where it stands; what is above them takes all copies along.
+Pose CopyPoseAt(const Node* n, const Node* group, Vec2 by, double ms, const std::function<Rect(const Node*)>& bounds);
 bool HasKeys(const Node* n);   // any keyframes on the item or what holds it
 // The Component's shape with every point where its own keyframes put it at `ms`.
 Shape ShapeAt(const Node* n, double ms);

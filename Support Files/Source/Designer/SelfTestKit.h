@@ -128,6 +128,7 @@ void AddLiveSteps();      // SelfTestLive.cpp
 void AddStoreSteps();     // SelfTestStore.cpp
 void AddTalkSteps();      // SelfTestTalk.cpp
 void AddClockSteps();     // SelfTestClock.cpp
+void AddAnchorSteps();    // SelfTestAnchors.cpp (what turns, turns alone: groups, anchored Widgets)
 void AddModeSteps();      // SelfTestModes.cpp (the Options make room; what works in Edit, Preview and Live)
 void AddAdditionSteps();  // SelfTestAddition.cpp
 void AddProofSteps();     // SelfTestProof.cpp

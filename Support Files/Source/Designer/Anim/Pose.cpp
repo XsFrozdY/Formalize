@@ -65,4 +65,17 @@ Pose PoseAt(const Node* n, double ms, const std::function<Rect(const Node*)>& bo
     return p;
 }
 
+Pose CopyPoseAt(const Node* n, const Node* group, Vec2 by, double ms, const std::function<Rect(const Node*)>& bounds) {
+    FZ_TRACE();
+    Pose p, stand;
+    stand.e = by.x; stand.f = by.y;
+    stand.moved = true;
+    bool stands = false;
+    for (const Node* q = n; q; q = q->parent) {
+        p = p.Then(OwnPose(q, ms, bounds));
+        if (q == group) { p = p.Then(stand); stands = true; }
+    }
+    return stands ? p : p.Then(stand);
+}
+
 } // namespace fz::anim

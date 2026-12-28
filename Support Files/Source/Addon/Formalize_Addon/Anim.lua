@@ -320,7 +320,11 @@ local function Apply(e, ms, fxms)
         local g = k > 0 and e.groups[k]
         local ox, oy, s, r, a, ax, ay = A.Pose(g and g.anim or e.parent, ms)
         local px, py = e.pw * ax, e.ph * ay
-        if g then px, py = (g.x or 0) + (g.w or 0) * ax, (g.y or 0) + (g.h or 0) * ay end
+        if g then   -- (seen from the first member of a group: the others stand further on)
+            local f = e.holder
+            px = (g.x or 0) + (g.w or 0) * ax - (f and tonumber(f.FormalizeCellX) or 0)
+            py = (g.y or 0) + (g.h or 0) * ay - (f and tonumber(f.FormalizeCellY) or 0)
+        end
         local rad = math.rad(r)
         local dx, dy = (cx - px) * s, (cy - py) * s
         cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox

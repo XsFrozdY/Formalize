@@ -542,6 +542,7 @@ void Build() {
         if (which.find("talk") != std::string::npos) AddTalkSteps();
         if (which.find("clock") != std::string::npos) AddClockSteps();
         if (which.find("modes") != std::string::npos) AddModeSteps();
+        if (which.find("anchors") != std::string::npos) AddAnchorSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
         st.push_back([&] { Finish(); });
         return;
@@ -568,6 +569,7 @@ void Build() {
     AddTalkSteps();      // SelfTestTalk.cpp
     AddClockSteps();     // SelfTestClock.cpp
     AddModeSteps();      // SelfTestModes.cpp
+    AddAnchorSteps();    // SelfTestAnchors.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp
     AddProofSteps();     // SelfTestProof.cpp
     AddLogicSteps();     // SelfTestLogic.cpp

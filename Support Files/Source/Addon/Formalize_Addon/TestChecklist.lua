@@ -61,7 +61,17 @@ T.ITEMS = {
         "Quest list: all quests, scroll, fold, click, Shift-click, right-click menu, quest item buttons.",
     } },
     { "Meters", {
-        "The meter: click the title for the 8 modes; numbers during a fight, for party members and pets.",
+        "The meter: click the title for the 13 modes; numbers during a fight, for party members and pets.",
+        "Click a player: their abilities; click again: back. Right-click: Settings, Overall, Past sessions, Reset.",
+        "Open world: two fights, then Past sessions > Open world lists both, named by the enemy, and Overall is their sum.",
+        "Dungeon: a boss fight has the boss's name with (kill) or (wipe). Die and run back in: the same session goes on.",
+        "Raid: a fight goes on after your own death until the raid is out of combat; pets count for their owner.",
+        "Battleground: fights have the place's name; after the match the session says won or lost.",
+        "Arena: each fight is named vs the opponents; every match is a session of its own.",
+        "/reload during a fight, and logging out and in during a run: the session goes on, nothing is there twice.",
+        "Leave a dungeon early: its session ends there, the next fight is in Open world.",
+        "Reset > this fight: only that one goes. Reset all data: everything, after a Yes.",
+        "Deaths: the number for each player is right (the game's list of deaths is counted line by line).",
         "Threat shows only with an attackable target.",
     } },
     { "One-bag", {

@@ -354,7 +354,13 @@ bool OnFile(std::string& text, int* changed, const std::function<int(Document&)>
 
 bool StripFile(std::string& fpfText, int* changed) {
     FZ_TRACE();
-    return OnFile(fpfText, changed, [](Document& d) { return StripSupplied(d); });
+    return OnFile(fpfText, changed, [](Document& d) {
+        int n = StripSupplied(d);
+        for (auto it = d.docProps.begin(); it != d.docProps.end();) {   // (the maker's own view of the recommended sizes)
+            if (it->first.rfind("guides.", 0) == 0) { it = d.docProps.erase(it); ++n; } else ++it;
+        }
+        return n;
+    });
 }
 
 bool RefillFile(std::string& fpfText, int* changed) {

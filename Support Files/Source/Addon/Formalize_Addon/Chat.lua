@@ -853,6 +853,13 @@ local function LayoutBody(ui)
     ui.body:SetPoint("BOTTOMRIGHT", lf, "BOTTOMRIGHT", 0, 0)
 end
 
+-- Right-click on a tab.
+function C.TabMenu(tab)
+    if not (S.Controls and S.Controls.OpenMenu) then return end
+    S.Controls.OpenMenu(tab, { { value = "settings", label = "Settings" } }, nil, function() S.Settings.OpenFor("chat") end,
+        S.Style and S.Style.Active and S.Style.Active() or nil)
+end
+
 function C.Select(src)
     local ui = C.active
     if not ui or not src then return end
@@ -900,10 +907,12 @@ LayoutTabs = function(ui)
             hl:SetColorTexture(1, 1, 1, 0.07)
             local s = src
             tab:SetScript("OnClick", function(_, button)
-                if button == "RightButton" and s.frame.isTemporary and C.active and C.active.selected ~= s then
-                    -- a whisper window's tab: put away (it comes back with the next message)
-                    s.dismissed = true
-                    C.Refresh()
+                if button == "RightButton" then
+                    if s.frame.isTemporary and C.active and C.active.selected ~= s then
+                        -- a whisper window's tab: put away (it comes back with the next message)
+                        s.dismissed = true
+                        C.Refresh()
+                    else C.TabMenu(tab) end
                     return
                 end
                 C.Select(s)

@@ -26,6 +26,7 @@ struct Options {
     int snapTolerance = 3;      // screen px
     bool solo = false;          // hide others while editing
     bool codeMode = true;      // Edit (tokens) vs Preview (sample values)
+    bool guides = true;         // the recommended sizes left of the page
     bool help = true;           // help bubbles
     bool profiling = false;
     void Load();

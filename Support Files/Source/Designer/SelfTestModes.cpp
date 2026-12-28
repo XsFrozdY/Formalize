@@ -18,6 +18,7 @@ namespace {
 void Draw(Panel& p) { FZ_TRACE(); RedrawWindow(p.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW); }
 std::string Now() { FZ_TRACE(); return app().doc.ToJson().Dump(); }
 std::string g_kept;
+Vec2 g_bar;   // on the Health Bar, where nothing covers it
 
 void Back() {   // the sample as it was
     FZ_TRACE();
@@ -28,9 +29,9 @@ void Back() {   // the sample as it was
     app().SelectNone();
     app().hist.Reset();
     app().SetTool(ToolId::Select);
+    g_bar = OnBar();
 }
 
-const Vec2 kBar{ 715, 594.6 };   // on the Health Bar's long straight
 bool Same(double a, double b, double tol = 0.6) { return std::fabs(a - b) <= tol; }
 std::string Num(double v) { return std::to_string(v); }
 
@@ -46,9 +47,9 @@ void AddModeSteps() {
         w.canvas.ResetView();
         std::string bad;
         auto open = [&] { w.props.showOptions = true; Draw(w.props); };
-        open(); Click(w.canvas, W(kBar.x, kBar.y));
+        open(); Click(w.canvas, W(g_bar.x, g_bar.y));
         if (w.props.showOptions || !app().Primary()) bad += "canvas; ";
-        open(); Click(w.canvas, W(kBar.x, kBar.y));
+        open(); Click(w.canvas, W(g_bar.x, g_bar.y));
         if (w.props.showOptions) bad += "canvas, picked already; ";
         app().SelectNone(); Draw(w.tree);
         Vec2 mid, eye;
@@ -101,10 +102,10 @@ void AddModeSteps() {
         const Rect was = Bounds(bar);
         app().EnterMode(modes::Mode::Preview);
         Draw(c);
-        Click(c, W(kBar.x + 30, kBar.y));
+        Click(c, W(g_bar.x + 30, g_bar.y));
         if (app().Primary() != bar) bad += "not picked where it is drawn; ";
         app().Select(bar);
-        Drag(c, W(kBar.x + 30, kBar.y), W(kBar.x + 90, kBar.y - 40));
+        Drag(c, W(g_bar.x + 30, g_bar.y), W(g_bar.x + 90, g_bar.y - 40));
         const Rect now = Bounds(bar);
         const double px = 1.5 / c.zoom;
         if (!Same(now.l, was.l + 60, px) || !Same(now.t, was.t - 40, px)) bad += "moved " + Num(now.l - was.l) + "," + Num(now.t - was.t) + "; ";
@@ -178,7 +179,7 @@ void AddModeSteps() {
         c.SetLive(true);
         const std::string was = Now();
         auto same = [&](const char* what) { if (Now() != was || !live::On()) bad += std::string(what) + "; "; };
-        Drag(c, W(kBar.x, kBar.y), W(kBar.x + 60, kBar.y)); same("dragging");
+        Drag(c, W(g_bar.x, g_bar.y), W(g_bar.x + 60, g_bar.y)); same("dragging");
         c.ResetView();
         for (UINT k : { (UINT)VK_DELETE, (UINT)VK_LEFT, (UINT)'P', (UINT)'T' }) { Key(c, k); same("a key"); }
         if (app().tool != ToolId::Select) bad += "a tool was picked; ";

@@ -1,6 +1,7 @@
 #include "Ui/CanvasPanel.h"
 #include "Ui/Tutorial.h"
 #include "Export/Layout/Model.h"
+#include "Ui/SizeGuides.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
 #include "Lua/LiveGame.h"
@@ -466,6 +467,59 @@ void CanvasPanel::DrawBounds(Gfx& g) {
     g.Text(Widen(s.Label()), { a.x, b.y + 6, b.x, b.y + 24 }, 11.5f, T().boundsText, Align::Center);
 }
 
+// Outlines and names only. The one thing to click is each one's Tall / Wide button.
+void CanvasPanel::DrawGuides(Gfx& g, const Rect& view) {
+    FZ_TRACE();
+    if (!app().opt.guides) return;
+    Document& d = app().doc;
+    const Theme& t = T();
+    const double u = guides::Unit(d);
+    const float size = (float)std::clamp(std::round(11.5 * u * zoom * 2) / 2, 0.0, 40.0);
+    const bool busy = app().ActiveTool()->Busy();
+    auto button = [&](const Rect& r, const wchar_t* label, const std::string& id, const wchar_t* tip, std::function<void()> click) {
+        g.FillRound(r, 3, ui.Hot(r) && !busy ? t.panel2.Mix(t.accent, 0.35f) : t.panel2);
+        g.DrawRound(r, 3, t.border, 1);
+        g.Text(label, r, size, t.text, Align::Center);
+        if (busy) return;
+        Hit& h = ui.Add(r, id);
+        h.click = std::move(click);
+        h.tip = tip;
+        h.tipTitle = label;
+    };
+    const Rect all = guides::Bounds(d);
+    const Vec2 a = ToScreen({ all.l, all.t }), b = ToScreen({ all.r, all.b });
+    if (!Rect{ a.x, a.y, b.x, b.y }.Intersects(view)) return;
+    if (size >= 5) {
+        const double top = ToScreen({ 0, -84 * u }).y, h = 20 * u * zoom, w = 64 * u * zoom, r = ToScreen({ all.r, 0 }).x;
+        button({ r - w, top, r, top + h }, L"All Wide", "guides.wide", L"Shows every recommended size in its wide form.", [] { guides::SetAll(app().doc, true); app().Changed("Recommended sizes"); });
+        button({ r - 2 * w - 6, top, r - w - 6, top + h }, L"All Tall", "guides.tall", L"Shows every recommended size in its tall form, as the presets have it.", [] { guides::SetAll(app().doc, false); app().Changed("Recommended sizes"); });
+        button({ r - 3 * w - 12, top, r - 2 * w - 12, top + h }, L"Hide", "guides.hide", L"Hides the recommended sizes. Options, Editing brings them back.", [] { app().opt.guides = false; app().opt.Save(); app().Refresh(); });
+        g.Text(L"Recommended sizes: guides only, not part of the design", { r - 3 * w - 24 - 460 * u * zoom, top, r - 3 * w - 24, top + h }, size, t.boundsText, Align::Right);
+    }
+    std::wstring group;
+    for (const guides::Guide& q : guides::All(d)) {
+        const Vec2 c0 = ToScreen({ q.cell.l, q.cell.t }), c1 = ToScreen({ q.cell.r, q.cell.b });
+        const bool first = q.group != group;
+        group = q.group;
+        if (first) {   // the group's name above its block, readable from further away than the names in it
+            double right = q.cell.r;
+            for (const guides::Guide& o : guides::All(d)) if (o.group == group) right = std::max(right, o.cell.r);
+            const double r = ToScreen({ right, 0 }).x, high = std::max(16.0, 24 * u * zoom);
+            if (r - c0.x > group.size() * 9.0) g.Text(group, { c0.x, c0.y - high - 4, r, c0.y - 4 }, std::clamp(size * 1.3f, 11.f, 40.f), t.boundsText);
+        }
+        if (!Rect{ c0.x, c0.y, c1.x, c1.y }.Intersects(view)) continue;
+        const Vec2 r0 = ToScreen({ q.at.l, q.at.t }), r1 = ToScreen({ q.at.r, q.at.b });
+        g.DrawRect({ r0.x, r0.y, r1.x, r1.y }, t.bounds.WithAlpha(0.7f), 1.f);
+        if (size < 5) continue;
+        const double bw = 38 * u * zoom, line = 15 * u * zoom;
+        const std::string type = q.type;
+        const bool wide = q.wide;
+        button({ c0.x, c0.y, c0.x + bw, c0.y + line }, wide ? L"Wide" : L"Tall", "guide:" + type, wide ? L"Click for the tall form of this size." : L"Click for the wide form of this size.",
+               [type, wide] { guides::SetWide(app().doc, type, !wide); app().Changed("Recommended sizes"); });
+        g.Text(q.label + L"  " + std::to_wstring((int)std::lround(q.w * u)) + L" \u00D7 " + std::to_wstring((int)std::lround(q.h * u)), { c0.x + bw + 6 * u * zoom, c0.y, c1.x, c0.y + line }, size, t.boundsText);
+    }
+}
+
 void CanvasPanel::DrawText(Gfx& g, const Node* n, float alpha) {
     FZ_TRACE();
     std::string tpl = n->Prop("text.value");
@@ -921,6 +975,7 @@ void CanvasPanel::Paint(Gfx& g, const Rect& c) {
         }
         return;
     }
+    DrawGuides(g, c);
     DrawDesign(g);
     DrawPathGuides(g);
     DrawSelection(g);

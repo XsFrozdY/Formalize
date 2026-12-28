@@ -62,6 +62,16 @@ std::string Doc(const std::string& props, const std::string& top = "", const std
 } // namespace
 
 // Runs a program hidden with its output in a file; returns the exit code (-1: didn't start, -2: timed out).
+std::wstring Root() {
+    FZ_TRACE();
+    std::wstring at = paths::Support();
+    for (int up = 0; up < 6; ++up) {
+        at = paths::Parent(at);
+        if (paths::Exists(paths::Join(at, L"Build\\Tools\\lua.exe"))) return at;
+    }
+    return paths::Parent(paths::Parent(paths::Support()));
+}
+
 int RunToFile(const std::wstring& exe, const std::wstring& args, const std::wstring& outFile) {
     FZ_TRACE();
     SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
@@ -241,7 +251,7 @@ void AddUploadSteps() {
         if (!changed) trail += "changed code still signed; ";
         // the addon: its Lua Ed25519 against the C++ signature, and the sandbox running signed code
         bool luaOk = true;
-        const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
+        const std::wstring rootDir = Root();
         const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
         if (paths::Exists(lua) && found) {
             const std::wstring msgFile = paths::Join(root, L"msg.bin"), fixture = paths::Join(root, L"signed.txt"), out1 = paths::Join(root, L"verify.txt"),
@@ -437,7 +447,7 @@ void AddUploadSteps() {
     // stand-ins for the game: blocked names, no way to other frames or secure actions, and the
     // time limit (an endless loop, a runaway script, a pcall that tries to swallow it).
     st.push_back([] {
-        const std::wstring root = paths::Parent(paths::Parent(paths::Support()));
+        const std::wstring root = Root();
         const std::wstring lua = paths::Join(root, L"Build\\Tools\\lua.exe"), check = paths::Join(root, L"Build\\Test\\lua\\check_sandbox.lua");
         if (!paths::Exists(lua) || !paths::Exists(check)) { Check(true, "Addon sandbox (skipped: no development Lua here)"); return; }
         const std::wstring outFile = paths::Join(S.folder, L"sandbox.txt");

@@ -191,7 +191,7 @@ void AddHomeSteps() {
               std::to_string(skips) + " skips, " + std::to_string(jumps) + " steps" + (waits ? "" : ", no wait"));
         app().opt.codeMode = codeWas;
         app().hist.MarkSaved(); app().New();
-        app().Load(L"D:\\WoW Addon Projects\\Formalize\\Build\\Test\\sample.fpf");
+        app().Load(S.project);
     });
 
     // Shortcuts: another key works at once, the old one doesn't, and a key belongs to one command only.

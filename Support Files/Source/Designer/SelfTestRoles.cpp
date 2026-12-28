@@ -203,7 +203,7 @@ void AddRoleSteps() {
                 if (CountNodes() != before) bad += "(left " + std::to_string(CountNodes() - before) + ") ";
             }
             Node* hb = ByName("Health Bar");
-            if (!hb || hb->id != "Cp000002") bad += "(Health Bar is now " + (hb ? hb->id : std::string("gone")) + ") ";
+            if (!hb || hb->id != S.barId) bad += "(Health Bar is now " + (hb ? hb->id : std::string("gone")) + ") ";
             Check(bad.empty(), "Quick type buttons (Player frame, Settings window, Chat widget, Mini map with addon box and mail, Custom) fill an empty Widget or Window", bad);
         }
 

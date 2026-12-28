@@ -84,6 +84,7 @@ private:
     ToolInput Input(Vec2 p, int b, int mods) const;
     void DrawGrid(Gfx& g, const Rect& view);
     void DrawBounds(Gfx& g);
+    void DrawGuides(Gfx& g, const Rect& view);      // the recommended sizes left of the page (Ui/SizeGuides.h)
     void DrawBackground(Gfx& g, const Rect& c);
     Rect PageOnScreen() const;
     int row_ = -1;                                  // DrawPart: only this row of a list's template bar

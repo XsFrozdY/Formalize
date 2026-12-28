@@ -307,6 +307,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
             *nothing = 1;
         });
     }
+    // --bench <project.fpf> <folder> [frames]: what one design costs to show, in Preview and in Live (SelfTestBench.cpp).
+    if (args.size() >= 3 && args[0] == L"--bench") {
+        static std::vector<std::wstring> job = args;
+        static MainWindow* on = &win;
+        SetTimer(win.hwnd(), 74, 700, [](HWND h, UINT, UINT_PTR, DWORD) {
+            KillTimer(h, 74);
+            selftest::Bench(*on, job[1], job[2], job.size() >= 4 ? _wtoi(job[3].c_str()) : 100);
+            app().hist.MarkSaved();
+            DestroyWindow(h);
+        });
+    }
     // --selftest <folder> [project.fpf]: scripted check of the running Designer.
     if (!args.empty() && args[0] == L"--selftest" && args.size() >= 2) {
         if (args.size() >= 3) theApp.Load(args[2]);

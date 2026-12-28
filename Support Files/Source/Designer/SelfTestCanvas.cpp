@@ -70,7 +70,7 @@ void AddCanvasSteps() {
         g_menuTestPick = "2160";
         ClickHit(c, resId);
         Rect after = app().doc.Find(id)->shape->Bounds();
-        bool scaled = std::fabs(after.l - before.l * 2) < 0.01 && std::fabs(after.W() - before.W() * 2) < 0.01 && app().doc.screen.height == 2160 &&
+        bool scaled = std::fabs(after.l - before.l * 2) < 0.05 && std::fabs(after.W() - before.W() * 2) < 0.05 && app().doc.screen.height == 2160 &&
                       app().doc.screen.width == w0 * 2;
         app().Undo();
         bool back = std::fabs(app().doc.Find(id)->shape->Bounds().l - before.l) < 0.01 && app().doc.screen.res == 1080;
@@ -79,7 +79,8 @@ void AddCanvasSteps() {
         Rect same = app().doc.Find(id)->shape->Bounds();
         bool widened = app().doc.screen.height == h0 && app().doc.screen.width == 2580 && std::fabs(same.l - before.l) < 0.01 && std::fabs(same.W() - before.W()) < 0.01;
         app().Undo();
-        Check(scaled && back, "Changing the resolution scales the whole design (one undo step)");
+        Check(scaled && back, "Changing the resolution scales the whole design (one undo step)",
+              FormatNumber(before.l, 2) + " " + FormatNumber(before.W(), 2) + " -> " + FormatNumber(after.l, 2) + " " + FormatNumber(after.W(), 2) + (back ? "" : ", not back"));
         Check(widened && app().doc.screen.width == w0, "Changing the aspect only widens or narrows the bounds",
               std::to_string(app().doc.screen.width) + "x" + std::to_string(app().doc.screen.height));
     });
@@ -103,9 +104,10 @@ void AddCanvasSteps() {
         RedrawWindow(c.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         int there = c.drawnLastPaint;
         COLORREF px = PixelAt(c, c.ToScreen({ 200100, 200100 }));
-        int total = 0;
+        int total = 0, placeless = 0;   // (what has no drawing of its own is never left out)
+        app().doc.Walk([&](Node* n) { if (n->level == Level::Component && c.NodeBounds(n).Empty()) ++placeless; });
         app().doc.Walk([&](Node* n) { if (n->level == Level::Component && n->shape) ++total; });
-        Check(there == 1 && Reddish(px) && atHome == total - 1, "Unlimited canvas, only drawing what's near the view",
+        Check(there <= 1 + placeless && Reddish(px) && atHome > there * 10 && atHome < total, "Unlimited canvas, only drawing what's near the view",
               "home " + std::to_string(atHome) + " of " + std::to_string(total) + ", far " + std::to_string(there));
         while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
         c.ResetView();

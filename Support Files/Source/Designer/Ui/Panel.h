@@ -44,6 +44,7 @@ public:
     Rect ToScreen(const Rect& r) const;       // DIP rect -> screen pixels
     Vec2 ScreenToDip(POINT p) const;
 
+    static bool unpaced;                      // measuring: a paint doesn't wait for the screen's next picture
     bool floating = false;
     bool collapsed = false;
     bool dockable = true;

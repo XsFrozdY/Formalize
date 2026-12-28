@@ -211,6 +211,8 @@ void AddShippedSteps() {
         app().opt.codeMode = true;
         app().SetTool(ToolId::Select);
         while (app().doc.roots.size() > 1) app().doc.roots.pop_back();   // (room under the last row)
+        if (Node* bar = ByName("Health Bar")) for (Node* n = bar; n->parent; n = n->parent)   // (nothing but the way to it)
+            for (size_t k = n->parent->children.size(); k-- > 0;) if (n->parent->children[k].get() != n) n->parent->children.erase(n->parent->children.begin() + (long)k);
         const Rect list = SelfTestAccess::TreeList(w.tree);
         if (pick()) { Click(w.tree, { list.l + list.W() / 2, list.b - 3 }); if (!app().selected.empty()) bad += "Structure; "; }
         for (auto& q : { std::pair<Panel*, const char*>{ &w.toolbar, "toolbar" }, { &w.top, "title bar" } }) {

@@ -197,7 +197,7 @@ void AddAddonCheckSteps() {
     // The addon's own offline checks (Build\Test\lua): starting values the player changes in game
     // (Adjust), Formalize's own icons as vector, and choosing what's active.
     st.push_back([] {
-        const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
+        const std::wstring rootDir = Root();
         const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
         if (!paths::Exists(lua)) { Check(false, "Addon checks: Build\\Tools\\lua.exe is missing"); return; }
         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
@@ -227,36 +227,42 @@ void AddAddonCheckSteps() {
             jobs.push_back({ args, out });
             names.push_back("Addon checks: the combat log is never asked for where the client refuses it (" + Narrow(mode) + ")");
         }
+        // the meter's sessions, with the numbers from the combat log and from the game's own meter
+        for (const wchar_t* from : { L"log", L"game" }) {
+            const std::wstring out = paths::Join(S.folder, std::wstring(L"check_sessions_") + from + L".txt");
+            jobs.push_back({ L"\"" + paths::Join(rootDir, L"Build\\Test\\lua\\check_sessions.lua") + L"\" \"" + addon + L"\" " + from, out });
+            names.push_back("Addon checks: the damage meter's sessions, resets and limits (" + Narrow(from) + ")");
+        }
         // all side by side, then each one's result in order
         const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"addon checks");
         for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
     });
-    // A whole shipped UI (Halo Animated, from the store presets) exported to a fake WoW folder of its own:
+    // A whole shipped UI (the preset the tests run on) exported to a fake WoW folder of its own:
     // every button works, and starting a fight hides nothing (checklist 4.1).
     st.push_back([] {
-        const std::wstring rootDir = paths::Parent(paths::Parent(paths::Support()));
+        const std::wstring rootDir = Root();
         const std::wstring lua = paths::Join(rootDir, L"Build\\Tools\\lua.exe");
-        const std::wstring preset = paths::Support(L"Presets\\Store\\Halo Animated\\design.fpf");
-        if (!paths::Exists(lua) || !paths::Exists(preset)) { Check(false, "Whole UI: Halo Animated and lua.exe are there", Narrow(preset)); return; }
-        const std::wstring wow = paths::Join(S.folder, L"FakeWoW Halo");
+        const std::wstring preset = S.project;
+        if (!paths::Exists(lua) || !paths::Exists(preset)) { Check(false, "Whole UI: the preset and lua.exe are there", Narrow(preset)); return; }
+        const std::wstring wow = paths::Join(S.folder, L"FakeWoW Whole");
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::path(paths::Join(wow, L"Game\\Interface\\AddOns")), ec);
-        const int erc = exporter::Silent(preset, wow, L"Halo Animated");
+        const int erc = exporter::Silent(preset, wow, L"Whole UI");
         const std::wstring exported = paths::Join(wow, L"Game\\Interface\\AddOns\\Formalize_Addon\\Export.lua");
-        Check(erc == 0 && paths::Exists(exported), "Whole UI: Halo Animated exports with no reason it can't (no control that does nothing)");
+        Check(erc == 0 && paths::Exists(exported), "Whole UI: the preset exports with no reason it can't (no control that does nothing)");
         if (!paths::Exists(exported)) return;
         const std::wstring addon = paths::Support(L"Addon\\Formalize_Addon");
         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\ButtonActions.cpp");
         std::vector<RunJob> jobs;
         std::vector<std::string> names;
         for (const wchar_t* t : { L"check_render", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
-            const std::wstring out = paths::Join(S.folder, std::wstring(L"halo_") + t + L".txt");
+            const std::wstring out = paths::Join(S.folder, std::wstring(L"whole_") + t + L".txt");
             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
             jobs.push_back({ args, out });
-            names.push_back("Whole UI: " + Narrow(t) + ".lua passes on Halo Animated");
+            names.push_back("Whole UI: " + Narrow(t) + ".lua passes on the preset");
         }
-        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"Halo Animated checks");
+        const std::vector<int> rcs = RunManyToFiles(lua, jobs, L"whole UI checks");
         for (size_t i = 0; i < jobs.size(); ++i) CheckLuaResult(rcs[i], jobs[i].outFile, names[i]);
     });
 }

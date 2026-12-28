@@ -55,7 +55,7 @@ void AddExportSteps() {
         // The whole Export window: folder asked (nothing remembered yet), name typed, hidden question.
         const std::string keepFolder = settings::Str("export.wowFolder");
         settings::Set("export.wowFolder", "");
-        Node* hide = ByName("Name");
+        Node* hide = ByName("Name Text");
         if (!hide) hide = ByName("Health Bar");
         std::string hideId = hide ? hide->id : "";
         if (hide) hide->visible = false;

@@ -26,7 +26,7 @@ struct Item {
     char h_ = 'C', v_ = 'M', outline = 'O';
     bool add = false;
 };
-struct Screen { std::vector<Item> items; double seconds = 0; bool combat = false, casting = false; double health = 1; int errors = 0; };
+struct Screen { std::vector<Item> items; double seconds = 0; bool combat = false, casting = false; double health = 1; int errors = 0; double ms = 0; };   // ms: how long the addon and its list took
 
 enum class State { Off, Exporting, Loading, Running, Failed };
 
@@ -37,6 +37,9 @@ bool On();                              // anything but Off
 std::wstring Say();                     // a line for the player: what it is doing, or what went wrong
 std::string Errors();                   // the Lua errors of the addon, a line each
 std::shared_ptr<const Screen> Latest(); // null until the first picture
+// Measuring: the fight goes on by one step of 40 ms only when Step says so (the same fight every time).
+void SetManual(bool on);
+void Step();
 unsigned Count();                       // goes up with every new picture
 // The latest picture, with the canvas' transform in place. New pictures are made a few at a time, so the first
 // moments stay quick; `all` waits for every one of them. False while some are still missing.

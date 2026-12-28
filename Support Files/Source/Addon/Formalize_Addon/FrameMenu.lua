@@ -1,5 +1,5 @@
 -- Formalize: the in-game right-click menu of every widget and window (checklist 4.1).
---   Open this widget's / window's settings   (the Widgets tab, at it)
+--   Open this widget's / window's settings   (its element's tab: Unit Frames, Chat, ...; else the Widgets tab, at it)
 --   Move unlock / Move lock                  (whichever fits: /formalize unlock / lock)
 --   Reset its position
 --   Fade when out of combat / Stop fading it   (Fade.lua)

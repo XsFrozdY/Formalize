@@ -284,7 +284,7 @@ void AddPathingSteps() {
         app().SetTool(ToolId::Pathing);
         Rect r = Bounds(B());
         double my = (r.t + r.b) / 2, px = 1 / c.zoom;
-        // Circle Straight's Health Bar: its ends are the tips of its rounded ends.
+        // The preset's Health Bar: its ends are the tips of its rounded ends.
         const Vec2 lm = B()->shape->SegmentPoint(B()->shape->pathStart.segment, B()->shape->pathStart.t);
         const Vec2 rm = B()->shape->SegmentPoint(B()->shape->pathEnd.segment, B()->shape->pathEnd.t);
         const std::vector<Vec2> fileLine = B()->shape->barPath;   // the true centre line (from the project)
@@ -297,7 +297,7 @@ void AddPathingSteps() {
         bool snapped = !bp.empty() && Dist(bp.front(), lm) < 1.0 && Dist(bp.back(), rm) < 1.0;
         // round the ring, through the S-bend and along the straight: inside, on the centre line
         std::vector<Vec2> outl;
-        for (auto& q : B()->shape->points) outl.push_back(q.p);
+        for (const Vec2& q : B()->shape->Flatten(0.1)) outl.push_back(q);
         bool level = bp.size() > 10;
         double off = 0;
         Vec2 offAt{};
@@ -314,8 +314,8 @@ void AddPathingSteps() {
             for (auto& q : fileLine) dump += std::to_string(q.x) + " " + std::to_string(q.y) + "\n";
             paths::WriteFileAtomic(paths::Join(S.folder, L"health_path.txt"), dump);
         }
-        Check(busy && snapped && level, "Pathing: click 1 = start, click 2 = end on Circle Straight's Health Bar; the path runs round the ring, the S-bend and the straight on its centre line",
-              Fmt(r, bp, busy) + " off centre " + std::to_string(off) + " at " + std::to_string(offAt.x) + "," + std::to_string(offAt.y));
+        Check(busy && snapped && level, "Pathing: click 1 = start, click 2 = end on the preset's Health Bar; the path runs along its centre line",
+              Fmt(r, bp, busy) + " off centre " + std::to_string(off) + " at " + std::to_string(offAt.x) + "," + std::to_string(offAt.y) + (snapped ? "" : ", not on the tips") + (level ? "" : ", leaves the bar"));
         (void)my;
 
         std::vector<Vec2> made;
@@ -326,13 +326,13 @@ void AddPathingSteps() {
             const auto& P = B()->shape->points;
             size_t k = 0;
             for (size_t i = 0; i < P.size(); ++i) if (Dist(P[i].p, P[(i + 1) % P.size()].p) > Dist(P[k].p, P[(k + 1) % P.size()].p)) k = i;
-            Vec2 a0 = P[k].p, a1 = P[(k + 1) % P.size()].p;
+            const Vec2 a1 = P[(k + 1) % P.size()].p;
+            const Vec2 quarter = B()->shape->SegmentPoint((int)k, 0.25), mid = B()->shape->SegmentPoint((int)k, 0.5);   // (it may be a curve)
             // zoomed in on that line, so a quarter along it is well away from its two points
-            c.ZoomAt(c.ToScreen((a0 + a1) * 0.5), 4.0);
+            c.ZoomAt(c.ToScreen(mid), 4.0);
             const double zpx = 1 / c.zoom;
             Click(c, W(lm.x, lm.y));
-            Click(c, W(a0.x + (a1.x - a0.x) * 0.25, a0.y + (a1.y - a0.y) * 0.25));
-            const Vec2 mid = (a0 + a1) * 0.5;
+            Click(c, W(quarter.x, quarter.y));
             const bool onMiddle = !B()->shape->barPath.empty() && Dist(B()->shape->barPath.back(), mid) < 1.0;
             made = B()->shape->barPath;   // (the undo below goes back to this one)
             Click(c, W(lm.x, lm.y));
@@ -373,15 +373,15 @@ void AddPathingSteps() {
         bad += follows("rotate", [&](Shape& s) { s.RotateAround({ (r.l + r.r) / 2, my }, 0.4); });
         // And through the Select tool: drag the bar; its path moves with it.
         app().SetTool(ToolId::Select);
-        app().selected = { bid };
+        app().SelectNone();   // (its handles may lie on that spot)
         Vec2 f0 = B()->shape->barPath.front();
-        const Vec2 on = B()->shape->barPath[B()->shape->barPath.size() * 9 / 10];   // on the bar's straight (its box middle is the hole)
+        const Vec2 on = On(B());   // where nothing lies over it
         Drag(c, W(on.x, on.y), W(on.x + 60, on.y + 30));
         Vec2 f1 = B()->shape->barPath.front();
         bool dragged = Dist(f1 - f0, { 60, 30 }) < 2.5;
         app().Undo();
         Check(bad.empty() && dragged, "Pathing: the path follows the shape after move, scale, rotate and a drag",
-              bad + (dragged ? "" : "drag"));
+              bad + (dragged ? "" : "drag " + std::to_string(f1.x - f0.x) + "," + std::to_string(f1.y - f0.y) + " from " + std::to_string(on.x) + "," + std::to_string(on.y)));
         *B()->shape = original;   // the project's own path back for the next steps
         app().opt = keep;
     });

@@ -264,6 +264,7 @@ const std::vector<PropRow>& OptionRows() {
         { RowKind::Number, "opt.tolerance", L"Snap tolerance", "0;20;1;3;px", "", L"How close the pointer must be to a mark you can see to be pulled onto it. In between, it goes to the nearest step." },
         { RowKind::Heading, "", L"Editing", "", "", L"" },
         { RowKind::Check, "opt.solo", L"Hide others while editing", "", "", L"" },
+        { RowKind::Check, "opt.guides", L"Recommended sizes beside the page", "", "", L"Outlines left of the page, one for every type of Widget, as large as it usually is. They are only guides: never exported." },
         { RowKind::Check, "opt.help", L"Help bubbles", "", "", L"Shown after about half a second." },
         { RowKind::Check, "opt.profiling", L"Profiling (writes timings to the log)", "", "", L"" },
         { RowKind::Heading, "", L"Shortcuts", "", "", L"" },

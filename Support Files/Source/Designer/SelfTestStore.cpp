@@ -810,7 +810,7 @@ void AddStoreSteps() {
         paths::EnsureDir(paths::Join(wow, L"Interface\\AddOns"));
         std::string before;
         paths::ReadFile(paths::Support(L"Settings\\installed.json"), before);
-        const std::wstring sample = L"D:\\WoW Addon Projects\\Formalize\\Build\\Test\\sample.fpf";
+        const std::wstring sample = S.project;
         int a = exporter::Silent(sample, wow, L"Registry One"), b = exporter::Silent(sample, wow, L"Registry Two");
         const std::wstring addon = paths::Join(wow, L"Interface\\AddOns\\Formalize_Addon");
         auto designs = installed::List("design");

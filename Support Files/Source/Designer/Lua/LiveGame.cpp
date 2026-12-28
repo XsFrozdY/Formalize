@@ -42,6 +42,8 @@ struct Run {
 std::shared_ptr<Run> g_run;            // UI thread only
 std::thread g_thread;
 std::atomic<unsigned> g_count{ 0 };
+std::atomic<bool> g_manual{ false };
+std::atomic<int> g_steps{ 0 };         // steps asked for and not made yet
 
 void Say(Run& r, State s, const std::wstring& text) {
     std::lock_guard<std::mutex> k(r.lock);
@@ -210,14 +212,23 @@ void Work(std::shared_ptr<Run> r, std::string project, int w, int h) {
         ULONGLONG last = GetTickCount64();
         double seconds = 0;
         while (!r->stop) {
+            if (g_manual) {
+                if (g_steps <= 0) { Sleep(1); continue; }
+                --g_steps;
+            }
             const ULONGLONG t0 = GetTickCount64();
-            const double dt = std::clamp((double)(t0 - last) / 1000, 0.001, 0.25);
+            LARGE_INTEGER f, q0, q1;
+            QueryPerformanceFrequency(&f);
+            QueryPerformanceCounter(&q0);
+            const double dt = g_manual ? kStep : std::clamp((double)(t0 - last) / 1000, 0.001, 0.25);
             last = t0;
             seconds += dt;
             lua_pushnumber(L, dt);
             auto shown = std::make_shared<Screen>();
             if (!CallLua(L, "live_tick", 1, 0, err) || !ReadScreen(L, *shown, err)) { Say(*r, State::Failed, L"The live preview stopped: " + Widen(err)); break; }
             shown->seconds = seconds;
+            QueryPerformanceCounter(&q1);
+            shown->ms = (double)(q1.QuadPart - q0.QuadPart) * 1000 / (double)f.QuadPart;
             std::string errors;
             if (CallLua(L, "live_errors", 0, 1, err)) { errors = lua_tostring(L, -1) ? lua_tostring(L, -1) : ""; lua_pop(L, 1); }
             if (CallLua(L, "live_state", 0, 3, err)) { shown->combat = lua_toboolean(L, -3) != 0; shown->casting = lua_toboolean(L, -2) != 0; shown->health = lua_tonumber(L, -1); lua_pop(L, 3); }
@@ -230,6 +241,7 @@ void Work(std::shared_ptr<Run> r, std::string project, int w, int h) {
                 r->state = (int)State::Running;
                 ++g_count;
             }
+            if (g_manual) continue;
             const double used = (double)(GetTickCount64() - t0) / 1000;
             Sleep((DWORD)std::max(5.0, (kStep - used) * 1000));
         }
@@ -459,6 +471,8 @@ void Start(const Document& doc) {
 bool On() { return g_run != nullptr; }
 State Now() { return g_run ? (State)g_run->state.load() : State::Off; }
 unsigned Count() { return g_count; }
+void SetManual(bool on) { g_manual = on; g_steps = 0; }
+void Step() { ++g_steps; }
 
 std::wstring Say() {
     if (!g_run) return L"";

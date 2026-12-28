@@ -110,16 +110,14 @@ void AddOptionsSteps() {
     st.push_back([&] {
         Options keep = app().opt;
         Node* bar = ByName("Health Bar");
-        Node* back = ByName("Back");
+        Node* back = Plate();
         if (!bar || !back || bar->parent != back->parent) { Check(false, "Solo: Health Bar and Back in one Widget"); return; }
         app().SetTool(ToolId::Select);
         c.ResetView();
         Rect bb = Bounds(back);
         // A point inside Back but away from the Health Bar.
         Vec2 at{ bb.l + 4, bb.t + 4 };
-        // a spot on Circle Straight's plate that nothing covers: below the name, left of where the plate curves down
-        (void)bb;
-        at = { 605, 758.5 };
+        at = On(back);   // a spot that nothing covers
         if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
         app().SetSelection({ bar });
         app().opt.solo = false;

@@ -76,6 +76,8 @@ Vec2 Panel::ScreenToDip(POINT p) const {
     return { p.x / scale_, p.y / scale_ };
 }
 
+bool Panel::unpaced = false;
+
 bool Panel::EnsureTarget() {
     FZ_TRACE();
     if (rt_) return true;
@@ -83,7 +85,7 @@ bool Panel::EnsureTarget() {
     GetClientRect(hwnd_, &rc);
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
     props.dpiX = props.dpiY = 96.f * scale_;
-    if (FAILED(gfx::Factory()->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right, rc.bottom)), &rt_)))
+    if (FAILED(gfx::Factory()->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right, rc.bottom), unpaced ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE), &rt_)))
         return false;
     rt_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);

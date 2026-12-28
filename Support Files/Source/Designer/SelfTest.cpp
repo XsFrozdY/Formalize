@@ -80,6 +80,51 @@ Node* ByName(const std::string& name) {
     return f;
 }
 
+Node* Plate() {
+    FZ_TRACE();
+    Node* frame = ByName("Player Frame");
+    Node* best = nullptr;
+    if (frame) for (auto& c : frame->children) {
+        if (c->action || !c->shape || !c->shape->fillOn || !c->Prop("role").empty()) continue;
+        if (!best || Bounds(c.get()).W() * Bounds(c.get()).H() > Bounds(best).W() * Bounds(best).H()) best = c.get();
+    }
+    return best;
+}
+
+Vec2 On(Node* n) {
+    FZ_TRACE();
+    if (!n || !n->shape) return { -1, -1 };
+    const Rect b = Bounds(n);
+    const CanvasPanel& c = S.win->canvas;
+    // the widest free stretch of a row: a drag from its middle stays clear of what lies beside it
+    Vec2 at = b.Center();
+    double widest = 0;
+    for (int y = 1; y < 24; ++y) {
+        const double wy = b.t + b.H() * y / 24;
+        double from = -1;
+        for (int x = 0; x <= 60; ++x) {
+            const double wx = b.l + b.W() * x / 60;
+            const bool on = x < 60 && c.ComponentAt({ wx, wy }) == n;
+            if (on && from < 0) from = wx;
+            if (!on && from >= 0) { if (wx - from > widest) { widest = wx - from; at = { (from + wx) / 2 - b.W() / 120, wy }; } from = -1; }
+        }
+    }
+    return at;
+}
+
+// Room where the preset has nothing.
+bool Free(double w, double h, Vec2& at) {
+    FZ_TRACE();
+    const CanvasPanel& c = S.win->canvas;
+    const auto& s = app().doc.screen;
+    double best = 1e9;
+    for (double y = 20; y + h < s.height - 20; y += 20) for (double x = 20; x + w < s.width - 20; x += 20) {
+        const double off = std::hypot(x + w / 2 - s.width / 2.0, y + h / 2 - s.height / 2.0);
+        if (off < best && c.ComponentsIn({ x, y, x + w, y + h }).empty()) { best = off; at = { x, y }; }
+    }
+    return best < 1e9;
+}
+
 // Mouse in a panel, at panel DIP coordinates.
 void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys) {
     FZ_TRACE();
@@ -197,7 +242,7 @@ void Build() {
     {
         // Go to ID (0.7): an element, a Designer function, an addon function and an unknown ID.
         Node* n = nullptr;
-        std::wstring e = gotoid::Describe("Cp000002", n);
+        std::wstring e = gotoid::Describe(S.barId, n);
         std::wstring d = gotoid::Describe(std::string("1-") + FZ_FN_ID(), n);
         Node* none = nullptr;
         std::wstring u = gotoid::Describe("3-zzzzzzzz", none);
@@ -209,7 +254,7 @@ void Build() {
             if (idEnd != std::string::npos) ad = gotoid::Describe("3-" + fnids.substr(idEnd - 8, 8), none);
         }
         Node* el = nullptr;
-        gotoid::Describe("Cp000002", el);
+        gotoid::Describe(S.barId, el);
         Check(el && el->name == "Health Bar" && d.find(L"SelfTest.cpp") != std::wstring::npos &&
               ad.find(L"Bindings.lua, lines") != std::wstring::npos && u.find(L"Nothing has the ID") == 0,
               "Go to ID: element, Designer function, addon function, unknown", Narrow(e + L" | " + d + L" | " + ad));
@@ -217,12 +262,12 @@ void Build() {
 
     st.push_back([&] {
         Shot("loaded");
-        Check(CountNodes() == 9, "sample project (Circle Straight) has 9 items", std::to_string(CountNodes()));
+        Check(CountNodes() > 100 && ByName("Player Frame") && Plate() && !S.barId.empty(), "the preset the tests run on is open: " + Narrow(paths::FileName(S.project)), std::to_string(CountNodes()) + " items");
         app().SetTool(ToolId::Select);
     });
     // Select tool: click picks a shape
     st.push_back([&] {
-        Click(w.canvas, W(715, 594.6));   // on the Health Bar's long straight
+        Click(w.canvas, W(OnBar().x, OnBar().y));   // on the Health Bar's long straight
         Node* p = app().Primary();
         Check(p && p->name == "Health Bar", "Select: click picks the Health Bar", p ? p->name : "nothing");
         Shot("select_health_bar");
@@ -231,7 +276,7 @@ void Build() {
     st.push_back([&] {
         Node* bar = ByName("Health Bar");
         Rect before = Bounds(bar);
-        Drag(w.canvas, W(715, 594.6), W(755, 594.6));
+        Drag(w.canvas, W(OnBar().x, OnBar().y), W(OnBar().x + 40, OnBar().y));
         Rect after = Bounds(bar);
         Check(std::fabs((after.l - before.l) - 40) < 4.5, "Select: drag moves the selection",
               "dx=" + std::to_string(after.l - before.l));
@@ -316,23 +361,23 @@ void Build() {
     // Resize by the bottom-right handle, then rotate just outside it
     st.push_back([&] {
         app().SetTool(ToolId::Select);
-        app().Select(ByName("Back"));
+        app().Select(Plate());
         app().Refresh();
         Rect b = w.canvas.SelectionBounds();
         Vec2 br = w.canvas.ToScreen({ b.r, b.b });
         Drag(w.canvas, br, br + Vec2{ 40, 0 });
-        Rect a = Bounds(ByName("Back"));
+        Rect a = Bounds(Plate());
         Check(a.W() > b.W() + 20, "Select: dragging a handle resizes", std::to_string(b.W()) + " -> " + std::to_string(a.W()));
         app().Undo();
-        Check(std::fabs(Bounds(ByName("Back")).W() - b.W()) < 0.01, "Undo takes the resize back");
+        Check(std::fabs(Bounds(Plate()).W() - b.W()) < 0.01, "Undo takes the resize back");
     });
     st.push_back([&] {
-        app().Select(ByName("Back"));
+        app().Select(Plate());
         app().Refresh();
         Rect b = w.canvas.SelectionBounds();
         Vec2 tr = w.canvas.ToScreen({ b.r, b.t });   // its top right corner (the bottom is at the screen's edge)
         Drag(w.canvas, tr + Vec2{ 12, -12 }, tr + Vec2{ -60, 120 });
-        Rect a = Bounds(ByName("Back"));
+        Rect a = Bounds(Plate());
         Check(std::fabs(a.H() - b.H()) > 5 || std::fabs(a.W() - b.W()) > 5, "Select: dragging just outside a corner rotates",
               std::to_string(b.H()) + " -> " + std::to_string(a.H()));
         Shot("rotated");
@@ -372,7 +417,7 @@ void Build() {
     });
     // Paste at the pointer puts the top-left there
     st.push_back([&] {
-        app().Select(ByName("Back"));
+        app().Select(Plate());
         app().Copy();
         app().Paste(true, { 100, 100 });
         Rect a = Bounds(app().Primary());
@@ -401,19 +446,19 @@ void Build() {
         app().SelectNone(); app().SetTool(ToolId::Select);
         RedrawWindow(w.tree.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         Vec2 mid, eye;
-        bool found = SelfTestAccess::Row(w.tree, "Back", mid, eye);
+        bool found = SelfTestAccess::Row(w.tree, Plate()->name, mid, eye);
         Click(w.tree, eye);
-        Node* back = ByName("Back");
+        Node* back = Plate();
         Check(found && back && !back->visible, "Structure: the eye hides an item");
         app().Undo();
-        back = ByName("Back");
+        back = Plate();
         Check(back && back->visible, "Structure: hiding is one undo step");
     });
     // Structure: rename with a double-click; names stay unique; Ctrl+Z undoes
     st.push_back([&] {
         RedrawWindow(w.tree.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         Vec2 mid, eye;
-        SelfTestAccess::Row(w.tree, "Name", mid, eye);
+        SelfTestAccess::Row(w.tree, "Name Text", mid, eye);
         float s = w.tree.Scale();
         SendMessageW(w.tree.hwnd(), WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM((int)(mid.x * s), (int)(mid.y * s)));
         HWND e = SelfTestAccess::EditBox(w.tree);
@@ -424,13 +469,13 @@ void Build() {
             SendMessageW(e, WM_CHAR, L'\r', 0);
         }
         Node* p = ByName("Health Bar 2");
-        Check(p != nullptr && !ByName("Name"), "Structure: rename keeps names unique (Health Bar 2)");
+        Check(p != nullptr && !ByName("Name Text"), "Structure: rename keeps names unique (Health Bar 2)");
         app().Undo();
-        Check(ByName("Name") != nullptr, "Structure: Ctrl+Z undoes a rename");
+        Check(ByName("Name Text") != nullptr, "Structure: Ctrl+Z undoes a rename");
     });
     // Structure: F2 renames the selected item; Esc cancels
     st.push_back([&] {
-        app().Select(ByName("Back"));
+        app().Select(Plate());
         SetFocus(w.tree.hwnd());
         Key(w.tree, VK_F2);
         HWND e = SelfTestAccess::EditBox(w.tree);
@@ -440,24 +485,25 @@ void Build() {
             SendMessageW(e, WM_KEYDOWN, VK_ESCAPE, 0);
             SendMessageW(e, WM_CHAR, 27, 0);
         }
-        Check(ByName("Back") && !ByName("Changed"), "Structure: Esc cancels a rename");
+        Check(Plate() && !ByName("Changed"), "Structure: Esc cancels a rename");
     });
     // Structure: drag a row to the upper third of another = before it
     st.push_back([&] {
         RedrawWindow(w.tree.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         Vec2 a, b, eye;
-        SelfTestAccess::Row(w.tree, "Name", a, eye);
-        SelfTestAccess::Row(w.tree, "Back", b, eye);
-        Node* widget = ByName("Player Unit Frame");
+        SelfTestAccess::Row(w.tree, "Name Text", a, eye);
+        const std::string top = Plate()->name;
+        SelfTestAccess::Row(w.tree, top, b, eye);
+        Node* widget = ByName("Player Frame");
         Drag(w.tree, a, b + Vec2{ 0, -7 });
-        widget = ByName("Player Unit Frame");
+        widget = ByName("Player Frame");
         std::string first = widget && !widget->children.empty() ? widget->children[0]->name : "";
-        Check(first == "Name", "Structure: dropping on the upper third puts it before", "first is " + first);
+        Check(first == "Name Text", "Structure: dropping on the upper third puts it before", "first is " + first);
         Shot("tree_drag_drop");
         app().Undo();
-        widget = ByName("Player Unit Frame");
+        widget = ByName("Player Frame");
         first = widget && !widget->children.empty() ? widget->children[0]->name : "";
-        Check(first == "Back", "Structure: a move is one undo step");
+        Check(first == top, "Structure: a move is one undo step");
     });
     // Float the Structure panel, then dock it back
     st.push_back([&] {
@@ -492,11 +538,11 @@ void Build() {
         for (auto& p : plugins::List()) if (p.name == L"Self-test Plugin" && p.enabled && p.module) loaded = true;
         if (!loaded) { S.results += "SKIP plugin (no selftest.fdpi in Plugins\\Designer)\n"; return; }
         Check(loaded, "Plugin: a .fdpi DLL loads from Plugins\\Designer");
-        app().Select(ByName("Back"));
+        app().Select(Plate());
         plugins::SendEvent("selftest", "");
         Check(ByName("Renamed By Plugin") != nullptr, "Plugin: changes the design through the host interface");
         app().Undo();
-        Check(ByName("Back") != nullptr, "Plugin: its change is one undo step");
+        Check(Plate() != nullptr, "Plugin: its change is one undo step");
         // A plugin that crashes is switched off and reported with its ID; the Designer keeps running.
         int before = CountNodes();
         plugins::SendEvent("selftest.crash", "");
@@ -507,7 +553,7 @@ void Build() {
         for (auto& r : report::Recent()) if (r.find("A Designer plugin crashed") != std::string::npos && r.find("Plugin: Self-test Plugin (") != std::string::npos) reported = true;
         plugins::SendEvent("start", "");   // other events still go out
         // A failed action is rolled back to the last good state, reported, and work carries on.
-        Node* back = ByName("Back");
+        Node* back = Plate();
         bool rolled = false, actionReported = false;
         if (back) {
             int nodes = CountNodes();
@@ -516,7 +562,7 @@ void Build() {
                 app().doc.Create(Level::Widget, nullptr, -1, "Half Made");
                 throw std::runtime_error("test failure (on purpose)");
             });
-            rolled = !ok && ByName("Back") && !ByName("Half Done") && !ByName("Half Made") && CountNodes() == nodes;
+            rolled = !ok && Plate() && !ByName("Half Done") && !ByName("Half Made") && CountNodes() == nodes;
             for (auto& r : report::Recent()) if (r.find("\"Test action\" failed and was undone: test failure") != std::string::npos) actionReported = true;
         }
         Check(rolled && actionReported, "Failed action: rolled back through undo, reported, work carries on");
@@ -546,7 +592,19 @@ void Build() {
         if (which.find("export") != std::string::npos) AddExportSteps();
         if (which.find("anchors") != std::string::npos) AddAnchorSteps();
         if (which.find("status") != std::string::npos) AddStatusSteps();
+        if (which.find("guides") != std::string::npos) AddGuideSteps();
         if (which.find("actions") != std::string::npos) AddActionSteps();
+        if (which.find("suite") != std::string::npos) AddSuiteSteps();
+        if (which.find("walk") != std::string::npos) AddWalkSteps();
+        if (which.find("stretch") != std::string::npos) AddStretchSteps();
+        if (which.find("addon") != std::string::npos) AddAddonCheckSteps();   // (with "export" before it: the checks read its export)
+        if (which.find("levels") != std::string::npos) AddLevelSteps();
+        if (which.find("project") != std::string::npos) AddProjectSteps();
+        if (which.find("options") != std::string::npos) AddOptionsSteps();
+        if (which.find("tree") != std::string::npos) AddTreeSteps();
+        if (which.find("roles") != std::string::npos) AddRoleSteps();
+        if (which.find("panels") != std::string::npos) AddPanelSteps();
+        if (which.find("shapes") != std::string::npos) AddShapeSteps();
         if (which.find("front") != std::string::npos) AddFrontSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
         st.push_back([&] { Finish(); });
@@ -576,7 +634,9 @@ void Build() {
     AddModeSteps();      // SelfTestModes.cpp
     AddAnchorSteps();    // SelfTestAnchors.cpp
     AddStatusSteps();    // SelfTestStatus.cpp
+    AddGuideSteps();     // SelfTestGuides.cpp
     AddActionSteps();    // SelfTestActions.cpp
+    AddSuiteSteps();     // SelfTestSuite.cpp
     AddFrontSteps();     // SelfTestFront.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp
     AddProofSteps();     // SelfTestProof.cpp
@@ -592,7 +652,7 @@ void Build() {
         bool loaded = saved && app().Load(out);
         Check(saved && loaded && CountNodes() == before, "Save and Load give back the same project");
         Node* bar = ByName("Health Bar");
-        Check(bar && bar->id == "Cp000002", "IDs survive saving");
+        Check(bar && bar->id == S.barId, "IDs survive saving");
     });
     st.push_back([&] { Shot("end"); Finish(); });
 }
@@ -604,6 +664,19 @@ void Start(MainWindow& win, const std::wstring& folder) {
     FZ_TRACE();
     S.win = &win;
     S.folder = folder;
+    S.project = app().filePath;
+    if (Node* bar = ByName("Health Bar")) S.barId = bar->id;
+    S.items = CountNodes();
+    // Some presets lay a gloss over the bar: what covers it is hidden, so the steps that click the bar reach it.
+    for (int k = 0; k < 8; ++k) {
+        const Node* bar = ByName("Health Bar");
+        if (!bar || !bar->shape || bar->shape->barPath.empty()) break;
+        const auto& line = bar->shape->barPath;
+        Node* over = win.canvas.ComponentAt(line[line.size() / 2]);
+        if (!over || over == bar) break;
+        over->visible = false;
+    }
+    app().hist.Reset();
     g_hadRegistry = paths::ReadFile(paths::Support(L"Settings\\installed.json"), g_registryBefore);
     report::SetQuiet(true);
     clock::SetForTest((long long)std::time(nullptr));

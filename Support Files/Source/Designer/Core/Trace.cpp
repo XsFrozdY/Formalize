@@ -33,6 +33,7 @@ TraceScope::~TraceScope() {
 }
 
 namespace trace {
+const std::vector<TraceFrame>* Mine() { return &t_stack; }
 std::vector<TraceFrame> Snapshot() { return t_stack; }
 size_t Depth() { return t_stack.size(); }
 void Truncate(size_t depth) { if (t_stack.size() > depth) t_stack.resize(depth); }

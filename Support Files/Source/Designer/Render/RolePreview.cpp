@@ -204,9 +204,21 @@ void More(Gfx& g, const Node* n, const Rect& b, const std::string& role, float a
     else if (role == "nameplate") {
         g.FillRect({ b.l + 2, b.t + 2, b.l + 2 + (w - 4) * 0.7, b.b - 2 }, Color::Rgb(0xFF5A4A, 0.9f * a));   // (cut to the plate's shape)
     } else if (role == "durability") {
-        for (int i = 0; i < 8; ++i) {
-            const double x = b.l + w * (i + 0.2) / 8, k = 0.35 + 0.65 * ((i * 5) % 8) / 7.0;
-            g.FillRect({ x, b.b - 2 - (h - 4) * k, x + w * 0.6 / 8, b.b - 2 }, Color::Rgb(k > 0.6 ? 0x4DFF82 : 0xFFD24A, 0.9f * a));
+        // a bar per gear slot; a worn one has its icon beside its bar, never on it (the addon's Durability.lua, D.Arrange)
+        const int count = 11;
+        const double gap = std::min(2.0, 0.15 * w / count), cw = (w - gap * (count - 1)) / count;
+        const double under = std::min({ cw, h * 0.6 - 1, 24.0 }), beside = std::min({ h, cw * 0.6 - 1, 24.0 });
+        const bool side = beside > under;
+        const double icon = std::max(side ? beside : under, 0.0);
+        for (int i = 0; i < count; ++i) {
+            const bool worn = i % 3 == 0;
+            const double k = worn ? 1 - (i + 1) / 14.0 : 1.0, x = b.l + i * (cw + gap);
+            const Rect bar = side ? Rect{ x + cw * 0.6, b.t, x + cw, b.b } : Rect{ x, b.t, x + cw, b.b - icon - 1 };
+            g.FillRect(bar, Color::Rgb(0x000000, 0.5f * a));
+            g.FillRect({ bar.l, bar.b - (bar.b - bar.t) * k, bar.r, bar.b }, Color::Rgb(k > 0.6 ? 0x4DFF82 : 0xFFD24A, 0.9f * a));
+            if (!worn) continue;
+            const double il = side ? x + (cw * 0.6 - 1 - icon) / 2 : x + (cw - icon) / 2, ib = side ? b.b - (h - icon) / 2 : b.b;
+            g.FillRect({ il, ib - icon, il + icon, ib }, Tint(i, a));
         }
     } else if (role == "combopips") {
         const int count = std::clamp((int)n->PropNum("combopips.count", 5), 1, 10);

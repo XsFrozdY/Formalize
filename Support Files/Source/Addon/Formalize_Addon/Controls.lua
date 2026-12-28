@@ -306,6 +306,12 @@ function K.OpenMenu(anchor, items, current, onPick, kit, layout)
         row:Show()
     end
     for i = #items + 1, #m.rows do m.rows[i]:Hide() end
+    local wide = w
+    for i = 1, #items do wide = math.max(wide, math.min(420, (tonumber(m.rows[i].text:GetStringWidth()) or 0) + 28)) end
+    if wide > w then
+        m:SetWidth(wide)
+        for i = 1, #items do m.rows[i]:SetWidth(wide - 8) end
+    end
     catcher:Show()
     m:Show()
 end

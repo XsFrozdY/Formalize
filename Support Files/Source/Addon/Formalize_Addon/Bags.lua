@@ -1410,6 +1410,7 @@ local function SettingsItems()
         { text = "Columns", sub = function() return NumberItems("bags.columns", { 6, 8, 10, 12, 14, 16, 18, 20, 24 }) end },
         { text = "Slot size", sub = function() return NumberItems("bags.slotsize", { 28, 32, 36, 40, 44, 48 }) end },
         { text = "Sections order", sub = SectionItems },
+        { text = "All bag settings", func = function() Menu.CloseAll(); S.Settings.OpenFor("bags") end },
     }
 end
 B.SettingsItems = SettingsItems

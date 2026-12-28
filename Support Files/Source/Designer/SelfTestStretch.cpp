@@ -162,7 +162,8 @@ void AddStretchSteps() {
         app().SelectNone();
         app().SetTool(ToolId::Select);
         if (!is({ (b.l + b.r) / 2, (b.t + b.b) / 2 }, CursorKind::Move)) bad += "select-over-bar ";
-        if (!is({ 1400, 1040 }, CursorKind::Select)) bad += "select-empty ";
+        Vec2 spot;
+        if (!Free(40, 40, spot) || !is(spot + Vec2{ 20, 20 }, CursorKind::Select)) bad += "select-empty ";
         app().selected = { bar->id };
         if (!is({ b.r, (b.t + b.b) / 2 }, CursorKind::ResizeEW)) bad += "resize-handle ";
         app().SetTool(ToolId::Navigate);

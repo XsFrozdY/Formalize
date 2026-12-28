@@ -106,9 +106,10 @@ void AddTreeSteps() {
     st.push_back([&] {
         int n0 = CountNodes();
         Node* frame = ByName("Health Bar")->parent;
-        const std::string frameName = frame->name;   // undo rebuilds the nodes: never read `frame` after one
-        Node* ui = frame->parent;
-        app().doc.Create(Level::Widget, ui, -1, "Drop Target");
+        const std::string frameName = frame->name, homeName = frame->parent->name;   // undo rebuilds the nodes: never read `frame` after one
+        // a preset has far more rows than fit: only the player's frame stays unfolded, the target goes to the top
+        app().doc.Walk([&](Node* n) { n->folded = !n->children.empty() && n != frame && !n->IsAncestorOf(frame); });
+        app().doc.Create(Level::Widget, app().doc.roots[0].get(), 0, "Drop Target");
         app().Changed("Drop test");
         Node* bar = ByName("Health Bar");
         bar->stack = 2;
@@ -131,8 +132,9 @@ void AddTreeSteps() {
         const std::string& fn = frameName;
         DragRow(t, fn, RowPoint(t, "Health Bar", 0.75));
         Node* f2 = ByName(fn);
-        bool notInside = f2 && f2->parent && f2->parent->level == Level::UI;
+        bool notInside = f2 && f2->parent && f2->parent->name == homeName;
         // Below the last row = top level (a container).
+        app().doc.Walk([&](Node* n) { n->folded = n->level != Level::UI && !n->children.empty(); });
         Rect L = SelfTestAccess::TreeList(t);
         Rect lastRow; int ld = 0;
         size_t rows = SelfTestAccess::RowCount(t);
@@ -157,7 +159,7 @@ void AddTreeSteps() {
         c.ResetView();
         app().SetTool(ToolId::Select);
         int n0 = CountNodes();
-        Node* frame = ByName("Health Bar")->parent;
+        Node* frame = app().doc.Find(S.barId)->parent;
         const std::string fname = frame->name;
         int inside = frame->CountDescendants();
 
@@ -175,12 +177,10 @@ void AddTreeSteps() {
         bool selCovers = std::fabs(sb.l - all.l) < 0.5 && std::fabs(sb.r - all.r) < 0.5 && std::fabs(sb.t - all.t) < 0.5 && std::fabs(sb.b - all.b) < 0.5;
 
         // Hiding and opacity cover everything inside: read the Back pixel.
-        Node* back = ByName("Back");
+        Node* back = Plate();
         Rect bb = Bounds(back);
         Vec2 at{ bb.l + 4, bb.t + 4 };
-        // a spot on Circle Straight's plate that nothing covers: below the name, left of where the plate curves down
-        (void)bb;
-        at = { 605, 758.5 };
+        at = On(back);   // a spot that nothing covers
         if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
         app().SelectNone();
         COLORREF full = Pixel(c, W(at.x, at.y));
@@ -209,7 +209,7 @@ void AddTreeSteps() {
         app().SetSelection({ ByName(fname) });
         dialogs::g_testConfirm = 1;
         Click(t, { (rb.l + rb.r) / 2, (rb.t + rb.b) / 2 });
-        bool removed = CountNodes() == n0 - inside - 1 && !ByName("Health Bar");
+        bool removed = CountNodes() == n0 - inside - 1 && !app().doc.Find(S.barId);
         app().Undo();
         bool back2 = CountNodes() == n0;
         Check(kept && removed && back2 && q.find(std::to_wstring(inside)) != std::wstring::npos,

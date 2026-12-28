@@ -18,5 +18,8 @@ bool CaptureWindow(HWND h, const std::wstring& pngPath);
 // Starts the script; the Designer closes itself at the end.
 void Start(MainWindow& win, const std::wstring& folder);
 
+// What one design costs to show, in Preview and in Live (SelfTestBench.cpp); Build/bench.sh does every preset.
+void Bench(MainWindow& win, const std::wstring& project, const std::wstring& folder, int frames);
+
 } // namespace selftest
 } // namespace fz

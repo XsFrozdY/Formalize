@@ -90,20 +90,14 @@ bool LiveCheck(const Document& doc, const std::wstring& folder, std::string& rep
 
 void AddLiveSteps() {
     FZ_TRACE();
-    // The header's own button, on a small design: a health bar, a cast bar and texts.
+    // The header's own button, on the preset the tests run on.
     S.steps.push_back([] {
         App& a = app();
         const std::string kept = a.doc.ToJson().Dump();
-        Document d;
-        std::string err, text;
+        std::string err, report;
         Json j;
-        bool read = false;
-        std::error_code ec;
-        for (auto& f : std::filesystem::directory_iterator(paths::Support(L"Presets\\Elements\\1 Frames\\1 Unit Frames"), ec))
-            if (!read && f.path().filename().wstring().find(L"Player Frame") != std::wstring::npos) read = paths::ReadFile(f.path().wstring(), text) && Json::Parse(text, j) && d.FromJson(j, err);
-        std::string report;
-        const bool good = read && LiveCheck(d, paths::Join(S.folder, L"live"), report);
-        Check(good, "Live: the addon plays a Player Frame of the Element menu in the Designer: a fight, casts, falling health, no errors", report + err);
+        const bool good = LiveCheck(a.doc, paths::Join(S.folder, L"live"), report);
+        Check(good, "Live: the addon plays the preset in the Designer: a fight, casts, falling health, no errors", report);
         // the button starts it, an edit exports again, a tool ends it
         CanvasPanel& c = S.win->canvas;
         c.SetLive(true);

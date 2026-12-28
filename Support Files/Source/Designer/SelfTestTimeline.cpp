@@ -74,8 +74,8 @@ void AddTimelineSteps() {
 
     // The export window lists which effects and animations play in game, and only those are exported.
     st.push_back([&] {
-        Node* back = ByName("Back");
-        if (!back) back = ByName("Name");
+        Node* back = Plate();
+        if (!back) back = ByName("Name Text");
         if (!back) { Check(false, "Timeline: a Visual Component in the test project"); return; }
         const std::string bid = back->id;
         Node* pulse = app().doc.Create(Level::Effect, back, -1, "Test Pulse");

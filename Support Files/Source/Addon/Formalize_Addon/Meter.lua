@@ -1,9 +1,11 @@
 -- Formalize: the meter (kind = "meter") and the meter text ids.
 --
 -- ONE meter widget for everything. What it shows is the setting meter.mode:
---   damage | dps | taken | healing | hps | mitigation | utility | impaired | interrupts | control | broken
+--   damage | dps | taken | healing | hps | mitigation | utility | impaired | interrupts | control | broken | deaths | dispels
 -- (the layer's `mode` is used until the player picks one; old exports with mode = "threat" stay
--- a threat meter). meter.segment = current | overall, meter.rows = rows in the box (the layer's
+-- a threat meter). meter.segment = current | overall (the sum of this session's fights); past sessions and
+-- fights come from Sessions.lua, picked in the right-click menu. A click on a player shows their abilities.
+-- meter.rows = rows in the box (the layer's
 -- `rows` until the player picks a number).
 --
 -- Data: the client's own damage meter (C_DamageMeter) when it has the mode, else a small combat
@@ -24,9 +26,9 @@
 --
 -- Rows clone the parent's `meter.row` template bar when there is one (Render.lua R.CloneBar),
 -- else a kit `row` with a class-coloured fill. The parent's {meter.title} text is clickable:
--- left-click opens a menu of the 8 modes (kit `menu` / `menu.highlight`), right-click switches
--- current / overall, Shift + right-click resets. On the meter itself: mouse wheel scrolls,
--- right-click / Shift + right-click as on the title.
+-- left-click opens a menu of the modes (kit `menu` / `menu.highlight`), right-click the meter's own
+-- menu (M.Menu: settings, current / overall, reset), Shift + right-click resets. On the meter itself:
+-- mouse wheel scrolls, right-click / Shift + right-click as on the title.
 -- Text ids: {meter.dps} (your dps this fight), {meter.top} (who is first, and how much),
 -- {meter.title} (what the meter in the same parent shows, e.g. "Current Damage").
 
@@ -35,20 +37,20 @@ local M = {}
 S.Meter = M
 
 M.MODES = { "damage", "dps", "taken", "healing", "hps", "mitigation", "utility", "impaired",
-    "interrupts", "control", "broken" }
+    "interrupts", "control", "broken", "deaths", "dispels" }
 M.LABELS = { damage = "Current Damage", dps = "Current DPS", taken = "Current Damage Taken", healing = "Current Healing",
     hps = "Current HPS", mitigation = "Current Mitigation", utility = "Current Utility",
-    interrupts = "Current Interrupts", control = "Current Crowd Control", broken = "Current Crowd Control Broken",
+    interrupts = "Current Interrupts", deaths = "Current Deaths", dispels = "Current Dispels", control = "Current Crowd Control", broken = "Current Crowd Control Broken",
     impaired = "Time Spent Movement Impaired", threat = "Threat" }
 local VALID = {}
 for _, m in ipairs(M.MODES) do VALID[m] = true end
 local FIELD = { damage = "damage", dps = "damage", healing = "healing", hps = "healing", taken = "taken",
     mitigation = "mitigation", utility = "utility", impaired = "impaired",
-    interrupts = "interrupts", control = "control", broken = "broken" }
-local COUNTS = { utility = true, interrupts = true, control = true, broken = true }
+    interrupts = "interrupts", control = "control", broken = "broken", deaths = "deaths", dispels = "dispels" }
+local COUNTS = { utility = true, deaths = true, dispels = true, interrupts = true, control = true, broken = true }
 local PER_SECOND = { dps = true, hps = true }
 local DM_TYPE = { damage = { "DamageDone" }, dps = { "Dps" }, healing = { "HealingDone" }, hps = { "Hps" },
-    taken = { "DamageTaken" }, mitigation = { "Absorbs" }, utility = { "Interrupts", "Dispels" }, interrupts = { "Interrupts" } }
+    taken = { "DamageTaken" }, mitigation = { "Absorbs" }, utility = { "Interrupts", "Dispels" }, interrupts = { "Interrupts" }, dispels = { "Dispels" }, deaths = { "Deaths" } }
 local FONT = "Fonts\\ARIALN.TTF"
 
 local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
@@ -61,17 +63,20 @@ local function Chosen(key) return S.Render and S.Render.SettingChosen and S.Rend
 
 M.meters = {}         -- every meter layer built: m = { mode, frame, rows, ... }
 M.byParent = {}       -- parent frame -> its meter
-M.data = { overall = nil, current = nil, pets = {}, names = {} }
+M.data = { current = nil, pets = {}, names = {} }   -- current: the fight going on, or the last one
 
 local function NewSegment(t)
     return { start = t or GetTime(), stop = nil, actors = {} }
 end
 
-function M.Reset()
-    M.data.overall = NewSegment()
-    M.data.current = nil
-    if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then pcall(C_DamageMeter.ResetAllCombatSessions) end
-    M.RefreshAll()
+-- A new fight. What came in the moment before it (the hit that started it) is part of it; again: after a reset.
+local before = {}
+function M.BeginSegment(again)
+    M.data.current = NewSegment()
+    if not again then
+        for _, e in ipairs(before) do if GetTime() - e[1] <= 1.5 then M.Add(unpack(e, 2, 7)) end end
+    end
+    before = {}
 end
 
 function M.Short(v)
@@ -106,8 +111,15 @@ local function ValueText(mode, v)
 end
 
 -- "Current Damage" / "Overall Damage", "Time Spent Movement Impaired (Overall)"
-function M.Title(mode, segment)
+function M.Title(mode, segment, actor)
     local label = M.LABELS[mode] or M.LABELS.damage
+    if actor then return actor .. ": " .. (label:gsub("^Current ", "")) end
+    if mode ~= "threat" and type(segment) == "table" then
+        local H = S.Sessions
+        local s = H.Find(segment.s)
+        local b = s and segment.b and H.Battle(s, segment.b)
+        return (label:gsub("^Current ", "")) .. (s and ", " .. (b and H.BattleName(b) or H.SessionName(s)) or "")
+    end
     if mode == "threat" or segment ~= "overall" then return label end
     if label:find("^Current ") then return (label:gsub("^Current ", "Overall ")) end
     return label .. " (Overall)"
@@ -191,7 +203,8 @@ local function Actor(seg, guid, name)
     if not a then
         local known = M.data.names[guid]
         a = { guid = guid, name = (known and known.name) or name or "?", class = (known and known.class) or ClassOf(guid),
-              damage = 0, healing = 0, taken = 0, mitigation = 0, utility = 0, impaired = 0, interrupts = 0, control = 0, broken = 0 }
+              damage = 0, healing = 0, taken = 0, mitigation = 0, utility = 0, impaired = 0, interrupts = 0, control = 0, broken = 0,
+              deaths = 0, dispels = 0, s = {} }
         if Ambiguate and type(a.name) == "string" then
             local ok, short = pcall(Ambiguate, a.name, "short")
             if ok and short then a.name = short end
@@ -219,14 +232,21 @@ local function Owner(guid, name, flags)
     return guid, name
 end
 
-local function Add(field, guid, name, amount)
+-- spell: the ability (its id, or its name where the log has no id); by: the pet that used it.
+local function Add(field, guid, name, amount, spell, by)
     local d = M.data
-    if not d.overall then d.overall = NewSegment() end
-    local a = Actor(d.overall, guid, name)
-    a[field] = a[field] + amount
     if d.current and not d.current.stop then
-        a = Actor(d.current, guid, name)
-        a[field] = a[field] + amount
+        local a = Actor(d.current, guid, name)
+        a[field] = (a[field] or 0) + amount
+        if spell then
+            local list = a.s[field]
+            if not list then list = {}; a.s[field] = list end
+            if by then spell = tostring(spell) .. "|" .. by end
+            list[spell] = (list[spell] or 0) + amount
+        end
+    elseif field ~= "impaired" then
+        before[#before + 1] = { GetTime(), field, guid, name, amount, spell, by }
+        if #before > 40 then table.remove(before, 1) end
     end
 end
 M.Add = Add
@@ -247,12 +267,35 @@ local function Plain(v) -- a usable, non-secret positive number or nil
     return v
 end
 
+local MELEE = 6603   -- Auto Attack
+-- The ability of an event with a spell: its id, or its name on clients whose log has no ids.
+local function Spell(...)
+    local id, name = select(12, ...)
+    if IsSecret(id) or IsSecret(name) then return nil end
+    if type(id) == "number" and id > 0 then return id end
+    return type(name) == "string" and name or nil
+end
+-- The pet's name when the owner gets its numbers.
+local function Pet(owner, guid, name)
+    return owner ~= guid and type(name) == "string" and not IsSecret(name) and name or nil
+end
+
 -- One combat log event (the values CombatLogGetCurrentEventInfo returns).
 function M.OnCombatEvent(...)
     local _, sub, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags = ...
     if IsSecret(sub) or type(sub) ~= "string" then return end
     M.cleuSeen = true
-    if not M.data.overall then M.data.overall = NewSegment() end
+    if sub == "UNIT_DIED" then
+        if GroupPlayer(dstFlags) and not IsSecret(dstGUID) then
+            local feigned = false
+            if UnitIsFeignDeath and UnitTokenFromGUID then
+                local ok, u = pcall(UnitTokenFromGUID, dstGUID)
+                if ok and u then local ok2, f = pcall(UnitIsFeignDeath, u) feigned = ok2 and not IsSecret(f) and f and true or false end
+            end
+            if not feigned then Add("deaths", dstGUID, dstName, 1) end
+        end
+        return
+    end
     if sub == "SPELL_SUMMON" then
         -- (a GUID the game withholds is never used as a key or compared)
         if InGroup(srcFlags) and type(dstGUID) == "string" and not IsSecret(dstGUID) and not IsSecret(srcGUID) then
@@ -264,6 +307,8 @@ function M.OnCombatEvent(...)
     local at = DAMAGE[sub]
     if at then
         local amount, overkill, _, _, blocked, absorbed = select(at, ...)
+        local spell
+        if at == 15 then spell = Spell(...) elseif at == 12 then spell = MELEE else spell = "Surroundings" end
         local hit = Plain(amount)
         if hit then
             local ok = Plain(overkill)
@@ -271,9 +316,9 @@ function M.OnCombatEvent(...)
             if hit > 0 then
                 if sub ~= "ENVIRONMENTAL_DAMAGE" and InGroup(srcFlags) then
                     local og, oname = Owner(srcGUID, srcName, srcFlags)
-                    if og then Add("damage", og, oname, hit) end
+                    if og then Add("damage", og, oname, hit, spell, Pet(og, srcGUID, srcName)) end
                 end
-                if GroupPlayer(dstFlags) then Add("taken", dstGUID, dstName, hit) end
+                if GroupPlayer(dstFlags) then Add("taken", dstGUID, dstName, hit, spell) end
             end
         end
         if GroupPlayer(dstFlags) then
@@ -305,9 +350,11 @@ function M.OnCombatEvent(...)
         if not InGroup(srcFlags) then return end
         local og, oname = Owner(srcGUID, srcName, srcFlags)
         if og then
-            Add("utility", og, oname, 1)
-            if sub == "SPELL_INTERRUPT" then Add("interrupts", og, oname, 1)
-            elseif sub == "SPELL_AURA_BROKEN" or sub == "SPELL_AURA_BROKEN_SPELL" then Add("broken", og, oname, 1) end
+            local spell, by = Spell(...), Pet(og, srcGUID, srcName)
+            Add("utility", og, oname, 1, spell, by)
+            if sub == "SPELL_INTERRUPT" then Add("interrupts", og, oname, 1, spell, by)
+            elseif sub == "SPELL_DISPEL" or sub == "SPELL_STOLEN" then Add("dispels", og, oname, 1, spell, by)
+            elseif sub == "SPELL_AURA_BROKEN" or sub == "SPELL_AURA_BROKEN_SPELL" then Add("broken", og, oname, 1, spell, by) end
         end
         return
     end
@@ -315,7 +362,7 @@ function M.OnCombatEvent(...)
         local spell, _, kind = select(13, ...)
         if InGroup(srcFlags) and not InGroup(dstFlags) and not IsSecret(spell) and not IsSecret(kind) and kind == "DEBUFF" and M.CONTROL[spell or ""] then
             local og, oname = Owner(srcGUID, srcName, srcFlags)
-            if og then Add("control", og, oname, 1) end
+            if og then Add("control", og, oname, 1, Spell(...), Pet(og, srcGUID, srcName)) end
         end
         return
     end
@@ -326,7 +373,7 @@ function M.OnCombatEvent(...)
         amount = amount - (tonumber(over) or 0)
         if amount <= 0 then return end
         local og, oname = Owner(srcGUID, srcName, srcFlags)
-        if og then Add("healing", og, oname, amount) end
+        if og then Add("healing", og, oname, amount, Spell(...), Pet(og, srcGUID, srcName)) end
     end
 end
 
@@ -477,12 +524,20 @@ local function HasDamageMeterApi()
     return C_DamageMeter ~= nil and C_DamageMeter.GetCombatSessionFromType ~= nil and Enum ~= nil
         and Enum.DamageMeterType ~= nil
 end
+M.HasOwnMeter = HasDamageMeterApi
 
-local function FromApi(mode, segment)
+local function CurrentType() return Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current or 1 end
+-- The fight going on, from the game's own meter (its numbers may be secret: shown, never counted with).
+local function FromApi(mode)
     local types = DM_TYPE[mode]
     if not types then return nil end
-    local st = Enum.DamageMeterSessionType
-        and Enum.DamageMeterSessionType[segment == "overall" and "Overall" or "Current"] or (segment == "overall" and 0 or 1)
+    local H = S.Sessions
+    if H then   -- (a fight the player reset stays away)
+        local top = H.Newest()
+        local e = top and H.DB().ids[top]
+        if e and e.off then return {} end
+    end
+    local st = CurrentType()
     local rows, byName, any, maxAmount = {}, {}, false, nil
     for _, tn in ipairs(types) do
         local t = Enum.DamageMeterType[tn]
@@ -492,26 +547,27 @@ local function FromApi(mode, segment)
                 any = true
                 local list = session.combatSources or session.sources or session
                 for _, e in ipairs(type(list) == "table" and list or {}) do
-                    if type(e) == "table" then
-                        local v = PER_SECOND[mode] and (e.amountPerSecond or e.totalAmount) or (e.totalAmount or e.amount or e.value)
+                    if type(e) == "table" and not (not IsSecret(e.sourceDisplayType) and e.sourceDisplayType == 2) then
+                        local v = mode == "deaths" and 1 or PER_SECOND[mode] and (e.amountPerSecond or e.totalAmount) or (e.totalAmount or e.amount or e.value)
                         local key = (not IsSecret(e.name) and e.name) or nil
-                        local row = #types > 1 and key and byName[key]
+                        local row = (#types > 1 or mode == "deaths") and key and byName[key]
                         if row and not IsSecret(v) and not IsSecret(row.value) then
                             row.value = (tonumber(row.value) or 0) + (tonumber(v) or 0)
                         else
-                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = e.isLocalPlayer }
+                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = e.isLocalPlayer,
+                                key = e.sourceGUID, creature = e.sourceCreatureID }
                             rows[#rows + 1] = row
                             if key then byName[key] = row end
                         end
                     end
                 end
-                if #types == 1 then maxAmount = session.maxAmount end
+                if #types == 1 and mode ~= "deaths" and not PER_SECOND[mode] then maxAmount = session.maxAmount end
             end
         end
     end
     if not any then return nil end
     for _, r in ipairs(rows) do r.text = ValueText(mode, r.value) end
-    if #types > 1 then
+    if #types > 1 or mode == "deaths" then
         local sortable = true
         for _, r in ipairs(rows) do if IsSecret(r.value) then sortable = false end end
         if sortable then table.sort(rows, function(a, b) return (a.value or 0) > (b.value or 0) end) end
@@ -530,6 +586,80 @@ local function GroupUnits()
     end
     if UnitExists and UnitExists("pet") then list[#list + 1] = "pet" end
     return list
+end
+
+-- What the numbers of a list of actors are for a mode.
+local function ActorRows(mode, actors, dur)
+    local field, rows = FIELD[mode], {}
+    for key, a in pairs(actors) do
+        local v = a[field] or 0
+        if v > 0 then
+            if PER_SECOND[mode] then v = v / math.max(1, dur or 1) end
+            rows[#rows + 1] = { name = a.name, class = a.class, value = v, text = ValueText(mode, v), guid = key, key = key }
+        end
+    end
+    table.sort(rows, function(a, b) if a.value ~= b.value then return a.value > b.value end return tostring(a.name) < tostring(b.name) end)
+    rows.max = rows[1] and rows[1].value or 1
+    return rows
+end
+
+-- "133" -> "Fireball", "6603|Cat" -> "Auto Attack (Cat)"
+function M.SpellName(spell)
+    if spell == "other" then return "Other" end
+    local id, by = spell, nil
+    if not IsSecret(spell) and type(spell) == "string" then
+        local a, b = spell:match("^(.-)|(.*)$")
+        if a then id, by = tonumber(a) or a, b end
+    end
+    local name = id
+    if IsSecret(id) or type(id) == "number" then
+        local fn = type(C_Spell) == "table" and C_Spell.GetSpellName or GetSpellInfo
+        local ok, n = pcall(fn, id)
+        name = ok and n or nil
+        if name == nil then name = IsSecret(id) and "?" or "Ability " .. tostring(id) end
+    end
+    if by then return tostring(name) .. " (" .. by .. ")" end
+    return name
+end
+
+-- One player's abilities: actor = { key, name, creature }.
+function M.AbilityRows(mode, view, actor)
+    if mode == "deaths" then return {}, "The game doesn't say what killed them" end
+    local H = S.Sessions
+    if view == "current" and HasDamageMeterApi() and mode ~= "impaired" then
+        if IsSecret(actor.key) then return {}, "Shown when the fight is over" end
+        local rows, any = {}, false
+        for _, tn in ipairs(DM_TYPE[mode] or {}) do
+            local ok, one = pcall(C_DamageMeter.GetCombatSessionSourceFromType, CurrentType(), Enum.DamageMeterType[tn], actor.key, actor.creature)
+            if ok and type(one) == "table" and not IsSecret(one.combatSpells) then
+                any = true
+                for _, sp in ipairs(one.combatSpells or {}) do
+                    local v = PER_SECOND[mode] and sp.amountPerSecond or sp.totalAmount
+                    rows[#rows + 1] = { name = M.SpellName(sp.spellID), value = v, text = ValueText(mode, v), plain = true }
+                end
+                rows.max = rows[1] and rows[1].value
+            end
+        end
+        if any then return rows, #rows == 0 and "Nothing here" or nil end
+        return {}, DM_TYPE[mode] and "Shown when the fight is over" or "No data on this client"
+    end
+    local actors, dur = H.Actors(view)
+    local a = actors and actors[actor.key]
+    if not a then return {}, "Nothing here" end
+    local rows = {}
+    for spell, v in pairs(a.s and a.s[FIELD[mode]] or {}) do
+        if v > 0 then
+            if PER_SECOND[mode] then v = v / math.max(1, dur or 1) end
+            rows[#rows + 1] = { name = M.SpellName(spell), value = v, text = ValueText(mode, v), plain = true }
+        end
+    end
+    table.sort(rows, function(x, y) if x.value ~= y.value then return x.value > y.value end return tostring(x.name) < tostring(y.name) end)
+    rows.max = rows[1] and rows[1].value or 1
+    if #rows == 0 then
+        local s = type(view) == "table" and H.Find(view.s)
+        return rows, s and s.short and "Too old: only the totals are kept" or "No abilities known"
+    end
+    return rows
 end
 
 local CLEU_ONLY = { mitigation = true, utility = true, interrupts = true, control = true, broken = true }
@@ -554,32 +684,27 @@ function M.Rows(mode, segment)
         rows.max = 100
         return rows, (#rows == 0) and "No threat" or nil
     end
+    segment = segment or "current"
     if mode ~= "impaired" and HasDamageMeterApi() then
-        local rows = FromApi(mode, segment)
-        if rows then return rows, nil end
         -- the client's meter has no such mode and its combat log never reached us
-        if CLEU_ONLY[mode] and not M.cleuSeen then return {}, "No data on this client" end
+        if not DM_TYPE[mode] then return {}, "No data on this client" end
+        if segment == "current" then
+            local rows = FromApi(mode)
+            if rows then return rows, nil end
+        end
+    end
+    if type(segment) == "table" then
+        local actors, dur = S.Sessions.Actors(segment)
+        if not actors then return {}, "No longer kept" end
+        return ActorRows(mode, actors, dur), nil
     end
     if mode == "impaired" then
         if not M.CanTrackImpaired() then return {}, "No data on this client" end
-    elseif not M.cleu then
+    elseif not M.cleu and not HasDamageMeterApi() then
         return {}, "No data on this client"
     end
-    local seg = segment == "overall" and M.data.overall or M.data.current
-    if not seg then return {}, nil end
-    local dur = math.max(1, (seg.stop or GetTime()) - seg.start)
-    local field = FIELD[mode]
-    local rows = {}
-    for _, a in pairs(seg.actors) do
-        local v = a[field] or 0
-        if v > 0 then
-            if PER_SECOND[mode] then v = v / dur end
-            rows[#rows + 1] = { name = a.name, class = a.class, value = v, text = ValueText(mode, v), guid = a.guid }
-        end
-    end
-    table.sort(rows, function(a, b) return a.value > b.value end)
-    rows.max = rows[1] and rows[1].value or 1
-    return rows, nil
+    local actors, dur = S.Sessions.Actors(segment)
+    return ActorRows(mode, actors or {}, dur), nil
 end
 
 ---------------------------------------------------------------------------
@@ -628,7 +753,9 @@ function M.UpdateModes()
     for _, m in ipairs(M.meters) do
         local mode = M.ModeFor(m)
         if mode ~= m.mode then m.mode, m.offset = mode, 0 end
-        m.segment = M.Segment()
+        local seg = m.view or M.Segment()
+        if seg ~= m.segment then m.offset = 0 end
+        m.segment = seg
     end
     M.RefreshAll()
     if S.Bindings then pcall(S.Bindings.RefreshAll) end
@@ -680,8 +807,10 @@ function M.TextTitle(w)
     local m = MeterOf(w)
     local mode, segment = m and m.mode or "damage", m and m.segment or M.Segment()
     local total = Setting("meter.total", true) ~= false and M.Total(mode, segment) or ""
-    if total ~= "" then return "%s: %s", M.Title(mode, segment), total end
-    return "%s", M.Title(mode, segment)
+    local title = M.Title(mode, segment, m and m.actor and (M.PlainName(m.actor.name)) or nil)
+    if m and m.actor then return "%s", title end
+    if total ~= "" then return "%s: %s", title, total end
+    return "%s", title
 end
 
 ---------------------------------------------------------------------------
@@ -691,8 +820,7 @@ local ev = CreateFrame("Frame")
 function M.Need()
     if M.started then return end
     M.started = true
-    M.data.overall = M.data.overall or NewSegment()
-    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE", "UNIT_PET",
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "UNIT_PET",
                          "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_THREAT_LIST_UPDATE" }) do
         pcall(ev.RegisterEvent, ev, e)
     end
@@ -707,6 +835,8 @@ function M.Need()
         M.tryingCleu = nil
     end
     pcall(M.ScanRoster)
+    local ok, err = pcall(S.Sessions.Start)
+    if not ok then S.Debug("Sessions: " .. tostring(err)) end
     local last, acc = GetTime(), 0
     ev:SetScript("OnUpdate", function(_, elapsed)
         acc = acc + (elapsed or 0)
@@ -718,6 +848,8 @@ function M.Need()
         if dt > 2 then dt = 0.5 end   -- loading screens
         local ok, err = pcall(M.TickImpaired, dt)
         if not ok then S.Debug("Meter: " .. tostring(err)) end
+        ok, err = pcall(S.Sessions.Tick)
+        if not ok then S.Debug("Sessions: " .. tostring(err)) end
     end)
 end
 
@@ -730,12 +862,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
         end
         return
     end
-    if event == "PLAYER_REGEN_DISABLED" then
-        M.data.current = NewSegment()
-        pcall(M.ScanRoster)
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        if M.data.current then M.data.current.stop = GetTime() end
-    elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_PET" or event == "PLAYER_ENTERING_WORLD" then
+    if event == "GROUP_ROSTER_UPDATE" or event == "UNIT_PET" or event == "PLAYER_ENTERING_WORLD" then
         pcall(M.ScanRoster)
     end
     M.RefreshAll()
@@ -868,10 +995,103 @@ function M.OpenMenu(m, anchor)
     f:Show()
 end
 
--- Right-click: current / overall; Shift + right-click: reset; left-click: the mode menu.
+local function Open(m, anchor, items, current, pick)
+    if not (S.Controls and S.Controls.OpenMenu) then return end
+    S.Controls.OpenMenu(anchor, items, current, pick, R() and R().Kit(m.layout) or nil, m.layout)
+end
+-- The right-click menu.
+function M.MenuItems(m)
+    local items = { { value = "settings", label = "Settings" } }
+    if m.legacy then return items end
+    if m.actor then items[#items + 1] = { value = "players", label = "Back to all players" } end
+    items[#items + 1] = { value = "modes", label = "Choose what it shows" }
+    items[#items + 1] = { value = "current", label = "Current fight" }
+    items[#items + 1] = { value = "overall", label = "Overall" }
+    items[#items + 1] = { value = "past", label = "Past sessions" }
+    items[#items + 1] = { value = "reset", label = "Reset" }
+    return items
+end
+-- "current", "overall" (kept as the setting) or { s = session, b = battle } (this meter, until it is changed or /reload).
+function M.SetView(m, view)
+    m.view = type(view) == "table" and view or nil
+    m.offset = 0
+    if not m.view and view ~= M.Segment() then M.ToggleSegment() else M.UpdateModes() end
+end
+function M.SetActor(m, row)
+    if row and not row.plain then m.actor = { key = row.isPlayer and UnitGUID and UnitGUID("player") or row.key, name = row.name, creature = row.creature }
+    else m.actor = nil end
+    m.offset = 0
+    M.UpdateModes()
+end
+-- A name as the meter shows it, or a word for it while the game keeps it secret.
+function M.PlainName(name)
+    if name == nil or IsSecret(name) then return "Player" end
+    if S.Bindings and S.Bindings.FormatName then return S.Bindings.FormatName(name) end
+    return name
+end
+
+-- A long list, so many at a time, newest first.
+M.PAGE = 14
+local function Pages(m, anchor, list, first, pick, head)
+    local items = {}
+    if first == 1 then for _, h in ipairs(head or {}) do items[#items + 1] = h end
+    else items[1] = { value = "newer", label = "Newer ..." } end
+    for i = first, math.min(#list, first + M.PAGE - 1) do items[#items + 1] = list[i] end
+    if first + M.PAGE <= #list then items[#items + 1] = { value = "older", label = "Older ..." } end
+    Open(m, anchor, items, nil, function(v)
+        if v == "newer" then Pages(m, anchor, list, first - M.PAGE, pick, head)
+        elseif v == "older" then Pages(m, anchor, list, first + M.PAGE, pick, head)
+        else pick(v) end
+    end)
+end
+function M.PastMenu(m, anchor)
+    local H = S.Sessions
+    local list, all = {}, H.DB().list
+    for i = #all, 1, -1 do
+        local s = all[i]
+        if #s.battles > 0 then list[#list + 1] = { value = s.id, label = H.SessionLabel(s) } end
+    end
+    if #list == 0 then S.Print("No sessions are kept yet: the first one starts with a fight.") return end
+    Pages(m, anchor, list, 1, function(id) M.BattleMenu(m, anchor, id) end)
+end
+function M.BattleMenu(m, anchor, id)
+    local H = S.Sessions
+    local s = H.Find(id)
+    if not s then return end
+    local list = {}
+    for i = #s.battles, 1, -1 do list[#list + 1] = { value = s.battles[i].id, label = H.BattleLabel(s.battles[i]) } end
+    Pages(m, anchor, list, 1, function(b)
+        if b == "sessions" then M.PastMenu(m, anchor) else M.SetView(m, { s = id, b = b ~= "all" and b or nil }) end
+    end, { { value = "sessions", label = "Back to the sessions" }, { value = "all", label = "Overall: all " .. #s.battles .. " fights" } })
+end
+
+-- Reset: what this meter shows, or everything. Nothing goes before a Yes.
+function M.AskReset(m, anchor)
+    local H = S.Sessions
+    local view = m.view or M.Segment()
+    local name = H.ViewName(view)
+    local own = HasDamageMeterApi()
+    Open(m, anchor, { { value = "shown", label = "Reset " .. name }, { value = "all", label = "Reset all data" } }, nil, function(v)
+        if v == "all" then
+            S.Ask("Delete all sessions and fights of this character?" .. (own and " The game's own damage meter starts again too." or ""), function() H.Reset("all") end)
+        else S.Ask("Delete the numbers of " .. name .. "? Everything else stays.", function() H.Reset(view) end) end
+    end)
+end
+
+function M.Do(m, v, anchor)
+    if v == "settings" then S.Settings.OpenFor(m.legacy and m.frame:GetParent().FormalizeKey or "meter")
+    elseif v == "players" then M.SetActor(m, nil)
+    elseif v == "modes" then M.OpenMenu(m, anchor)
+    elseif v == "current" or v == "overall" then M.SetView(m, v)
+    elseif v == "past" then M.PastMenu(m, anchor)
+    elseif v == "reset" then M.AskReset(m, anchor) end
+end
+function M.Menu(m, anchor) Open(m, anchor, M.MenuItems(m), nil, function(v) M.Do(m, v, anchor) end) end
+
+-- Right-click: the menu; Shift + right-click: reset; left-click: the modes.
 local function Click(m, button, anchor)
     if button == "RightButton" then
-        if IsShiftKeyDown and IsShiftKeyDown() then M.Reset() else M.ToggleSegment() end
+        if IsShiftKeyDown and IsShiftKeyDown() then if not m.legacy then M.AskReset(m, anchor) end else M.Menu(m, anchor) end
     elseif button == "LeftButton" and not m.legacy then
         M.OpenMenu(m, anchor)
     end
@@ -899,7 +1119,7 @@ function M.AttachTitle(m)
                 GameTooltip:SetText(M.Title(m.mode, m.segment))
                 if GameTooltip.AddLine then
                     if not m.legacy then GameTooltip:AddLine("Left-click: choose what the meter shows", 0.8, 0.8, 0.8) end
-                    GameTooltip:AddLine("Right-click: current fight / overall", 0.8, 0.8, 0.8)
+                    GameTooltip:AddLine("Right-click: settings, overall, past sessions", 0.8, 0.8, 0.8)
                     GameTooltip:AddLine("Shift + right-click: reset", 0.8, 0.8, 0.8)
                 end
                 GameTooltip:Show()
@@ -918,9 +1138,10 @@ end
 -- What the chat gets: the title and the first rows, as plain text.
 function M.ChatLines(m, count)
     local out = {}
-    local rows = M.Rows(m.mode, m.segment)
-    local total = M.Total(m.mode, m.segment)
-    out[1] = "Formalize: " .. M.Title(m.mode, m.segment) .. (total ~= "" and " (" .. total .. ")" or "")
+    local rows, total = nil, ""
+    if m.actor then rows = M.AbilityRows(m.mode, m.segment, m.actor)
+    else rows, total = M.Rows(m.mode, m.segment), M.Total(m.mode, m.segment) end
+    out[1] = "Formalize: " .. M.Title(m.mode, m.segment, m.actor and M.PlainName(m.actor.name)) .. (total ~= "" and " (" .. total .. ")" or "")
     for i = 1, math.min(count or 5, #rows) do
         local r = rows[i]
         if IsSecret(r.name) or IsSecret(r.text) then return nil end   -- the game keeps these numbers to itself
@@ -957,12 +1178,9 @@ function M.MakeTools(m)
             K.OpenMenu(self, list, nil, function(channel) M.Link(m, channel) end, R() and R().Kit(m.layout) or nil, m.layout)
         else M.Link(m, list[1].value) end
     end
-    local function settings()
-        local p = m.frame:GetParent()
-        if S.Settings and S.Settings.OpenFor then S.Settings.OpenFor(p and p.FormalizeKey) end
-    end
+    local function settings() M.Do(m, "settings") end
     local at = 0
-    for i, q in ipairs({ { "Reset", 38, "Start counting again", function() M.Reset() end }, { "Link", 32, "Link the first 5 to chat", link },
+    for i, q in ipairs({ { "Reset", 38, "Reset this fight or everything", function(self) M.AskReset(m, self) end }, { "Link", 32, "Link the first 5 to chat", link },
         { "Settings", 46, "This meter's settings", settings } }) do
         local b = CreateFrame("Button", nil, f)
         b:SetSize(q[2], 16)
@@ -1137,7 +1355,8 @@ function M.Build(lf, layout, l, preview, ctx)
             rows = { { name = "Testy", class = "MAGE", value = 900, text = "900" }, { name = "Friend", class = "PRIEST", value = 400, text = "400" } }
             rows.max = 900
         else
-            rows, message = M.Rows(m.mode, m.segment)
+            if m.actor then rows, message = M.AbilityRows(m.mode, m.segment, m.actor)
+            else rows, message = M.Rows(m.mode, m.segment) end
         end
         m.list = rows
         local n = m.n
@@ -1158,7 +1377,7 @@ function M.Build(lf, layout, l, preview, ctx)
                     r.name:SetTextColor(cr, cg, cb, 1)
                 end
                 local nm = row.name
-                if S.Bindings and S.Bindings.FormatName then nm = S.Bindings.FormatName(nm) end
+                if not row.plain and S.Bindings and S.Bindings.FormatName then nm = S.Bindings.FormatName(nm) end
                 if not pcall(r.name.SetFormattedText, r.name, "%d. %s", m.offset + i, nm or "?") then
                     r.name:SetText("?")
                 end
@@ -1179,6 +1398,13 @@ function M.Build(lf, layout, l, preview, ctx)
     end)
     lf:SetScript("OnMouseUp", function(self, button)
         if preview then return end
+        -- a click on a player: their abilities; on an ability: back
+        if button == "LeftButton" and not m.legacy then
+            for i, r in ipairs(m.rows) do
+                local row = m.list and m.list[m.offset + i]
+                if row and r.frame:IsShown() and r.frame:IsMouseOver() then M.SetActor(m, row) return end
+            end
+        end
         if button == "RightButton" or not m.titleButton then Click(m, button, self) end
     end)
     if preview then m.render() return end

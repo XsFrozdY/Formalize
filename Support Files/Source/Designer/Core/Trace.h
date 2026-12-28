@@ -31,6 +31,7 @@ private:
 
 namespace trace {
 std::vector<TraceFrame> Snapshot();              // innermost last
+const std::vector<TraceFrame>* Mine();           // this thread's own trail (a profiler reads it while the thread stands still)
 size_t Depth();                                  // how many functions are on the trail
 void Truncate(size_t depth);                     // drops frames a crash-guarded call skipped
 void SetProfiling(bool on);

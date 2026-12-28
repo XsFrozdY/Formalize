@@ -514,9 +514,10 @@ function P.Items(f, lf)
         add({ kind = "color", label = "Colour" }, "hex")
     end
 
-    for _, key in ipairs(S.Homes and S.Homes.OfKind(kind) or {}) do
-        if not out.every then out.every = true; head("Every " .. (P.NAMES[kind] or "part of this kind"):lower()) end
-        out[#out + 1] = S.Homes.Item(key)
+    local el = S.Homes and S.Homes.Element(S.Homes.ElementOfKind(kind))
+    if el and #S.Homes.ElementKeys(el.id) > 0 then
+        head("Every " .. (P.NAMES[kind] or "part of this kind"):lower())
+        out[#out + 1] = { kind = "action", label = "What is the same for all of them", button = el.label, run = function() S.Settings.OpenTab(el.id, f.FormalizeKey) end }
     end
 
     head("This component")

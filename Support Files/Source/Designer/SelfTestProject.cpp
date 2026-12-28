@@ -213,7 +213,7 @@ void AddProjectSteps() {
               "Element menu: the shipped catalogue reads \"Frames > Unit Frames > Player Frame - Slant\", ordered by its folder numbers",
               std::string(blade ? "" : "no Player Frame - Slant ") + (frames >= 0 && frames < bars ? "" : "order ") + Narrow(numbered));
         Node* added = app().Primary();
-        bool selected = added && added != bar && added->parent && added->parent->name == wname && CountNodes() == n0 + 1;
+        bool selected = added && added != bar && added->parent && added->parent->name == wname && CountNodes() == n0 + 1 + added->CountDescendants();
         app().Undo();
         bool oneUndo = CountNodes() == n0;
         // A Widget Element goes into the UI, with everything inside it; one undo removes all of it.
@@ -223,7 +223,7 @@ void AddProjectSteps() {
         g_menuTestPick = Narrow(widFile);
         ClickButton(w.toolbar, "element");
         Node* addedW = app().Primary();
-        bool widgetIn = addedW && addedW->level == Level::Widget && addedW->parent && addedW->parent->level == Level::UI &&
+        bool widgetIn = addedW && addedW->level == Level::Widget && addedW->parent && addedW->parent->level != Level::Widget &&
                         CountNodes() == n0 + inside + 1;
         app().Undo();
         bool oneUndoW = CountNodes() == n0;

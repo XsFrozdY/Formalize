@@ -44,6 +44,7 @@ void Options::Load() {
     snapLink = settings::Bool("snap.link", true);
     snapTolerance = (int)settings::Num("snap.tolerance", 3);
     solo = settings::Bool("solo", false);
+    guides = settings::Bool("guides", true);
     codeMode = true;   // editing is always the start: Preview is chosen, never remembered
     help = settings::Bool("help", true);
     profiling = settings::Bool("profiling", false);
@@ -62,6 +63,7 @@ void Options::Save() const {
     settings::Set("snap.link", snapLink);
     settings::Set("snap.tolerance", snapTolerance);
     settings::Set("solo", solo);
+    settings::Set("guides", guides);
     settings::Set("help", help);
     settings::Set("profiling", profiling);
     settings::Save();

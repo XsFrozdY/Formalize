@@ -130,8 +130,8 @@ void BuildStyleKit(Design& d) {
             if (l.role == Role::Picture && !have.count(L"panel") && (l.x1 - l.x0) >= pw * 0.9 && (l.y1 - l.y0) >= ph * 0.9) add(L"panel", swIndex, i, true);
             if (n == L"title bar" || n == L"titlebar") add(L"titlebar", swIndex, i, true);
             if (n == L"content panel" || n == L"content inset") add(L"inset", swIndex, i, true);
-            if (l.role == Role::Button && l.action == L"close") add(L"close", swIndex, i, true);
-            if (l.role == Role::Button && l.action != L"close" && l.control.kind.empty()) add(L"button", swIndex, i, true);
+            if (l.role == Role::Button && !l.blank && l.action == L"close") add(L"close", swIndex, i, true);
+            if (l.role == Role::Button && !l.blank && l.action != L"close" && l.control.kind.empty()) add(L"button", swIndex, i, true);
         }
     }
     // Colours: accent = the tick's stroke or the title bar's fill; text / muted = the first two text colours.

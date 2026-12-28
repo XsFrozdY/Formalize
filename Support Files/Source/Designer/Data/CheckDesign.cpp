@@ -54,6 +54,10 @@ std::vector<Finding> CheckDesign(const Document& doc) {
                 if (n->Prop("bar.source").empty()) add(Finding::Problem, path + " doesn't say what it shows (Bar shows).", n);
             }
             std::string role = n->Prop("role");
+            if (n->Blank()) {
+                if (!n->shape || n->shape->points.size() < 2) add(Finding::Problem, path + " has no place to click. Draw its shape.", n);
+                if (const std::string does = n->Prop("button.does"); does.empty() || does == "guess") add(Finding::Note, path + " doesn't say what a click does (Button does); it goes by its name.", n);
+            }
             if (role == "text") {
                 // Texts fit their boxes (estimated with the preview text).
                 if (n->shape) {

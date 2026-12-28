@@ -137,6 +137,8 @@ struct Slice {
     Pt from[2], to[2];
 };
 
+struct ClickTile { int x = 0, y = 0, w = 0, h = 0; };   // (ClickTiles.cpp)
+
 struct OutLayer {
     const TreeItem* item = nullptr;
     std::wstring id, name;
@@ -190,6 +192,10 @@ struct OutLayer {
 
     // Button: settings, menu, character, ..., close, open:<parent id>
     std::wstring action;
+    bool blank = false;                 // a Blank Action: clicked, but with no picture
+    double clickLine = 0;               // clicked along its line only, this wide (0 = all over its box)
+    uint32_t clickCap = 0;              // that line's ends (Shape::lineCap)
+    std::vector<ClickTile> clickTiles;  // that line as upright rectangles, from the layer's top left
 
     // Meter: damage, dps, taken, healing, hps, mitigation, utility, impaired (threat from older files); rows of bars
     std::wstring mode;
@@ -372,6 +378,11 @@ Shape PathFromDesigner(const std::vector<fz::Vec2>& barPath);   // a bar's Pathi
 // ---------------------------------------------------------------- Collect.cpp (old hosts: no snapshot)
 
 // ---------------------------------------------------------------- Geometry.cpp
+// The place a line covers as few upright rectangles: the game's frames can be clicked as no other shape.
+// They keep to the line within half a step (1 px, more only where a line needs over kMostClickTiles of them).
+constexpr size_t kMostClickTiles = 160;
+std::vector<ClickTile> ClickTiles(const std::vector<const Shape*>& shapes, double width, uint32_t cap, int x0, int y0);
+bool OnLine(const Poly& line, bool closed, double width, uint32_t cap, Pt p);   // the line as it is drawn, with its ends
 Poly Flatten(const Shape& s, bool& closed);              // Bezier curves become short lines
 double PolyArea(const Poly& p);
 Poly ClipHalfPlane(const Poly& p, double nx, double ny, double c, bool closed);   // keeps nx*x + ny*y <= c

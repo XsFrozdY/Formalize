@@ -39,6 +39,14 @@ struct Node {
     bool PropBool(const std::string& k, bool def) const;
     void PutProp(const std::string& k, const std::string& v);
 
+    // A Blank Action: a place to click with no picture of its own (role "blank"). Only Edit outlines it.
+    bool Blank() const { return level == Level::Component && !action && Prop("role") == "blank"; }
+    // Buttons and Blank Actions: clicked along the drawn line only, not all over the shape (button.area). Unset: a
+    // Blank Action does so when its path is open; a button, as before there was a choice, is clicked all over.
+    bool ClicksLine() const;
+    static constexpr double kMinClick = 8;   // px: a thinner line is still this wide to click
+    double ClickWidth() const { return shape && shape->strokeWidth > kMinClick ? shape->strokeWidth : kMinClick; }
+
     bool IsContainer() const { return level == Level::UI || level == Level::Window || level == Level::Widget; }
     std::string KindLabel() const;       // "Visual Component", "Support Effect", ...
     int IndexInParent() const;

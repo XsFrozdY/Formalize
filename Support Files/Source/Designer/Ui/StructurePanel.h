@@ -14,6 +14,7 @@ class StructurePanel : public Panel {
 public:
     StructurePanel();
     void ShowNewMenu(const Rect& anchorScreen);
+    void MakeNew(const std::string& pick);   // what the menu does with its choice: "widget", "component.blank", ...
 
 protected:
     void Paint(Gfx& g, const Rect& content) override;

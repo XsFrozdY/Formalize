@@ -262,15 +262,23 @@ Design BuildDesign(const Doc& doc, const std::wstring& name, bool disableHidden)
                 if (GuessFromName(lname, partUnit, action, r, guessed)) l.role = r;
             }
 
+            l.blank = l.role == Role::Button && Lower(Trim(roleProp)) == L"blank";
+            if (const std::wstring c = li.Prop(L"click.line"); !c.empty() && l.role == Role::Button) {
+                l.clickLine = ToNumber(c.substr(0, c.find(L';')), 0);
+                l.clickCap = static_cast<uint32_t>(ToNumber(c.substr(c.find(L';') + 1), 0));
+            }
+
             Box box;
-            double pad = 1;
+            double pad = l.blank ? 0 : 1;
             for (const Shape* s : l.shapes) {
                 box.Add(s->box);
+                if (l.blank) continue;   // (its box is where it is clicked)
                 pad = std::max(pad, s->strokeWidth / 2 + 1);
                 if (s->strokeWidth > 0) l.hasStroke = true;
             }
             if (l.role == Role::Picture) for (const Shape& s : li.frames) box.Add(s.box);   // room for its moving points
-            pad = std::max(pad, LayerLook(&li).Pad() + 1);   // room for the drop shadow and the outer glow
+            if (l.clickLine > 0) pad = std::max(pad, l.clickLine / 2 + 1);
+            if (!l.blank) pad = std::max(pad, LayerLook(&li).Pad() + 1);   // room for the drop shadow and the outer glow
             if (box.empty) {
                 if (l.role == Role::Custom) {
                     l.x0 = l.y0 = 0;

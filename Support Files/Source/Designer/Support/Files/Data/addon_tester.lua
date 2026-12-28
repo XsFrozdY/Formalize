@@ -470,6 +470,62 @@ do
     frontNote = #bad == 0 and "bar fronts: turned slices fade in, straight ones are wiped, the spark lies on the front"
 end
 
+-- Buttons: a line is clicked in its own pieces and nowhere else, all of them do the same thing and light up as one;
+-- a Blank Action does what any button does and shows nothing.
+local clickNote
+do
+    local W, bad, was, made = Formalize.Widgets, {}, CreateFrame, {}
+    CreateFrame = function(kind, name, parent, template)
+        local o = was(kind, name, parent, template)
+        if kind ~= "Button" then return o end
+        made[#made + 1] = o
+        o.Secure, o.Seen = template == "SecureActionButtonTemplate", 0
+        o.SetPoint = function(self, _, _, _, x, y) self.FormalizeX, self.FormalizeY = x, y end
+        o.SetSize = function(self, w, h) self.FormalizeW, self.FormalizeH = w, h end
+        o.SetAllPoints = function(self) self.FormalizeAll = true end
+        o.CreateTexture = function(self) self.Seen = self.Seen + 1; local t = Object("Texture"); t.SetShown = function(s, on) s.FormalizeOn = on end; self.FormalizeT = self.FormalizeT or t; return t end
+        return o
+    end
+    local ran = {}
+    local run = W.RunAction
+    W.RunAction = function(a) ran[#ran + 1] = a end
+    local function build(l)
+        made = {}
+        local lf = Object("Frame")
+        local ok, art = pcall(W.BuildButton, lf, { folder = "Test" }, l, false)
+        if not ok then bad[#bad + 1] = tostring(art) end
+        return art, made, lf
+    end
+    -- (the pretend frame is 100 x 30, half of what the layer was drawn as: the pieces follow)
+    local art, b, lf = build({ id = "a", x = 0, y = 0, w = 200, h = 60, svg = "parts/a.svg", action = "settings", clicks = { 0, 0, 40, 8, 40, 8, 10, 20, } })
+    if #b ~= 2 or not art then bad[#bad + 1] = #b .. " pieces instead of 2"
+    else
+        if b[2].FormalizeX ~= 20 or b[2].FormalizeY ~= -4 or b[2].FormalizeW ~= 5 or b[2].FormalizeH ~= 10 or b[1].FormalizeAll then bad[#bad + 1] = "a piece lies elsewhere" end
+        for _, p in ipairs(b) do local f = p:GetScript("OnClick"); if f then f(p) end end
+        if #ran ~= 2 or ran[1] ~= "settings" or ran[2] ~= "settings" then bad[#bad + 1] = "a piece doesn't act" end
+        b[1]:GetScript("OnEnter")(b[1])
+        if not (b[1].FormalizeT.FormalizeOn and b[2].FormalizeT.FormalizeOn) then bad[#bad + 1] = "the line doesn't light up as one" end
+        if not lf:GetScript("OnSizeChanged") then bad[#bad + 1] = "the pieces don't follow the size" end
+    end
+    ran = {}
+    art, b = build({ id = "b", x = 0, y = 0, w = 100, h = 30, action = "settings", blank = true })
+    if art or #b ~= 1 or not b[1].FormalizeAll or b[1].Seen > 0 or b[1]:GetScript("OnEnter") then bad[#bad + 1] = "a Blank Action shows something" end
+    if b[1] and b[1]:GetScript("OnClick") then b[1]:GetScript("OnClick")(b[1]) end
+    if ran[1] ~= "settings" then bad[#bad + 1] = "a Blank Action doesn't act" end
+    art, b = build({ id = "c", x = 0, y = 0, w = 100, h = 30, svg = "parts/c.svg", action = "settings" })
+    if not art or #b ~= 1 or not b[1].FormalizeAll or b[1].Seen ~= 2 then bad[#bad + 1] = "a plain button isn't as it was" end
+    -- a game window: every piece is a secure button, so it also works in combat
+    local micro = CharacterMicroButton
+    CharacterMicroButton = Object("Button", "CharacterMicroButton")
+    CharacterMicroButton.Click = function() end
+    art, b = build({ id = "d", x = 0, y = 0, w = 100, h = 30, action = "character", blank = true, clicks = { 0, 0, 8, 8, 8, 8, 8, 8, } })
+    if #b ~= 2 or not (b[1].Secure and b[2].Secure) then bad[#bad + 1] = "a game window's line isn't secure" end
+    CharacterMicroButton = micro
+    W.RunAction, CreateFrame = run, was
+    if #bad > 0 then note("clicked lines: " .. table.concat(bad, "; ")) end
+    clickNote = #bad == 0 and "buttons: a line is clicked in its own pieces, which act and light up as one; a Blank Action acts and shows nothing"
+end
+
 -------------------------------------------------------------------- Update 1 roles
 -- Every role of the "Extras" widget is built, has its update running, and none faulted.
 local xNote = "update 1 roles: none in the design"
@@ -852,6 +908,7 @@ io.write(xNote .. "\n")
 io.write(aNote .. "\n")
 if soloNote then io.write(soloNote .. "\n") end
 if frontNote then io.write(frontNote .. "\n") end
+if clickNote then io.write(clickNote .. "\n") end
 io.write(faultNote .. "\n")
 io.write(wayNote .. "\n")
 io.write(missingNote .. "\n")

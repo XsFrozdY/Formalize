@@ -365,6 +365,7 @@ bool FromDocument(const fz::Document& d, Doc& out, std::wstring& error) {
         if (n->level == fz::Level::Component) {
             it.kind = n->action ? 4 : 3;
             it.type = n->action ? L"Action Layer" : L"Visual Layer";
+            if (n->ClicksLine()) it.props.push_back({ L"click.line", std::to_wstring(n->ClickWidth()) + L";" + std::to_wstring((int)n->shape->cap) });
             if (n->shape && !n->shape->points.empty()) {
                 Shape s = Outline(*n, *n->shape);
                 s.id = it.id;

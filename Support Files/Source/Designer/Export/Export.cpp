@@ -375,7 +375,7 @@ std::vector<std::wstring> Describe(const Document& doc) {
         case Level::UI: what = L"a UI"; break;
         case Level::Window: what = L"a movable window" + (n->frameType.empty() ? L"" : L" (" + Widen(n->frameType) + L")"); break;
         case Level::Widget: what = n->frameType.empty() ? L"a frame" : Widen(n->frameType); break;
-        case Level::Component: what = n->action ? L"a bar (" + Widen(n->Prop("bar.source", "no source")) + L")" : Widen(n->Prop("role", "picture")); break;
+        case Level::Component: what = n->action ? L"a bar (" + Widen(n->Prop("bar.source", "no source")) + L")" : n->Blank() ? L"a place to click, with no picture" : Widen(n->Prop("role", "picture")); break;
         case Level::Effect: what = L"effect " + Widen(n->Prop("effect.kind", "glow")); break;
         }
         out.push_back(std::wstring(depth * 2, L' ') + Widen(n->name) + L"  \u2192  " + what + (n->visible ? L"" : L"  (hidden)"));

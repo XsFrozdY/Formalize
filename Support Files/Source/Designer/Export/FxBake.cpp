@@ -303,6 +303,7 @@ Baked Bake(const Document& doc, const Node* comp, int most) {
             // (the same room left and above; the picture ends on a whole px)
             s.box = { sc.bounds.l - pad, sc.bounds.t - pad, sc.bounds.l - pad + std::ceil(sc.bounds.W() + 2 * pad), sc.bounds.t - pad + std::ceil(sc.bounds.H() + 2 * pad) };
             sc.draw = [&](Gfx& g, int, double ms) {
+                if (comp->Blank()) return;   // nothing of its own to see
                 Shape shape = anim::ShapeAt(comp, ms);
                 if (comp->action) {
                     if (back) { shape.fill = shape.fill.Mix(Color::Rgb(0x000000), 0.65f); shape.gradient.type = GradientType::None; }

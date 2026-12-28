@@ -33,6 +33,11 @@ bool RoleIn::Button() {
         l.action = L"settings";
     }
     line += L" (" + l.action + L")";
+    if (l.blank) line += L", nothing to see";
+    if (l.clickLine > 0) {
+        l.clickTiles = ClickTiles(l.shapes, l.clickLine, l.clickCap, l.x0, l.y0);
+        line += L", clicked along its line";
+    }
     return true;
 }
 

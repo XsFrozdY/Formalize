@@ -101,50 +101,83 @@ function W.RunAction(action, f)
     end
 end
 
+-- l.clicks: clicked along a line only. A frame is clicked inside an upright box and nothing else, and addons may
+-- not move or switch a secure one in combat, so the line is many small buttons that stand still and act as one.
+-- l.blank: only the click, nothing to see: no picture, no light under the mouse, no name beside it.
 function W.BuildButton(lf, layout, l, preview)
-    local art = Vector(lf, layout, l)
+    local art = not l.blank and Vector(lf, layout, l) or nil
     if preview then return end
     local action = tostring(l.action or "")
     local low = action:lower()
     local micro = ACTIONS[low] and W.MicroFor(low) or nil
-    local b
-    if micro then
-        local ok, made = pcall(CreateFrame, "Button", nil, lf, "SecureActionButtonTemplate")
-        if ok and made then
-            b = made
-            b:SetAttribute("type", "macro")
-            b:SetAttribute("macrotext", "/click " .. micro)
+    local boxes = type(l.clicks) == "table" and l.clicks or nil
+    local all, lights, darks = {}, {}, {}
+    local function show(list, on) for _, t in ipairs(list) do t:SetShown(on) end end
+    local function make(level)
+        local b, secure
+        if micro then
+            local ok, made = pcall(CreateFrame, "Button", nil, lf, "SecureActionButtonTemplate")
+            if ok and made then
+                b, secure = made, true
+                b:SetAttribute("type", "macro")
+                b:SetAttribute("macrotext", "/click " .. micro)
+            end
         end
+        if not b then
+            b = CreateFrame("Button", nil, lf)
+            b:SetScript("OnClick", function() W.RunAction(action, lf:GetParent()) end)
+        end
+        b:SetFrameLevel(level)
+        if secure and S.ActionBars and S.ActionBars.SetupClicks then
+            S.ActionBars.SetupClicks(b, "mouse")   -- secure: once, on release (see ActionBars.SetupClicks)
+        elseif b.RegisterForClicks then
+            b:RegisterForClicks("AnyUp")
+        end
+        all[#all + 1] = b
+        if l.blank then return b end
+        local hl = b:CreateTexture(nil, boxes and "ARTWORK" or "HIGHLIGHT")
+        hl:SetAllPoints(b)
+        hl:SetColorTexture(1, 1, 1, 0.14)
+        if hl.SetBlendMode then pcall(hl.SetBlendMode, hl, "ADD") end
+        if boxes then hl:Hide(); lights[#lights + 1] = hl end   -- (the whole line lights up, not one piece of it)
+        local dark = b:CreateTexture(nil, "OVERLAY")
+        dark:SetAllPoints(b)
+        dark:SetColorTexture(0, 0, 0, 0.3)
+        dark:Hide()
+        darks[#darks + 1] = dark
+        b:HookScript("OnMouseDown", function() show(darks, true) end)
+        b:HookScript("OnMouseUp", function() show(darks, false) end)
+        b:HookScript("OnEnter", function(self)
+            show(lights, true)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(boxes and lf or self, "ANCHOR_TOP")
+            GameTooltip:SetText(tostring(l.name or l.id or action))
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() show(lights, false); show(darks, false); if GameTooltip then GameTooltip:Hide() end end)
+        return b
     end
-    if not b then
-        b = CreateFrame("Button", nil, lf)
-        b:SetScript("OnClick", function() W.RunAction(action, lf:GetParent()) end)
+    local level = lf:GetFrameLevel() + 4
+    if boxes then
+        for _ = 1, math.floor(#boxes / 4) do make(level) end
+        local w0, h0 = l.w or 0, l.h or 0
+        local function place()
+            if micro and InCombatLockdown() then return end   -- (a window can't be resized in combat either)
+            local w, h = lf:GetSize()
+            local sx, sy = w0 > 0 and (w or 0) > 0 and w / w0 or 1, h0 > 0 and (h or 0) > 0 and h / h0 or 1
+            for i, b in ipairs(all) do
+                local at = i * 4 - 3
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", lf, "TOPLEFT", boxes[at] * sx, -boxes[at + 1] * sy)
+                b:SetSize(boxes[at + 2] * sx, boxes[at + 3] * sy)
+            end
+        end
+        place()
+        lf:HookScript("OnSizeChanged", place)
+    else
+        make(level):SetAllPoints(lf)
     end
-    b:SetAllPoints(lf)
-    b:SetFrameLevel(lf:GetFrameLevel() + 4)
-    if micro and b.SetAttribute and S.ActionBars and S.ActionBars.SetupClicks then
-        S.ActionBars.SetupClicks(b, "mouse")   -- secure: once, on release (see ActionBars.SetupClicks)
-    elseif b.RegisterForClicks then
-        b:RegisterForClicks("AnyUp")
-    end
-    local hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints(lf)
-    hl:SetColorTexture(1, 1, 1, 0.14)
-    if hl.SetBlendMode then pcall(hl.SetBlendMode, hl, "ADD") end
-    local dark = b:CreateTexture(nil, "OVERLAY")
-    dark:SetAllPoints(lf)
-    dark:SetColorTexture(0, 0, 0, 0.3)
-    dark:Hide()
-    b:HookScript("OnMouseDown", function() dark:Show() end)
-    b:HookScript("OnMouseUp", function() dark:Hide() end)
-    b:HookScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(tostring(l.name or l.id or action))
-        GameTooltip:Show()
-    end)
-    b:HookScript("OnLeave", function() dark:Hide(); if GameTooltip then GameTooltip:Hide() end end)
-    lf.FormalizeButton, lf.FormalizeButtonAction, lf.FormalizeButtonMicro = b, action, micro
+    lf.FormalizeButton, lf.FormalizeButtons, lf.FormalizeButtonAction, lf.FormalizeButtonMicro = all[1], all, action, micro
     return art
 end
 

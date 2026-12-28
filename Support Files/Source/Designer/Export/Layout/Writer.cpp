@@ -451,7 +451,7 @@ void MakeParts(Design& d, Files& files) {
                     }
                 }
             }
-            if (l.role == Role::Text || l.shapes.empty()) continue;
+            if (l.role == Role::Text || l.shapes.empty() || l.blank) continue;
             if (!l.maskFile.empty()) {   // portraits: the circle-square / squircle mask, made from the outline
                 l.maskFile = base + L"_mask.tga";
                 files.binary.push_back({l.maskFile, MaskTga(l)});
@@ -749,7 +749,12 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
                  (l.questBars ? L"true" : L"false") + L"," + ind + box() + file(L"svg", l.svg);
             break;
         case Role::Button:
-            s += L"kind = \"button\", action = " + LuaString(l.action) + L"," + ind + box() + file(L"svg", l.svg);
+            s += L"kind = \"button\", action = " + LuaString(l.action) + (l.blank ? L", blank = true" : L"") + L"," + ind + box() + file(L"svg", l.svg);
+            if (l.clickLine > 0) {   // x, y, w, h of every rectangle its line is clicked in
+                s += L"," + ind + L"clicks = {";
+                for (const ClickTile& t : l.clickTiles) s += L" " + I(t.x) + L"," + I(t.y) + L"," + I(t.w) + L"," + I(t.h) + L",";
+                s += L" }";
+            }
             break;
         case Role::MicroMenu:
             s += L"kind = \"micromenu\"," + ind + box() + file(L"svg", l.svg);

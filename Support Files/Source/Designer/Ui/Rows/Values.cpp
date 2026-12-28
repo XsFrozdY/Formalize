@@ -13,6 +13,7 @@ std::string PropertiesPanel::Role(const Node* n) {
 
 std::string PropertiesPanel::Get(const Node* n, const std::string& k) {
     FZ_TRACE();
+    if (k == "button.area") return n->ClicksLine() ? "line" : "region";
     if (k.empty() || k[0] != '@') {
         // Effects made before the triggers were one system show what they do today.
         if (n->level == Level::Effect && n->props.count("effect.trigger") && !n->props.count("anim.trigger")) {
@@ -25,7 +26,7 @@ std::string PropertiesPanel::Get(const Node* n, const std::string& k) {
     if (k == "@visible") return n->visible ? "1" : "0";
     if (k == "@stack") return std::to_string(n->stack);
     if (k == "@frameType") return n->frameType;
-    if (k == "@action") return n->action ? "1" : "0";
+    if (k == "@action") return n->action ? "1" : n->Blank() ? "2" : "0";
     if (k == "@support") return n->support ? "1" : "0";
     const Shape* s = n->shape.get();
     if (!s) return "";
@@ -39,6 +40,38 @@ std::string PropertiesPanel::Get(const Node* n, const std::string& k) {
     if (k == "@grad.type") return std::to_string((int)s->gradient.type);
     return "";
 }
+
+namespace {
+// What becomes something to click acts where it is drawn: a line along the line, anything filled all over.
+// (An open path says so by itself on a Blank Action: Node::ClicksLine.)
+void LineOrArea(Node* n, bool blank) {
+    FZ_TRACE();
+    const Shape* s = n->shape.get();
+    if (!s || s->points.size() < 2 || !n->Prop("button.area").empty()) return;
+    if (s->closed ? !s->fillOn && s->strokeOn : !blank) n->PutProp("button.area", "line");
+}
+
+// A new Blank Action covers what its Widget holds already, else it lies in the middle of the screen.
+void PlaceBlank(Node* n) {
+    FZ_TRACE();
+    const ScreenSpec& scr = app().doc.screen;
+    Rect box{ scr.width / 2.0 - 80, scr.height / 2.0 - 20, scr.width / 2.0 + 80, scr.height / 2.0 + 20 };
+    bool any = false;
+    if (n->parent)
+        for (auto& c : n->parent->children) {
+            if (c.get() == n || !c->shape || c->shape->points.size() < 2) continue;
+            const Rect b = c->shape->Bounds();
+            if (!any) box = b; else { box.Add({ b.l, b.t }); box.Add({ b.r, b.b }); }
+            any = true;
+        }
+    n->shape = std::make_unique<Shape>();
+    shapegen::Make(*n->shape, "rectangle", box, shapegen::Params{});
+    n->shape->closed = true;
+    n->shape->EnsureIds();
+    n->PutProp("shape.kind", "rectangle");
+    transform::Fresh(n);
+}
+} // namespace
 
 void PropertiesPanel::Set(Node* n, const std::string& k, const std::string& v) {
     FZ_TRACE();
@@ -61,6 +94,7 @@ void PropertiesPanel::Set(Node* n, const std::string& k, const std::string& v) {
         return;
     }
     if (k == "anim.trigger" || k == "anim.event") anim::Upgrade(n);
+    if (k == "role" && v == "button" && Role(n) != "button") LineOrArea(n, false);
     if (k.empty() || k[0] != '@') { n->PutProp(k, v); return; }
     if (k == "@name") { std::string t = Trim(v); if (!t.empty()) n->name = app().doc.UniqueName(n->parent, t, n); return; }
     if (k == "@visible") { n->visible = v == "1"; return; }
@@ -68,9 +102,16 @@ void PropertiesPanel::Set(Node* n, const std::string& k, const std::string& v) {
     if (k == "@frameType") { n->frameType = v; return; }
     if (k == "@action") {
         n->action = v == "1";
+        if (v == "2") {
+            if (n->Blank()) return;
+            LineOrArea(n, true);
+            n->PutProp("role", "blank");
+            if (!n->shape || n->shape->points.size() < 2) PlaceBlank(n);
+            return;
+        }
         if (n->action && !n->shape) n->shape = std::make_unique<Shape>();
         if (n->action) { n->PutProp("role", "bar"); if (n->shape) RebuildBarPath(n); }
-        else if (n->Prop("role") == "bar") n->PutProp("role", "picture");
+        else if (n->Prop("role") == "bar" || n->Prop("role") == "blank") n->PutProp("role", "picture");
         return;
     }
     if (k == "@support") { n->support = v == "1"; if (n->support && !n->shape) n->shape = std::make_unique<Shape>(); return; }
@@ -116,6 +157,7 @@ bool PropertiesPanel::When(const Node* n, const std::string& cond) {
                 const std::string s = n->Prop("bar.source");
                 ok = v == "playerpower" ? s == "uf.player.power" : EndsWith(s, "." + v);
             }
+            else if (k == "hasline") ok = n->ClicksLine() || (n->shape && n->shape->strokeOn && !n->Blank());
             else if (k == "hasshape") ok = !ShapeNodes({ const_cast<Node*>(n) }).empty();
             else if (k == "onbar") ok = n->parent && n->parent->action && n->parent->shape && n->parent->shape->closed && n->parent->PropBool("bar.bg", true);
             else if (k == "screenfx") { const std::string e = n->Prop("effect.kind"); ok = e == "flash" || e == "fade"; }

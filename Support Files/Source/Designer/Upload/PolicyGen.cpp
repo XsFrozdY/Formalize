@@ -194,6 +194,7 @@ void Sandbox(const std::string& src, ::fz::Json& code, std::string& log) {
 bool BuildPolicy(std::string& out, std::string& log) {
     FZ_TRACE();
     std::set<std::string> visualRoles = ChoiceValues(VisualRoles()), actionRoles = ChoiceValues(ActionRoles());
+    visualRoles.insert("blank");   // (chosen as its Kind)
     std::map<std::string, Spec> props;
     const std::set<std::string> comp = { "visual", "action" }, shapes = { "visual", "action", "effect" };
 

@@ -29,7 +29,7 @@ Role RoleFrom(const std::wstring& r) {
     if (s == L"chat") return Role::Chat;
     if (s == L"chatinput") return Role::ChatInput;
     if (s == L"questlist") return Role::QuestList;
-    if (s == L"button") return Role::Button;
+    if (s == L"button" || s == L"blank") return Role::Button;
     if (s == L"micromenu") return Role::MicroMenu;
     if (s == L"bags") return Role::Bags;
     if (s == L"bagitems") return Role::BagItems;

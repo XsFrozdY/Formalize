@@ -3,6 +3,7 @@
 #include "App.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
+#include "Ui/PropertiesPanel.h"
 #include "Ui/Cursors.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
@@ -19,7 +20,7 @@ std::string LevelIcon(const Node* n) {
     case Level::UI: return "presets";
     case Level::Window: return "element";
     case Level::Widget: return "select";
-    case Level::Component: return n->Prop("role") == "text" ? "text" : n->action ? "pathing" : "draw";
+    case Level::Component: return n->Prop("role") == "text" ? "text" : n->action ? "pathing" : n->Blank() ? "trigger" : "draw";
     case Level::Effect: return n->support ? "stack" : "vfx";
     }
     return "select";
@@ -176,17 +177,23 @@ void StructurePanel::ShowNewMenu(const Rect& anchor) {
         m.value = LevelKey(l);
         m.checked = l == def;
         items.push_back(m);
-        if (l == Level::Component) { MenuItem a; a.label = L"Action Component (bar)"; a.value = "component.action"; items.push_back(a); }
+        if (l == Level::Component) { MenuItem a; a.label = L"Action Component (bar)"; a.value = "component.action"; items.push_back(a);
+                                       MenuItem b; b.label = L"Blank Action (no picture)"; b.value = "component.blank"; items.push_back(b); }
         if (l == Level::Effect) { MenuItem s; s.label = L"Support Effect"; s.value = "effect.support"; items.push_back(s); }
     }
     std::string pick;
-    if (!ShowMenu(hwnd(), anchor, items, pick)) return;
+    if (ShowMenu(hwnd(), anchor, items, pick)) MakeNew(pick);
+}
+
+void StructurePanel::MakeNew(const std::string& pick) {
+    FZ_TRACE();
     app().Guard("New item", [&] {
-        bool action = pick == "component.action", support = pick == "effect.support";
-        Level l = action ? Level::Component : support ? Level::Effect : LevelFromKey(pick, def);
+        bool action = pick == "component.action", blank = pick == "component.blank", support = pick == "effect.support";
+        Level l = action || blank ? Level::Component : support ? Level::Effect : LevelFromKey(pick, Level::UI);
         Node* n = app().NewItem(l, app().Primary());
         if (!n) return;
         if (action) { n->action = true; n->name = app().doc.UniqueName(n->parent, "Action Component", n); }
+        if (blank) { PropertiesPanel::Set(n, "@action", "2"); n->name = app().doc.UniqueName(n->parent, "Blank Action", n); }
         if (support) { n->support = true; n->name = app().doc.UniqueName(n->parent, "Support Effect", n); }
         app().Select(n);
         app().Changed("New " + n->name);

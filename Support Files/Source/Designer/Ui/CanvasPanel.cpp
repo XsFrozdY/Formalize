@@ -129,6 +129,14 @@ bool CanvasPanel::ShapeContains(const Node* n, Vec2 w, double tol) const {
     return in != FALSE;
 }
 
+static bool OnOutline(const Node* n, Vec2 w, double reach) {
+    FZ_TRACE();
+    ID2D1PathGeometry* geo = BuildGeometry(*n->shape);
+    BOOL on = FALSE;
+    if (geo) { geo->StrokeContainsPoint(gfx::P(w), (float)(reach * 2), nullptr, nullptr, 0.25f, &on); geo->Release(); }
+    return on != FALSE;
+}
+
 Node* CanvasPanel::ComponentAt(Vec2 w, bool includeHidden) const {
     FZ_TRACE();
     auto order = app().doc.DrawOrder();
@@ -137,22 +145,29 @@ Node* CanvasPanel::ComponentAt(Vec2 w, bool includeHidden) const {
     auto boundsOf = [this](const Node* q) { return NodeBounds(q); };
     const Vec2 at = w;
     const Node* absent = Previewing() ? Absent() : nullptr;
+    Node* blank = nullptr;   // a Blank Action the click is inside of: only when nothing that can be seen is there
     for (size_t i = order.size(); i-- > 0;) {
         Node* n = order[i];
         if (n->level != Level::Component || !n->shape) continue;
         if (!includeHidden && !EffectivelyVisible(n)) continue;
         if (Previewing() && (rolepreview::Hidden(n) || (absent && n->parent == absent))) continue;   // Preview doesn't show it
         // What can't be seen doesn't catch the click meant for the empty canvas (it is picked in the Structure).
-        if (n->Prop("role") != "text" && !n->shape->strokeOn && n->shape->gradient.type == GradientType::None && n->shape->fill.a * EffectiveOpacity(n) < 0.05 && !app().IsSelected(n)) continue;
+        if (n->Blank() && Previewing()) continue;
+        if (!n->Blank() && n->Prop("role") != "text" && !n->shape->strokeOn && n->shape->gradient.type == GradientType::None && n->shape->fill.a * EffectiveOpacity(n) < 0.05 && !app().IsSelected(n)) continue;
         w = at;
         if (anim::HasKeys(n)) {   // where it is drawn now, not where it was made
             const anim::Pose p = anim::PoseAt(n, ms, boundsOf);
             const double det = p.a * p.d - p.b * p.c;
             if (std::fabs(det) > 1e-9) { const Vec2 q{ at.x - p.e, at.y - p.f }; w = { (p.d * q.x - p.c * q.y) / det, (p.a * q.y - p.b * q.x) / det }; }
         }
+        if (n->Blank() && !app().IsSelected(n)) {
+            if (OnOutline(n, w, n->ClicksLine() ? std::max(tol, n->ClickWidth() / 2) : tol)) return n;
+            if (!blank && !n->ClicksLine() && ShapeContains(n, w, tol)) blank = n;
+            continue;
+        }
         if (ShapeContains(n, w, tol)) return n;
     }
-    return nullptr;
+    return blank;
 }
 
 std::vector<Node*> CanvasPanel::ComponentsIn(const Rect& r) const {
@@ -762,6 +777,14 @@ void CanvasPanel::DrawPart(Gfx& g, const Node* n, int part, double ms, float a) 
                 ID2D1PathGeometry* geo = BuildGeometry(shape);
                 if (geo) { g.DrawGeometry(geo, T().accent.WithAlpha(0.7f), (float)(1 / zoom), Gfx::Dashed()); geo->Release(); }
             }
+        } else if (n->Blank()) {
+            // Nothing to see but in Edit, where a faint outline says where it is clicked.
+            if (part == 0 && !drawEverything && !Previewing() && !live::On())
+                if (ID2D1PathGeometry* geo = BuildGeometry(shape)) {
+                    if (n->ClicksLine()) g.DrawGeometry(geo, T().text.WithAlpha(0.12f), (float)n->ClickWidth());
+                    g.DrawGeometry(geo, T().text.WithAlpha(0.45f), (float)(1 / zoom), Gfx::Dashed());
+                    geo->Release();
+                }
         } else if (n->action && shape.closed) {
             // A bar: the empty part behind, then the preview fill along its path.
             const bool showBg = n->PropBool("bar.bg", true);

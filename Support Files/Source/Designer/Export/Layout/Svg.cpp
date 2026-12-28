@@ -419,7 +419,7 @@ std::wstring DesignSvg(const Design& d) {
             if (!l.unit.empty()) body += L" data-fz-unit=\"" + XmlAttr(l.unit) + L"\"";
             if (l.alpha < 1) body += L" opacity=\"" + Num(std::max(0.0, l.alpha)) + L"\"";
             body += L">\n";
-            if (l.role != Role::Text && l.role != Role::Custom) {
+            if (l.role != Role::Text && l.role != Role::Custom && !l.blank) {
                 for (const Shape* s : l.shapes) body += L" " + ShapeElements(*s, 0, 0, defs, counter, 0);
             }
             body += L"  </g>\n";

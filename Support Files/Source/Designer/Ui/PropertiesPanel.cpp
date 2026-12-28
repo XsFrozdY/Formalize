@@ -43,6 +43,7 @@ std::wstring PropertiesPanel::Explanation(const Node* n) const {
     case Level::Window: return L"A Window holds Widgets (and other Windows). It is opened and closed in game.";
     case Level::Widget: return L"A Widget holds Components: it is one thing on the screen, like a unit frame or a bar.";
     case Level::Component: return n->action ? L"An Action Component is a bar: use Pathing to set where it fills from (green) and to (red)."
+             : n->Blank() ? L"A Blank Action is a place to click with nothing to see. Its dashed outline shows in Edit only. Choose what a click does under \u201CButton\u201D."
                                            : L"A Visual Component is a shape, a text or a game part. Choose what it is above.";
     case Level::Effect: return n->support ? L"A Support Effect has its own shape that helps its Component (a glow ring, a spark)."
                                           : L"An Effect plays on its Component: a glow, a pulse, a flash.";

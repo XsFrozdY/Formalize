@@ -80,9 +80,16 @@ void Node::PutProp(const std::string& k, const std::string& v) {
 
 std::string Node::KindLabel() const {
     FZ_TRACE();
-    if (level == Level::Component) return action ? "Action Component" : "Visual Component";
+    if (level == Level::Component) return action ? "Action Component" : Blank() ? "Blank Action" : "Visual Component";
     if (level == Level::Effect) return support ? "Support Effect" : "Effect";
     return LevelName(level);
+}
+
+bool Node::ClicksLine() const {
+    FZ_TRACE();
+    if (level != Level::Component || action || !shape || (!Blank() && Prop("role") != "button")) return false;
+    const std::string v = Prop("button.area");
+    return v.empty() ? Blank() && !shape->closed : v == "line";
 }
 
 int Node::IndexInParent() const {

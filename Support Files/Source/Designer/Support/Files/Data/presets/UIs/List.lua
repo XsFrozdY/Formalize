@@ -21,6 +21,5 @@ UIS = {
     { "Context", "Vesper", "#B48CFF", "Changes its layout by itself: in the world, in a dungeon, in a raid and in PvP.", context = true },
     { "Ultrawide", "Regal", "#4AD0FF", "For 21:9 screens.", page = { 2560, 1080, "21:9" } },
     { "Superwide", "Regal", "#4AFFC0", "For 32:9 screens.", page = { 3840, 1080, "32:9" } },
-    { "Vertical", "Regal", "#FF9ECF", "For a screen standing on its side (9:16).", page = { 1080, 1920, "9:16" }, places = "vertical" },
     { "Small Screen", "Regal", "#C8E06A", "For 1280 x 720: fewer Widgets, everything large enough to read.", page = { 1280, 720, "16:9" }, places = "small" },
 }

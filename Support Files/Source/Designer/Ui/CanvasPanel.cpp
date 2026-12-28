@@ -18,16 +18,18 @@
 #include "Core/Trace.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 
 namespace fz {
 
 namespace {
-const int kResolutions[] = { 480, 720, 1080, 1440, 1920, 2160, 2560, 4320, 8640 };
-const char* kResLabels[] = { "480p", "720p", "1080p", "2K", "1920 (upright)", "4K", "2560 (upright)", "8K", "16K" };
+const int kResolutions[] = { 480, 720, 1080, 1440, 2160, 4320, 8640 };
+const char* kResLabels[] = { "480p", "720p", "1080p", "2K", "4K", "8K", "16K" };
 static_assert(std::size(kResolutions) == std::size(kResLabels));
+// (never a tall one: nobody plays in an upright window)
 const char* kAspects[] = { "4:3", "5:4", "3:2", "1:1", "16:10", "16:9", "17:9", "21:9 (64:27)", "21:9 (43:18)",
-                           "24:10", "32:10", "32:9", "48:9", "48:10", "9:16", "10:16", "3:4" };
+                           "24:10", "32:10", "32:9", "48:9", "48:10" };
 std::string AspectValue(const std::string& label) {
     FZ_TRACE();
     if (label == "21:9 (64:27)") return "64:27";
@@ -185,6 +187,7 @@ std::vector<Node*> CanvasPanel::ComponentsIn(const Rect& r) const {
 
 Rect CanvasPanel::NodeBounds(const Node* n) const {
     FZ_TRACE();
+    if (painting_) if (const auto it = boxes_.find(n); it != boxes_.end()) return it->second;
     Rect r{};
     bool any = false;
     std::function<void(const Node*)> grow = [&](const Node* x) {
@@ -195,7 +198,9 @@ Rect CanvasPanel::NodeBounds(const Node* n) const {
         for (auto& c : x->children) grow(c.get());
     };
     grow(n);
-    return any ? r : Rect{};
+    if (!any) r = {};
+    if (painting_) boxes_[n] = r;
+    return r;
 }
 
 Rect CanvasPanel::SelectionBounds() const {
@@ -331,7 +336,7 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
     }, L"The aspect ratio of the in-game screen. It only widens or narrows the bounds.");
     // Resolution
     Rect res{ asp.l - 110, 4, asp.l - 8, 26 };
-    std::wstring rl = L"1080p";
+    std::wstring rl = std::to_wstring(d.screen.res);   // (a height that is no longer offered: an older project)
     for (int i = 0; i < (int)std::size(kResolutions); ++i) if (kResolutions[i] == d.screen.res) rl = Widen(kResLabels[i]);
     ui.Dropdown(g, res, L"", rl, [this](const Rect& sr) {
         if (!modes::May("screen")) return;
@@ -447,7 +452,54 @@ Rect CanvasPanel::PageOnScreen() const {
 
 // The page (the in-game screen) and everything round it are two colours, whatever the mode. The grid covers
 // both while editing; in Preview it leaves a page with something on it clean.
+struct CanvasPanel::Still {
+    ID2D1BitmapRenderTarget* rt = nullptr;
+    ID2D1Bitmap* bmp = nullptr;
+    std::vector<double> of, before;   // what the picture shows; what the last paint showed
+    void Clear() { SafeRelease(bmp); SafeRelease(rt); of.clear(); }
+};
+CanvasPanel::~CanvasPanel() { TargetGone(); delete still_; FreeLayers(); }
+void CanvasPanel::TargetGone() { if (still_) still_->Clear(); DropLayers(); }
+
 void CanvasPanel::DrawBackground(Gfx& g, const Rect& c) {
+    FZ_TRACE();
+    if (drawEverything) { PaintBackground(g, c); return; }
+    const Theme& t = T();
+    const Options& o = app().opt;
+    const Rect page = PageOnScreen();
+    std::vector<double> now = { c.l, c.t, c.r, c.b, zoom, offset.x, offset.y, page.l, page.t, page.r, page.b, (double)o.snapW, (double)o.snapH, (double)o.snapLink,
+                                (double)(Previewing() && !app().doc.roots.empty()), (double)g.rt()->GetPixelSize().width, (double)g.rt()->GetPixelSize().height };
+    for (const Color& k : { t.canvasBg, t.page, t.grid, t.bounds, t.boundsText }) for (const float v : { k.r, k.g, k.b, k.a }) now.push_back(v);
+    for (const char ch : app().doc.screen.Label()) now.push_back(ch);
+    if (!still_) still_ = new Still;
+    // Kept from the second time on that it is the same (while the view is being moved there is nothing to keep).
+    if (still_->of != now) {
+        const bool again = still_->before == now;
+        still_->before = now;
+        still_->of.clear();
+        if (!again) { PaintBackground(g, c); return; }
+        const D2D1_SIZE_U px = g.rt()->GetPixelSize();
+        if (still_->rt) if (const D2D1_SIZE_U had = still_->rt->GetPixelSize(); had.width != px.width || had.height != px.height) still_->Clear();
+        if (!still_->rt && FAILED(g.rt()->CreateCompatibleRenderTarget(&still_->rt))) { PaintBackground(g, c); return; }
+        still_->rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        SafeRelease(still_->bmp);
+        still_->rt->BeginDraw();
+        { Gfx own(still_->rt); PaintBackground(own, c); }
+        if (FAILED(still_->rt->EndDraw()) || FAILED(still_->rt->GetBitmap(&still_->bmp))) { still_->Clear(); PaintBackground(g, c); return; }
+        still_->of = now;
+    }
+    const D2D1_RECT_F r = gfx::R(c);
+    g.rt()->DrawBitmap(still_->bmp, r, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, r);
+}
+
+uint64_t CanvasPanel::GroundPrint() const {
+    if (!still_ || still_->of.empty()) return 0;
+    uint64_t h = 1469598103934665603ull;
+    for (const double v : still_->of) { uint64_t u; std::memcpy(&u, &v, 8); h = (h ^ u) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
+    return h ? h : 1;
+}
+
+void CanvasPanel::PaintBackground(Gfx& g, const Rect& c) {
     FZ_TRACE();
     const Theme& t = T();
     const Rect page = PageOnScreen();
@@ -672,7 +724,7 @@ Vec2 CanvasPanel::PoseShift(const Node* n) const {
 }
 
 // The 20 "bars" of an XP bar: marks on top of everything the bar shows, its Effects too (the export draws the same: Svg.cpp MarksSvg).
-static void DrawMarks(Gfx& g, const Node* n, double ms, float a) {
+void CanvasPanel::DrawMarks(Gfx& g, const Node* n, double ms, float a) {
     FZ_TRACE();
     const std::string src = n->Prop("bar.source");
     if (!n->action || !n->shape || !n->shape->closed || (src != "uf.player.xp" && src != "uf.pet.xp" && src != "pet.xp") || !n->PropBool("bar.segments", true)) return;
@@ -698,122 +750,8 @@ const Node* CanvasPanel::Absent() const {
     return !b.Intersects(r) ? nullptr : r.W() > b.W() + 1 ? boss : arena;
 }
 
-void CanvasPanel::DrawDesign(Gfx& g) {
-    FZ_TRACE();
-    Document& d = app().doc;
-    Node* prim = app().Primary();
-    Node* soloWidget = nullptr;
-    if (app().opt.solo && prim && prim->level == Level::Component) soloWidget = prim->parent;
-    D2D1_MATRIX_3X2_F old;
-    g.rt()->GetTransform(&old);
-    const D2D1_MATRIX_3X2_F view = D2D1::Matrix3x2F::Scale((float)zoom, (float)zoom) * D2D1::Matrix3x2F::Translation((float)offset.x, (float)offset.y) * old;
-    g.rt()->SetTransform(view);
-    // Unlimited canvas: only what is near the view is drawn (the view and one view-size all
-    // round it, the "9 grids"), so a huge design stays quick.
-    Rect c = Content();
-    Vec2 w0 = ToWorld({ c.l, c.t }), w1 = ToWorld({ c.r, c.b });
-    double vw = w1.x - w0.x, vh = w1.y - w0.y;
-    const Rect nearView{ w0.x - vw, w0.y - vh, w1.x + vw, w1.y + vh };
-    const double ms = ShownMs();
-    auto boundsOf = [this](const Node* q) { return NodeBounds(q); };
-    drawnLastPaint = 0;
-    const Rect page{ 0, 0, (double)d.screen.width, (double)d.screen.height };
-    std::map<const Node*, bool> onPage;   // (Live plays what is on the page itself)
-    // Bosses and arena enemies are never there together: where their frames share a place, Preview shows the larger.
-    const Node* absent = Previewing() ? Absent() : nullptr;
-    for (Node* n : d.DrawOrder()) {
-        if (n->level != Level::Component || !EffectivelyVisible(n)) continue;
-        if (absent && n->parent == absent) continue;
-        if (outsideOnly_) {
-            const Node* w = n->parent ? n->parent : n;
-            auto it = onPage.find(w);
-            if (it == onPage.end()) it = onPage.emplace(w, NodeBounds(w).Intersects(page)).first;
-            if (it->second) continue;
-        }
-        if (soloWidget && n->parent == soloWidget && n != prim) continue;   // hide others while editing
-        float a = (float)EffectiveOpacity(n);
-        // Animation preview: drawn where its keyframes (and its holders') put it at the playhead.
-        anim::Pose pose;
-        if (anim::HasKeys(n)) pose = anim::PoseAt(n, ms, boundsOf);
-        Rect nb = NodeBounds(n);
-        if (pose.moved) {
-            Rect pb{ 1e300, 1e300, -1e300, -1e300 };
-            for (Vec2 q : { Vec2{ nb.l, nb.t }, Vec2{ nb.r, nb.t }, Vec2{ nb.l, nb.b }, Vec2{ nb.r, nb.b } }) {
-                Vec2 m = pose.Apply(q);
-                pb = { std::min(pb.l, m.x), std::min(pb.t, m.y), std::max(pb.r, m.x), std::max(pb.b, m.y) };
-            }
-            nb = pb;
-        }
-        if (!drawEverything && !nb.Empty() && !nb.Intersects(nearView)) continue;
-        ++drawnLastPaint;
-        a *= (float)pose.opacity;
-        g.rt()->SetTransform(pose.moved ? D2D1::Matrix3x2F((float)pose.a, (float)pose.b, (float)pose.c, (float)pose.d, (float)pose.e, (float)pose.f) * view : view);
-        const std::vector<const Node*> fx = n->shape && n->shape->points.size() >= 2 ? fxr::Active(n) : std::vector<const Node*>{};
-        // Party, raid, boss and arena frames are drawn once and shown once per member in game: so does Preview.
-        if (const Node* w = Previewing() ? n->parent : nullptr; w && (w->props.count("group.count") || w->props.count("raid.groups"))) {
-            const bool raid = w->props.count("raid.groups") > 0;
-            const int all = std::clamp(raid ? 5 * (int)w->PropNum("raid.groups", 8) : (int)w->PropNum("group.count", 1), 1, 40);
-            const int per = raid ? std::clamp((int)w->PropNum("group.column", 5), 1, 40) : all;
-            const Rect cell = NodeBounds(w);
-            const double gap = 4 * w->PropNum("xf.scale", 100) / 100;
-            D2D1_MATRIX_3X2_F now;
-            g.rt()->GetTransform(&now);
-            for (int i = 1; i < all; ++i) {
-                const anim::Pose q = anim::CopyPoseAt(n, w, { (i / per) * (cell.W() + gap), (i % per) * (cell.H() + gap) }, ms, boundsOf);
-                g.rt()->SetTransform(D2D1::Matrix3x2F((float)q.a, (float)q.b, (float)q.c, (float)q.d, (float)q.e, (float)q.f) * view);
-                member_ = i;
-                DrawPart(g, n, 0, ms, a);
-            }
-            member_ = 0;
-            g.rt()->SetTransform(now);
-        }
-        if (fx.empty()) { DrawPart(g, n, 0, ms, a); DrawMarks(g, n, ms, a); continue; }
-        // Its Effects play on it (Render/FxRender.cpp).
-        fxr::Scene sc;
-        FLOAT dx = 96, dy = 96;
-        g.rt()->GetDpi(&dx, &dy);
-        sc.ms = ms;
-        sc.pxPerUnit = zoom * dx / 96;
-        sc.opacity = a;
-        sc.bounds = n->shape->Bounds();
-        const double line = n->shape->strokeOn ? n->shape->strokeWidth / 2 : 0;
-        sc.bounds = { sc.bounds.l - line, sc.bounds.t - line, sc.bounds.r + line, sc.bounds.b + line };
-        sc.draw = [this, n](Gfx& pg, int p, double at) { DrawPart(pg, n, p, at, 1.f); };
-        sc.poseAt = [n, boundsOf](double at) { return anim::PoseAt(n, at, boundsOf); };
-        sc.find = [](const std::string& id) { return app().doc.Find(id); };
-        sc.drawOther = [this, ms](Gfx& pg, const Node* o) { DrawPart(pg, o, 0, ms, 1.f); };
-        sc.acts = Previewing();
-        const bool bar = n->action && n->shape->closed && n->PropBool("bar.bg", true);
-        // A list's row template: every row plays what belongs to it (a poison's skulls on the poison's row).
-        const rolepreview::Rows rows = Previewing() && n->action ? rolepreview::RowsOf(n) : rolepreview::Rows{};
-        if (!rows.count) { fxr::Draw(g, n, bar, sc); DrawMarks(g, n, ms, a); continue; }
-        D2D1_MATRIX_3X2_F now;
-        g.rt()->GetTransform(&now);
-        for (int i = 0; i < rows.count; ++i) {
-            g.rt()->SetTransform(D2D1::Matrix3x2F::Translation(0.f, (float)(rows.pitch * i)) * now);
-            sc.draw = [this, n, i](Gfx& pg, int p, double at) { row_ = i; DrawPart(pg, n, p, at, 1.f); row_ = -1; };
-            sc.only = [&](const Node* e) { return rolepreview::RowPlays(rows, i, e); };
-            sc.acts = false;
-            fxr::Draw(g, n, bar, sc);
-            rolepreview::RowText(g, rows, i, n->shape->Bounds(), a);
-        }
-        g.rt()->SetTransform(now);
-    }
-    if (outsideOnly_) { g.rt()->SetTransform(old); return; }
-    // Unbound Flash and Fade: over the whole screen.
-    g.rt()->SetTransform(view);
-    for (Node* n : d.DrawOrder()) {
-        if (n->level != Level::Component || n->children.empty() || !EffectivelyVisible(n)) continue;
-        for (const Node* e : fxr::Active(n)) {
-            const Color tint = fxr::ScreenTint(e, ms);
-            if (tint.a > 0) g.FillRect({ 0, 0, (double)d.screen.width, (double)d.screen.height }, tint);
-        }
-    }
-    g.rt()->SetTransform(old);
-}
-
 // How full the fight that Preview acts out makes a bar now (Anim/Happening.h); below 0: as its Preview fill says.
-static double PreviewShare(const Node* bar, double ms) {
+double CanvasPanel::PreviewShare(const Node* bar, double ms) {
     const std::vector<std::string> p = Split(bar->Prop("bar.source"), '.');
     if (p.size() != 3 || p[0] != "uf") return -1;
     return p[2] == "health" || p[2] == "power" || p[2] == "xp" ? happening::Share(p[2], p[1], ms) : -1;
@@ -929,6 +867,8 @@ void CanvasPanel::DrawSelection(Gfx& g) {
 
 void CanvasPanel::Paint(Gfx& g, const Rect& c) {
     FZ_TRACE();
+    boxes_.clear();
+    struct Painting { bool& on; explicit Painting(bool& b) : on(b) { on = true; } ~Painting() { on = false; } } painting(painting_);
     const Theme& t = T();
     LARGE_INTEGER f, a0, a1;
     QueryPerformanceFrequency(&f);

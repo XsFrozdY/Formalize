@@ -1,8 +1,12 @@
 #include "Render/Gfx.h"
 #include "Core/Trace.h"
+#include "Render/FxRender.h"
 #include "Render/SvgIcon.h"
+#include <algorithm>
+#include <cstring>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 
 namespace fz {
 
@@ -14,6 +18,47 @@ ID2D1StrokeStyle* g_dashed = nullptr;
 ID2D1StrokeStyle* g_round = nullptr;
 std::map<std::tuple<int, bool, int, bool>, IDWriteTextFormat*> g_formats;
 const wchar_t* kFont = L"Segoe UI";
+
+// Texts laid out before: the same words in the same box and face are laid out once, wherever and in whatever colour
+// they are drawn (an outlined text is drawn nine times, and most stay the same from one picture to the next).
+struct LaidOut { IDWriteTextLayout* lay = nullptr; DWRITE_TEXT_METRICS m{}; unsigned long long used = 0; };
+std::unordered_map<std::wstring, LaidOut> g_laid;
+unsigned long long g_laidTurn = 0;
+constexpr size_t kLaidMost = 3000;
+
+void ForgetLaid(size_t keep) {
+    if (g_laid.size() <= keep) return;
+    std::vector<unsigned long long> age;
+    age.reserve(g_laid.size());
+    for (const auto& e : g_laid) age.push_back(e.second.used);
+    const size_t drop = age.size() - keep;
+    std::nth_element(age.begin(), age.begin() + (ptrdiff_t)(drop - 1), age.end());
+    const unsigned long long upTo = age[drop - 1];
+    for (auto it = g_laid.begin(); it != g_laid.end();) {
+        if (it->second.used > upTo) { ++it; continue; }
+        it->second.lay->Release();
+        it = g_laid.erase(it);
+    }
+}
+
+// (the picture's own copy: valid until the next call)
+const LaidOut* LayOut(const std::wstring& s, IDWriteTextFormat* f, float w, float h, bool vcenter) {
+    static std::wstring key;
+    key.clear();
+    const auto add = [](const void* p, size_t bytes) { wchar_t c[4] = {}; std::memcpy(c, p, bytes); key.append(c, (bytes + 1) / 2); };
+    add(&f, sizeof f); add(&w, sizeof w); add(&h, sizeof h);
+    key += vcenter ? L'1' : L'0';
+    key += s;
+    if (const auto it = g_laid.find(key); it != g_laid.end()) { it->second.used = ++g_laidTurn; return &it->second; }
+    LaidOut made;
+    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, w, h, &made.lay);
+    if (!made.lay) return nullptr;
+    made.lay->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    made.lay->GetMetrics(&made.m);
+    made.used = ++g_laidTurn;
+    if (g_laid.size() >= kLaidMost) ForgetLaid(kLaidMost * 2 / 3);
+    return &(g_laid[key] = made);
+}
 } // namespace
 
 bool gfx::Init() {
@@ -34,6 +79,8 @@ bool gfx::Init() {
 
 void gfx::Shutdown() {
     FZ_TRACE();
+    ForgetLaid(0);
+    fxr::FreeSheets();
     for (auto& kv : g_formats) kv.second->Release();
     g_formats.clear();
     svg::ClearCache();
@@ -101,14 +148,10 @@ float Gfx::Text(const std::wstring& s, const Rect& r, float size, Color c, Align
     if (s.empty()) return 0;
     IDWriteTextFormat* f = TextFormat(size, bold, a, wrap);
     if (!f) return 0;
-    IDWriteTextLayout* lay = nullptr;
-    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, (float)std::max(1.0, r.W()), (float)std::max(1.0, r.H()), &lay);
-    if (!lay) return 0;
-    lay->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    DWRITE_TEXT_METRICS m{};
-    lay->GetMetrics(&m);
-    rt_->DrawTextLayout(D2D1::Point2F((float)r.l, (float)r.t), lay, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    lay->Release();
+    const LaidOut* laid = LayOut(s, f, (float)std::max(1.0, r.W()), (float)std::max(1.0, r.H()), vcenter);
+    if (!laid) return 0;
+    const DWRITE_TEXT_METRICS m = laid->m;
+    rt_->DrawTextLayout(D2D1::Point2F((float)r.l, (float)r.t), laid->lay, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if (runs) Keep(s, r, { r.l + m.left, r.t + m.top, r.l + m.left + m.width, r.t + m.top + m.height }, size, a, bold, vcenter, wrap, false, goesOn, true);
     return m.widthIncludingTrailingWhitespace;
 }
@@ -170,13 +213,9 @@ double Gfx::CodeWidth() {
 float Gfx::TextWidth(const std::wstring& s, float size, bool bold) {
     FZ_TRACE();
     if (s.empty()) return 0;
-    IDWriteTextLayout* lay = nullptr;
-    g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), TextFormat(size, bold, Align::Left, false), 100000.f, 1000.f, &lay);
-    if (!lay) return 0;
-    DWRITE_TEXT_METRICS m{};
-    lay->GetMetrics(&m);
-    lay->Release();
-    return m.widthIncludingTrailingWhitespace;
+    IDWriteTextFormat* f = TextFormat(size, bold, Align::Left, false);
+    const LaidOut* laid = f ? LayOut(s, f, 100000.f, 1000.f, false) : nullptr;
+    return laid ? laid->m.widthIncludingTrailingWhitespace : 0;
 }
 
 float gfx::MeasureTextHeight(const std::wstring& s, float width, float size, bool bold) {

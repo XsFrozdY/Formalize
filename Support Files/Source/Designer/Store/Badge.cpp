@@ -30,20 +30,20 @@ std::vector<Criterion> Check(const Facts& f, const Json& v) {
     const int comments = need("comments", 25);
     out.push_back({ "comments", n(comments) + " comments, more than " + n(kPercent) + "% of the votes on them up", of(f.comments, comments) + ", " + n(Percent(f.commentUps, f.commentDowns)) + "%",
                     f.comments >= comments && f.commentUps * 100 > kPercent * (f.commentUps + f.commentDowns) });
-    count("points", 0, f.points, "", " bonus points");   // (only when the store asks for some)
+    count("points", kPoints, f.points, "", " points");
     out.push_back({ "clean", "No ban, no restriction and no name change waiting", f.clean ? "none" : "there is one", f.clean });
     return out;
 }
 
-std::string BonusRule() {
+std::string PointsRule() {
     FZ_TRACE();
-    return std::to_string(kNewsPoints) + " bonus point for each News post opened, " + std::to_string(kReportPoints) + " for each report that turned out to be right. A bonus only: nobody has to report anything for the badge.";
+    return std::to_string(kNewsPoints) + " point for each News post opened, " + std::to_string(kReportPoints) + " for each report that turned out to be right.";
 }
 
-std::string Bonus(const Facts& f) {
+std::string PointsFrom(const Facts& f) {
     FZ_TRACE();
     auto many = [](int n, const char* one, const char* more) { return std::to_string(n) + (n == 1 ? one : more); };
-    return many(f.points, " bonus point", " bonus points") + " from " + many(f.news, " News post", " News posts") + " and " + many(f.reports, " report", " reports") + " that turned out to be right.";
+    return many(f.points, " point", " points") + " from " + many(f.news, " News post", " News posts") + " and " + many(f.reports, " report", " reports") + " that turned out to be right.";
 }
 
 bool AllMet(const std::vector<Criterion>& c) { FZ_TRACE(); for (auto& x : c) if (!x.met) return false; return true; }

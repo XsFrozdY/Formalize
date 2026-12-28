@@ -90,6 +90,10 @@ private:
     void PaintHeader(Gfx& g);
     void UpdateTooltip(Vec2 p);
     bool EnsureTarget();
+    void DropTarget();   // its next paint makes a new one
+protected:
+    virtual void TargetGone() {}   // just before: what a panel made for its target must be let go
+private:
     bool Words(UINT msg, WPARAM wp, Vec2 p);   // selecting text; true: the message was for that
     void WordsMenu(Vec2 p);
 

@@ -140,7 +140,7 @@ void AddExportSteps() {
         std::string why;
         std::vector<std::wstring> all;
         for (const wchar_t* fam : { L"Slant", L"Crest", L"Halo", L"Plume", L"Facet", L"Vesper", L"Bastion", L"Rift", L"Minimal", L"Healer", L"Tank", L"PvP", L"Refined",
-                                    L"Context", L"Ultrawide", L"Superwide", L"Vertical", L"Small Screen" })
+                                    L"Context", L"Ultrawide", L"Superwide", L"Small Screen" })
             for (const wchar_t* v : { L" Static", L" Animated" }) all.push_back(std::wstring(fam) + v);
         for (const std::wstring& fam : all) {
             const std::wstring pkg = paths::Support(L"Presets\\Store\\" + fam);

@@ -2,6 +2,7 @@
 #include "Anim/Logic.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
+#include <unordered_map>
 
 namespace fz::anim {
 
@@ -38,14 +39,27 @@ Trigger TriggerOf(const Node* n) {
         }
         return t;
     }
-    for (auto& e : Split(TriggerChoices(), ',')) if (e.substr(0, e.find('=')) == m) t.mode = m;
+    static const std::vector<std::string> modes = [] {
+        std::vector<std::string> v;
+        for (auto& e : Split(TriggerChoices(), ',')) v.push_back(e.substr(0, e.find('=')));
+        return v;
+    }();
+    for (const std::string& e : modes) if (e == m) t.mode = m;
     if (t.NeedsEvent()) {
         t.event = n->Prop("anim.event", "casting");
         if (t.event == "casting") t.spell = n->Prop("anim.spell");
     }
     if (t.mode == "logic") {
-        t.logic = logic::Write(logic::Read(n->Prop("anim.logic")));
-        if (t.logic.empty()) t.logic = logic::Write({ logic::Stack{} });   // the first rule as the Properties panel shows it
+        const std::string as = n->Prop("anim.logic");
+        thread_local std::unordered_map<std::string, std::string> clean;   // the text as written -> as it is meant
+        auto it = clean.find(as);
+        if (it == clean.end()) {
+            if (clean.size() > 2000) clean.clear();
+            std::string c = logic::Write(logic::Read(as));
+            if (c.empty()) c = logic::Write({ logic::Stack{} });   // the first rule as the Properties panel shows it
+            it = clean.emplace(as, std::move(c)).first;
+        }
+        t.logic = it->second;
     }
     if (t.NeedsCommand()) t.command = CleanCommand(n->Prop("anim.command"));
     return t;

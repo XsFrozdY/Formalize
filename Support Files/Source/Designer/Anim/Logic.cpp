@@ -1,6 +1,7 @@
 #include "Anim/Logic.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
+#include <unordered_map>
 #include <algorithm>
 
 namespace fz::logic {
@@ -58,6 +59,8 @@ Stack Clean(Stack s, bool first) {
 std::vector<Stack> Read(const std::string& prop) {
     FZ_TRACE();
     std::vector<Stack> out;
+    thread_local std::unordered_map<std::string, std::vector<Stack>> known;   // (by the text itself: Preview reads them for every picture)
+    if (const auto it = known.find(prop); it != known.end()) return it->second;
     for (const std::string& part : Split(prop, ';')) {
         const std::vector<std::string> f = Split(part, '~');
         if (f.size() < 5) continue;
@@ -68,7 +71,8 @@ std::vector<Stack> Read(const std::string& prop) {
         out.push_back(Clean(s, out.empty()));
         if (out.size() >= 200) break;
     }
-    return out;
+    if (known.size() > 2000) known.clear();
+    return known[prop] = out;
 }
 
 std::string Write(const std::vector<Stack>& stacks) {

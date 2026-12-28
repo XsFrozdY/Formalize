@@ -44,14 +44,14 @@ double StorePanel::PaintBadge(Gfx& g, const Rect& r) {
         y = row.b + 4;
     }
     y += 8;
-    // the bonus stands apart: it isn't needed
-    const std::wstring bonus = Widen(store::badge::Bonus(f) + " " + store::badge::BonusRule());
-    h = g.TextHeight(bonus, (float)r.W() - 24, 12.f);
+    // where the points come from
+    const std::wstring points = Widen(store::badge::PointsFrom(f) + " " + store::badge::PointsRule());
+    h = g.TextHeight(points, (float)r.W() - 24, 12.f);
     const Rect extra{ r.l, y, r.r, y + h + 34 };
     g.FillRound(extra, 4, t.accent.WithAlpha(0.10f));
     g.DrawRound(extra, 4, t.accent.WithAlpha(0.5f));
-    g.Text(L"Bonus", { extra.l + 12, extra.t + 6, extra.r - 12, extra.t + 24 }, 12.5f, t.accent, Align::Left, true);
-    g.Text(bonus, { extra.l + 12, extra.t + 25, extra.r - 12, extra.b - 4 }, 12.f, t.text, Align::Left, false, false, true);
+    g.Text(L"Points", { extra.l + 12, extra.t + 6, extra.r - 12, extra.t + 24 }, 12.5f, t.accent, Align::Left, true);
+    g.Text(points, { extra.l + 12, extra.t + 25, extra.r - 12, extra.b - 4 }, 12.f, t.text, Align::Left, false, false, true);
     y = extra.b + 12;
     const std::wstring rest = store::badge::AllMet(list) ? L"You have all of it. Formalize's author sees your name now and decides."
                                                          : L"There is nothing to ask for: once all of it is there, Formalize's author sees your name and decides. Your own votes never count. A ban or a restriction starts all of it again from zero.";

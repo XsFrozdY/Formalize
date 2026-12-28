@@ -4,6 +4,7 @@
 #include "Data/EffectParams.h"
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace fz::anim {
 
@@ -60,7 +61,8 @@ bool IsKeyProp(const std::string& k) {
 }
 
 bool HasOwnKeys(const Node* n) {
-    for (auto& kv : n->props) if (!kv.second.empty() && IsKeyProp(kv.first)) return true;
+    for (auto it = n->props.lower_bound("anim."); it != n->props.end() && it->first.compare(0, 5, "anim.") == 0; ++it)
+        if (!it->second.empty() && IsKeyProp(it->first)) return true;
     return false;
 }
 
@@ -68,8 +70,12 @@ bool HasPointKeys(const Node* n) { return n->shape && !n->Prop("anim.points").em
 
 namespace {
 
+// Preview asks for the same channels for every picture: what a text says is kept by the text itself, so it can't go stale.
 std::vector<Key> Parse(const std::string& text) {
     std::vector<Key> out;
+    if (text.empty()) return out;
+    thread_local std::unordered_map<std::string, std::vector<Key>> known;
+    if (const auto it = known.find(text); it != known.end()) return it->second;
     for (auto& part : Split(text, ';')) {
         auto f = Split(part, ':');
         if (f.size() < 2) continue;
@@ -80,7 +86,8 @@ std::vector<Key> Parse(const std::string& text) {
         out.push_back(k);
     }
     std::sort(out.begin(), out.end(), [](const Key& a, const Key& b) { return a.ms < b.ms; });
-    return out;
+    if (known.size() > 5000) known.clear();
+    return known[text] = out;
 }
 
 std::string Join(std::vector<Key> keys) {

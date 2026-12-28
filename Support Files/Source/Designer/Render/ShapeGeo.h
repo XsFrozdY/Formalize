@@ -7,6 +7,10 @@
 namespace fz {
 
 ID2D1PathGeometry* BuildGeometry(const Shape& s);
+// The colour ramps of what is drawn into this target are kept from picture to picture, until it is given up (before
+// it is released). Targets that never asked for it make theirs each time.
+void KeepRamps(ID2D1RenderTarget* rt);
+void DropRamps(ID2D1RenderTarget* rt);
 ID2D1PathGeometry* BuildPolyline(const std::vector<Vec2>& pts, bool closed);
 
 // Fill (solid or gradient) and stroke, with the Component's effective opacity.

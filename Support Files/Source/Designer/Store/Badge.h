@@ -10,6 +10,9 @@
 namespace fz::store::badge {
 
 constexpr int kUiUps = 20, kPercent = 70, kNewsPoints = 1, kReportPoints = 10;
+// 250 on purpose: it takes at least a month and real effort. Opening every News post there is comes nowhere near it, it
+// takes a store with people in it (who have to be invited), and whoever came early has nothing ahead of the others.
+constexpr int kPoints = 250;
 
 // Votes are always other people's: one's own never count.
 struct Facts {
@@ -20,7 +23,7 @@ struct Facts {
     int news = 0;                                         // News posts opened
     int newsAll = 0;                                      // the same, also from before a reset
     int comments = 0, commentUps = 0, commentDowns = 0;
-    int reports = 0, points = 0;                          // reports that were right; bonus points
+    int reports = 0, points = 0;                          // reports that were right; points
     bool clean = true;                                    // no ban, no restriction, no name change waiting
 };
 struct Criterion {
@@ -30,8 +33,8 @@ struct Criterion {
 int Percent(int up, int down);                            // of the votes that are up; 0 without any
 // verified: store/verified.json (an empty object: the usual numbers).
 std::vector<Criterion> Check(const Facts& f, const Json& verified);
-std::string BonusRule();                                   // what gives points, and that nobody needs them
-std::string Bonus(const Facts& f);                        // the points and where they come from; not part of what it takes
+std::string PointsRule();                                  // what gives points
+std::string PointsFrom(const Facts& f);                   // the points and where they come from
 bool AllMet(const std::vector<Criterion>& c);
 std::string InWords(const std::vector<Criterion>& c);     // one line each
 bool Has(const Json& verified, const std::string& login);

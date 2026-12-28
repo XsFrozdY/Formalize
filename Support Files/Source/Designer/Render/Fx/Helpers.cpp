@@ -1,5 +1,6 @@
 // What the Effects share: noise, sampling, blending, blurs, stamps, outlines, colours.
 #include "Render/Fx/Fx.h"
+#include <map>
 
 namespace fz::fxr {
 
@@ -14,26 +15,35 @@ double Noise3(double x, double y, double z, int seed) {
     const double z1 = l(l(at(0, 0, 1), at(1, 0, 1), tx), l(at(0, 1, 1), at(1, 1, 1), tx), ty);
     return l(z0, z1, tz);
 }
-void Blend(float* d, P4 s, const std::string& mode) {
-    if (mode == "add") {
-        for (int k = 0; k < 3; ++k) { const float v = k == 0 ? s.r : k == 1 ? s.g : s.b; d[k] = std::min(1.f, d[k] + v); }
-        d[3] = std::min(1.f, std::max(d[3], std::max(d[0], std::max(d[1], d[2]))));
-    } else if (mode == "screen") {
-        d[0] = d[0] + s.r - d[0] * s.r; d[1] = d[1] + s.g - d[1] * s.g; d[2] = d[2] + s.b - d[2] * s.b;
-        d[3] = std::max(d[3], std::max(d[0], std::max(d[1], d[2])));
-    } else if (mode == "sub") {
-        d[0] = std::max(0.f, d[0] - s.r * d[3]); d[1] = std::max(0.f, d[1] - s.g * d[3]); d[2] = std::max(0.f, d[2] - s.b * d[3]);
-    } else if (mode == "mul") {
-        // white leaves things as they are; outside the Component it darkens the page
-        for (int k = 0; k < 3; ++k) { const float v = k == 0 ? s.r : k == 1 ? s.g : s.b; d[k] *= 1 - s.a + v; }
-        const float dark = s.a - (s.r + s.g + s.b) / 3;
-        d[3] = std::min(1.f, d[3] + std::max(0.f, dark) * (1 - d[3]));
-    } else {
-        if (mode == "key") { if (s.a < 0.5f) return; const float k = 1 / s.a; s = { s.r * k, s.g * k, s.b * k, 1 }; }
-        const float q = 1 - s.a;
-        d[0] = s.r + d[0] * q; d[1] = s.g + d[1] * q; d[2] = s.b + d[2] * q; d[3] = s.a + d[3] * q;
-    }
+namespace {
+// One way of laying a colour over what is there each; the loops below are made for each of them.
+struct Add { void operator()(float* d, const P4& s) const {
+    d[0] = std::min(1.f, d[0] + s.r); d[1] = std::min(1.f, d[1] + s.g); d[2] = std::min(1.f, d[2] + s.b);
+    d[3] = std::min(1.f, std::max(d[3], std::max(d[0], std::max(d[1], d[2]))));
+} };
+struct Screen { void operator()(float* d, const P4& s) const {
+    d[0] = d[0] + s.r - d[0] * s.r; d[1] = d[1] + s.g - d[1] * s.g; d[2] = d[2] + s.b - d[2] * s.b;
+    d[3] = std::max(d[3], std::max(d[0], std::max(d[1], d[2])));
+} };
+struct Sub { void operator()(float* d, const P4& s) const {
+    d[0] = std::max(0.f, d[0] - s.r * d[3]); d[1] = std::max(0.f, d[1] - s.g * d[3]); d[2] = std::max(0.f, d[2] - s.b * d[3]);
+} };
+struct Mul { void operator()(float* d, const P4& s) const {   // white leaves things as they are; outside the Component it darkens the page
+    d[0] *= 1 - s.a + s.r; d[1] *= 1 - s.a + s.g; d[2] *= 1 - s.a + s.b;
+    const float dark = s.a - (s.r + s.g + s.b) / 3;
+    d[3] = std::min(1.f, d[3] + std::max(0.f, dark) * (1 - d[3]));
+} };
+struct Over { void operator()(float* d, const P4& s) const {
+    const float q = 1 - s.a;
+    d[0] = s.r + d[0] * q; d[1] = s.g + d[1] * q; d[2] = s.b + d[2] * q; d[3] = s.a + d[3] * q;
+} };
+struct Keyed { void operator()(float* d, const P4& s) const { if (s.a < 0.5f) return; const float k = 1 / s.a; Over()(d, { s.r * k, s.g * k, s.b * k, 1 }); } };
+template <class F> void With(const std::string& mode, F f) {
+    if (mode == "add") f(Add()); else if (mode == "screen") f(Screen()); else if (mode == "sub") f(Sub());
+    else if (mode == "mul") f(Mul()); else if (mode == "key") f(Keyed()); else f(Over());
 }
+} // namespace
+void Blend(float* d, P4 s, const std::string& mode) { With(mode, [&](auto lay) { lay(d, s); }); }
 void BoxPass(Img& i, double radius, bool horizontal, bool edge) {
     const int n = horizontal ? i.w : i.h, lines = horizontal ? i.h : i.w;
     const double rad = std::min(radius, n * 1.0);
@@ -79,20 +89,41 @@ void Capsule(Img& i, Vec2 a, Vec2 b, double r0, double r1, double soft, Color c0
     const int x0 = std::max(0, (int)std::floor(std::min(a.x, b.x) - big)), x1 = std::min(i.w - 1, (int)std::ceil(std::max(a.x, b.x) + big));
     const int y0 = std::max(0, (int)std::floor(std::min(a.y, b.y) - big)), y1 = std::min(i.h - 1, (int)std::ceil(std::max(a.y, b.y) + big));
     const Vec2 ab = b - a;
+    if (ab.IsZero()) {   // a dot: the same all round, so each line only goes as far as it reaches
+        const double reach2 = (r0 + 0.5) * (r0 + 0.5), edge = std::max(1.0, r0 * soft), most = r0 < 0.5 ? r0 * 2 : 1;
+        const Color c = c0.Mix(c1, 0.f);
+        With(mode, [&](auto lay) {
+            for (int y = y0; y <= y1; ++y) {
+                const double dy = y - a.y, left = reach2 - dy * dy;
+                if (left <= 0) continue;
+                const double half = std::sqrt(left);
+                float* d = i.At(0, y);
+                for (int x = std::max(x0, (int)std::floor(a.x - half)), e = std::min(x1, (int)std::ceil(a.x + half)); x <= e; ++x) {
+                    const double dx = x - a.x, cover = most * std::clamp((r0 + 0.5 - std::sqrt(dx * dx + dy * dy)) / edge, 0.0, 1.0);
+                    if (cover <= 0) continue;
+                    const float al = Sat(cover * alpha * c.a);
+                    lay(d + (size_t)x * 4, P4{ c.r * al, c.g * al, c.b * al, al });
+                }
+            }
+        });
+        return;
+    }
     const double l2 = std::max(1e-9, ab.Len2());
-    for (int y = y0; y <= y1; ++y)
-        for (int x = x0; x <= x1; ++x) {
-            const Vec2 p{ (double)x, (double)y };
-            const double t = std::clamp(Dot(p - a, ab) / l2, 0.0, 1.0);
-            const double r = r0 + (r1 - r0) * t, d = Dist(p, a + ab * t);
-            if (d > r + 1) continue;
-            const double edge = std::max(1.0, r * soft);
-            const double cover = (r < 0.5 ? r * 2 : 1) * std::clamp((r + 0.5 - d) / edge, 0.0, 1.0);
-            if (cover <= 0) continue;
-            const Color c = c0.Mix(c1, (float)t);
-            const float al = Sat(cover * alpha * c.a);
-            Blend(i.At(x, y), { c.r * al, c.g * al, c.b * al, al }, mode);
-        }
+    With(mode, [&](auto lay) {
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const Vec2 p{ (double)x, (double)y };
+                const double t = std::clamp(Dot(p - a, ab) / l2, 0.0, 1.0);
+                const double r = r0 + (r1 - r0) * t, d = Dist(p, a + ab * t);
+                if (d > r + 1) continue;
+                const double edge = std::max(1.0, r * soft);
+                const double cover = (r < 0.5 ? r * 2 : 1) * std::clamp((r + 0.5 - d) / edge, 0.0, 1.0);
+                if (cover <= 0) continue;
+                const Color c = c0.Mix(c1, (float)t);
+                const float al = Sat(cover * alpha * c.a);
+                lay(i.At(x, y), P4{ c.r * al, c.g * al, c.b * al, al });
+            }
+    });
 }
 bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw);
 Vec2 Fx::Moved::To(Vec2 p) const { return on ? mid + by + Rotate((p - mid) * z, {}, turn) : p; }
@@ -123,21 +154,41 @@ Img Graphic(const Node* fx, bool tinted) {
         b = { b.l - line, b.t - line, b.r + line, b.b + line };
         const Shape drawn = tinted ? Tintable(*c->shape) : *c->shape;
         const double z = 64 / std::max({ 1.0, b.W(), b.H() });
+        // the same shape is the same picture: made once
+        std::string key;
+        const auto add = [&key](const void* p, size_t n) { key.append((const char*)p, n); };
+        for (const PathPoint& q : drawn.points) { const double v[] = { q.p.x, q.p.y, q.in.x, q.in.y, q.out.x, q.out.y }; add(v, sizeof v); }
+        for (const GradientStop& q : drawn.gradient.stops) { const double v[] = { q.offset, q.color.r, q.color.g, q.color.b, q.color.a, q.opacity }; add(v, sizeof v); }
+        const double rest[] = { (double)drawn.points.size(), (double)drawn.closed, (double)drawn.fillOn, drawn.fill.r, drawn.fill.g, drawn.fill.b, drawn.fill.a, (double)drawn.gradient.type,
+                                drawn.gradient.from.x, drawn.gradient.from.y, drawn.gradient.to.x, drawn.gradient.to.y, (double)drawn.strokeOn, drawn.stroke.r, drawn.stroke.g, drawn.stroke.b,
+                                drawn.stroke.a, drawn.strokeWidth, (double)drawn.cap };
+        add(rest, sizeof rest);
+        static std::map<std::string, Img> known;
+        if (const auto it = known.find(key); it != known.end()) return it->second;
         Img g(std::max(2, (int)std::ceil(b.W() * z) + 2), std::max(2, (int)std::ceil(b.H() * z) + 2));
         const Shape* s = &drawn;
-        if (Paint(g, z, { b.l - 1 / z, b.t - 1 / z }, [s](Gfx& pg) { DrawShape(pg, *s, 1.f); })) return g;
+        if (Paint(g, z, { b.l - 1 / z, b.t - 1 / z }, [s](Gfx& pg) { DrawShape(pg, *s, 1.f); })) {
+            if (known.size() > 100) known.clear();
+            return known[key] = g;
+        }
     }
     return {};
 }
 void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint) {
     const double z = g.w / std::max(0.8, 2 * r), far_ = std::hypot(g.w, g.h) / z / 2 + 1;
-    for (int y = std::max(0, (int)(p.y - far_)); y <= std::min(i.h - 1, (int)(p.y + far_)); ++y)
-        for (int x = std::max(0, (int)(p.x - far_)); x <= std::min(i.w - 1, (int)(p.x + far_)); ++x) {
-            const Vec2 q = Rotate({ (double)x, (double)y }, p, -turn) - p;
-            const P4 v = Sample(g, q.x * z + g.w / 2.0, q.y * z + g.h / 2.0);
-            const float a = Sat(alpha);
-            if (v.a > 0) Blend(i.At(x, y), tint ? P4{ tint->r * v.r * a, tint->g * v.g * a, tint->b * v.b * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a }, mode);
-        }
+    const float a = Sat(alpha);
+    const double sn = std::sin(-turn), cs = std::cos(-turn);
+    With(mode, [&](auto lay) {
+        for (int y = std::max(0, (int)(p.y - far_)); y <= std::min(i.h - 1, (int)(p.y + far_)); ++y)
+            for (int x = std::max(0, (int)(p.x - far_)); x <= std::min(i.w - 1, (int)(p.x + far_)); ++x) {
+                const Vec2 to = Vec2{ (double)x, (double)y } - p;
+                const Vec2 q = Vec2{ p.x + to.x * cs - to.y * sn, p.y + to.x * sn + to.y * cs } - p;   // (Rotate, its sine taken once)
+                const double gx = q.x * z + g.w / 2.0, gy = q.y * z + g.h / 2.0;
+                if (gx < -1 || gy < -1 || gx > g.w || gy > g.h) continue;
+                const P4 v = Sample(g, gx, gy);
+                if (v.a > 0) lay(i.At(x, y), tint ? P4{ tint->r * v.r * a, tint->g * v.g * a, tint->b * v.b * a, v.a * a } : P4{ v.r * a, v.g * a, v.b * a, v.a * a });
+            }
+    });
 }
 void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode) {
     if (kind == "soft") { Capsule(i, p, p, r, r, 1, c, c, alpha, mode); return; }
@@ -145,11 +196,12 @@ void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double t
     if (kind == "circle") { Capsule(i, p, p, r, r, 0, c, c, alpha, mode); return; }
     const int x0 = std::max(0, (int)(p.x - r * 1.5)), x1 = std::min(i.w - 1, (int)(p.x + r * 1.5) + 1);
     const int y0 = std::max(0, (int)(p.y - r * 1.5)), y1 = std::min(i.h - 1, (int)(p.y + r * 1.5) + 1);
+    const bool square = kind == "square";
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
             const Vec2 q = Rotate({ (double)x, (double)y }, p, -turn) - p;
             double in;
-            if (kind == "square") in = r + 0.5 - std::max(std::fabs(q.x), std::fabs(q.y));
+            if (square) in = r + 0.5 - std::max(std::fabs(q.x), std::fabs(q.y));
             else {   // a five-pointed star
                 const double a = Fract((std::atan2(q.x, -q.y) / (2 * kPi)) * 5 + 0.5) - 0.5;
                 in = (r * (1 - 1.1 * std::fabs(a)) + 0.5 - q.Len());

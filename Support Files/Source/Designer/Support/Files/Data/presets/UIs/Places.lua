@@ -13,28 +13,6 @@ end
 function at_place(p, layout, x, y, scale, shown)
     p[3]["make.at." .. layout] = ("%s;%s;%s;%s"):format(x and num(x) or "", y and num(y) or "", scale and num(scale) or "", shown == nil and "" or shown and "1" or "0")
 end
-function places_vertical(at)
-    for l, two in pairs({ Blizzard = true, ["Stacked Narrow"] = false, ["Stacked Wide"] = true }) do
-        local bars = two and { { 36, 1632 }, { 544, 1632 }, { 36, 1576 }, { 544, 1576 } } or { { 290, 1632 }, { 290, 1576 }, { 290, 1520 }, { 290, 1464 } }
-        for i, q in ipairs(bars) do at("Action Bar " .. i, l, q[1], q[2], 100) end
-        local top = l == "Blizzard"
-        at("Player Frame", l, 8, top and 8 or 1290, 96); at("Target Frame", l, top and 330 or 784, top and 8 or 1290, 96)
-        at("Pet Frame", l, 8, top and 131 or 1242, 100); at("Target of Target", l, top and 440 or 882, top and 112 or 1242, 100)
-        at("Party Frames", l, 8, top and 181 or 2, 100); at("Raid Frames", l, 120, top and 440 or 290, top and 78 or 88)
-        at("Buffs", l, top and 590 or 590, top and 270 or 8, top and 85 or 100); at("Debuffs", l, 356, top and 270 or 8, top and 85 or 100)
-        at("Stance Bar", l, 8, two and 1530 or 1470, 80); at("Pet Bar", l, 8, two and 1494 or 1512, 80)
-        at("Threat", l, two and 380 or 798, two and 1534 or 1470, 85); at("Reputation Bar", l, 300, two and 1476 or 1444, 95)
-    end
-    at("Chat", "*", 2, 1692, 100); at("Meter", "*", 704, 1692, 100); at("Micro Menu", "*", 380, 1866, 97); at("Bag Bar", "*", 380, 1808, 97)
-    at("Mini Map", "*", 824, 6, 100); at("Quest Tracker", "*", 806, 290, 100)
-    for i, x in pairs({ [5] = 1023, [6] = 967, [7] = 3, [8] = 59 }) do at("Action Bar " .. i, "*", x, i > 6 and 480 or 290, 100) end
-    at("Focus Frame", "*", 8, 1160, 100); at("Focus Target", "*", 8, 1110, 100)
-    at("Boss Frames", "*", 584, 504, 100); at("Arena Frames", "*", 584, 504, 100)
-    at("Info Strip", "*", 380, 1760, 72); at("Durability", "*", 380, 1696, 75); at("Cooldown Tracker", "*", 381, 1734, 60)
-    at("Totem Bar", "*", 540, 1696, 80); at("Combo Points", "*", 440, 1390, 100); at("Swing Timer", "*", 430, 1418, 100)
-    at("Raid Cooldowns", "*", 8, 985, 85); at("Diminishing Returns", "*", 440, 1316, 100); at("Raid Tools", "*", 390, 1240, 100)
-    at("Procs", "*", 950, 1040, 60); at("Floating Text", "*", 836, 1040, 70); at("Flight Progress", "*", 390, 1280, 100); at("Crafting Progress", "*", 390, 1296, 100); at("Name Plates", "*", 430, 620, 100)
-end
 function places_small(at)
     local function set(l, t) for n, q in pairs(t) do at(n, l, q[1], q[2], q[3], q[4]) end end
     set("*", { ["Action Bar 5"] = { 1230, 200, 80, false }, ["Action Bar 6"] = { 1180, 200, 80, false }, ["Action Bar 7"] = { 4, 200, 80, false }, ["Action Bar 8"] = { 50, 200, 80, false },

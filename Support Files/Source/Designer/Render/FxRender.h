@@ -37,8 +37,11 @@ struct Scene {
 
 // The Effects that show on a Component, in the order they work.
 std::vector<const Node*> Active(const Node* comp);
+// Those of them that play at this moment (Scene::acts and Scene::only).
+std::vector<const Node*> Playing(const Node* comp, const Scene& s);
 // True when something about them moves by itself (the canvas then keeps repainting).
 bool Moves(const Node* comp);
+bool MovesByItself(const Node* fx);
 // Draws the Component with its Effects. `bar`: it has a background and a fill (effect.on chooses).
 void Draw(Gfx& g, const Node* comp, bool bar, const Scene& s);
 // The same without a canvas (the export's pictures): scene.draw's part 0 with `list` worked on it, in a
@@ -49,11 +52,10 @@ double PadOf(const Node* comp, const std::vector<const Node*>& list, const Rect&
 // Unbound Flash / Fade: the colour that lies over the whole screen now (alpha 0 = nothing).
 Color ScreenTint(const Node* fx, double ms);
 
+// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
+Shape Tintable(const Shape& s);
+void FreeSheets();   // the surfaces Effects are drawn on (before Direct2D ends)
 // Places spread evenly inside a shape, as shares of `box` (particles are born there; the export sends the same ones).
-// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
-Shape Tintable(const Shape& s);
-// A graphic that takes a colour: white; a dark outline stays dark (as in the game: colour times picture).
-Shape Tintable(const Shape& s);
 std::vector<Vec2> InsidePoints(const Shape* s, const Rect& box);
 
 // One Effect on a picture (the self-test runs every kind through this). `pad` = design px of empty

@@ -152,13 +152,20 @@ void AddTalkSteps() {
         store::badge::Facts f = facts();
         want(f.uis, 1, "UIs"); want(f.widgets, 5, "Widgets"); want(f.widgetUps, 50, "Widget upvotes"); want(f.widgetDowns, 15, "Widget downvotes"); want(f.ups, 145, "upvotes");
         want(f.comments, 25, "comments"); want(f.commentUps, 75, "comment upvotes"); want(f.member, 84, "days a user"); want(f.points, 250, "points");
-        {   // reports are a bonus: without one the list is just as complete, and no line asks for any
-            store::badge::Facts none = f;
-            none.reports = 0; none.points = none.news;
-            const auto l = store::badge::Check(none, Json::Object());
-            if (!store::badge::AllMet(l)) sums += "a report is still needed: " + store::badge::InWords(l) + "; ";
-            for (auto& c : l) if (c.text.find("report") != std::string::npos || c.text.find("bonus") != std::string::npos) sums += "asked for: " + c.text + "; ";
-            if (f.points - none.points != 20 || store::badge::Bonus(f).find("2 reports") == std::string::npos) sums += "reports give no bonus; ";
+        {   // 250 points and not one less, and the News alone doesn't get there
+            store::badge::Facts less = f;
+            less.points = 249;
+            const auto l = store::badge::Check(less, Json::Object());
+            if (store::badge::AllMet(l)) sums += "249 points are enough; ";
+            if (store::badge::InWords(l).find("[ ] 250 points (249 of 250)") == std::string::npos) sums += "the 250 points aren't shown: " + store::badge::InWords(l) + "; ";
+            std::string text;
+            Json posts;
+            paths::ReadFile(paths::Support(L"Data\\posts\\index.json"), text);
+            Json::Parse(text, posts);
+            int news = 0;
+            for (size_t at = 0; (at = text.find("\"news-", at)) != std::string::npos; ++at) ++news;
+            if (!news || news * store::badge::kNewsPoints >= store::badge::kPoints) sums += "opening all " + std::to_string(news) + " News posts is enough; ";
+            if (store::badge::PointsFrom(f).find("2 reports") == std::string::npos) sums += "reports give no points; ";
         }
         const auto whole = store::badge::Check(f, Json::Object());
         if (!store::badge::AllMet(whole)) sums += "not the whole list: " + store::badge::InWords(whole) + "; ";

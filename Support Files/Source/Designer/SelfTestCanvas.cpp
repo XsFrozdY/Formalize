@@ -59,9 +59,9 @@ void AddCanvasSteps() {
         g_menuTestPick = "16:9";
         ClickHit(c, aspId);
         std::string asp = Labels();
-        bool resOk = res == "480p|720p|1080p|2K|1920 (upright)|4K|2560 (upright)|8K|16K|";
-        bool aspOk = asp == "4:3|5:4|3:2|1:1|16:10|16:9|17:9|21:9 (64:27)|21:9 (43:18)|24:10|32:10|32:9|48:9|48:10|9:16|10:16|3:4|";
-        Check(resOk && aspOk, "Resolutions 480p-16K and the 17 aspect ratios", res + " / " + asp);
+        bool resOk = res == "480p|720p|1080p|2K|4K|8K|16K|";
+        bool aspOk = asp == "4:3|5:4|3:2|1:1|16:10|16:9|17:9|21:9 (64:27)|21:9 (43:18)|24:10|32:10|32:9|48:9|48:10|";
+        Check(resOk && aspOk, "Resolutions 480p-16K and the 14 aspect ratios, none of them tall", res + " / " + asp);
 
         Node* hb = ByName("Health Bar");
         const std::string id = hb->id;

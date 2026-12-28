@@ -1,6 +1,9 @@
 #include "Render/ShapeGeo.h"
 #include "Core/Trace.h"
 #include <algorithm>
+#include <cstring>
+#include <map>
+#include <unordered_map>
 
 namespace fz {
 
@@ -40,14 +43,44 @@ ID2D1PathGeometry* BuildPolyline(const std::vector<Vec2>& pts, bool closed) {
     return geo;
 }
 
+namespace {
+using Ramps = std::unordered_map<std::string, ID2D1GradientStopCollection*>;
+std::map<ID2D1RenderTarget*, Ramps> g_ramps;
+
+void Release(Ramps& r) { for (auto& e : r) e.second->Release(); r.clear(); }
+
+// (the caller releases it)
+ID2D1GradientStopCollection* Ramp(ID2D1RenderTarget* rt, const std::vector<D2D1_GRADIENT_STOP>& stops) {
+    ID2D1GradientStopCollection* coll = nullptr;
+    const auto kept = g_ramps.find(rt);
+    if (kept == g_ramps.end()) { rt->CreateGradientStopCollection(stops.data(), (UINT32)stops.size(), &coll); return coll; }
+    const std::string key((const char*)stops.data(), stops.size() * sizeof(D2D1_GRADIENT_STOP));
+    if (const auto it = kept->second.find(key); it != kept->second.end()) { it->second->AddRef(); return it->second; }
+    rt->CreateGradientStopCollection(stops.data(), (UINT32)stops.size(), &coll);
+    if (!coll) return nullptr;
+    if (kept->second.size() >= 1000) Release(kept->second);   // (a fade makes a new one for every picture)
+    coll->AddRef();
+    kept->second[key] = coll;
+    return coll;
+}
+} // namespace
+
+void KeepRamps(ID2D1RenderTarget* rt) { FZ_TRACE(); if (rt) g_ramps[rt]; }
+void DropRamps(ID2D1RenderTarget* rt) {
+    FZ_TRACE();
+    const auto it = g_ramps.find(rt);
+    if (it == g_ramps.end()) return;
+    Release(it->second);
+    g_ramps.erase(it);
+}
+
 static ID2D1Brush* GradientBrush(ID2D1RenderTarget* rt, const Shape& s, float opacity) {
     FZ_TRACE();
     if (s.gradient.type == GradientType::None || s.gradient.stops.size() < 2) return nullptr;
     std::vector<D2D1_GRADIENT_STOP> stops;
     for (auto& st : s.gradient.stops)
         stops.push_back({ (float)std::clamp(st.offset, 0.0, 1.0), gfx::C(st.color, (float)st.opacity * opacity) });
-    ID2D1GradientStopCollection* coll = nullptr;
-    rt->CreateGradientStopCollection(stops.data(), (UINT32)stops.size(), &coll);
+    ID2D1GradientStopCollection* coll = Ramp(rt, stops);
     if (!coll) return nullptr;
     Rect b = s.Bounds();
     auto at = [&](Vec2 u) { return D2D1::Point2F((float)(b.l + u.x * b.W()), (float)(b.t + u.y * b.H())); };

@@ -1,5 +1,6 @@
 #include "Ui/Panel.h"
 #include "Tools/Modes.h"
+#include "Render/ShapeGeo.h"
 #include "Ui/Theme.h"
 #include "Ui/Cursors.h"
 #include "Ui/PopupMenu.h"
@@ -32,7 +33,7 @@ Panel::Panel(std::wstring title, std::string section, bool dock)
 
 Panel::~Panel() {
     FZ_TRACE();
-    SafeRelease(rt_);
+    DropTarget();
     if (editFont_) DeleteObject(editFont_);
     if (editBrush_) DeleteObject(editBrush_);
     if (hwnd_) DestroyWindow(hwnd_);
@@ -89,7 +90,15 @@ bool Panel::EnsureTarget() {
         return false;
     rt_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    KeepRamps(rt_);
     return true;
+}
+
+void Panel::DropTarget() {
+    FZ_TRACE();
+    TargetGone();
+    DropRamps(rt_);
+    SafeRelease(rt_);
 }
 
 void Panel::PaintHeader(Gfx& g) {
@@ -163,7 +172,7 @@ void Panel::Render() {
         g.runs = nullptr;
         words.Paint(g);
     }
-    if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) SafeRelease(rt_);
+    if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) DropTarget();
 }
 
 void Panel::UpdateTooltip(Vec2 p) {
@@ -288,7 +297,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DPICHANGED_AFTERPARENT:
     case WM_DPICHANGED:
         scale_ = GetDpiForWindow(hwnd_) / 96.f;
-        SafeRelease(rt_);
+        DropTarget();
         if (msg == WM_DPICHANGED) {
             RECT* s = (RECT*)lp;
             SetWindowPos(hwnd_, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);

@@ -2,6 +2,7 @@
 // the in-game screen bounds, pan / zoom and the active tool.
 #pragma once
 #include <functional>
+#include <unordered_map>
 #include "Core/FrameMeter.h"
 #include "Ui/Panel.h"
 #include "Tools/Tool.h"
@@ -57,6 +58,15 @@ public:
     std::vector<Node*> ComponentsIn(const Rect& world) const;
     Rect SelectionBounds() const;           // bounds of everything selected, world
     Rect NodeBounds(const Node* n) const;   // a holder covers its contents
+    ~CanvasPanel() override;
+protected:
+    void TargetGone() override;             // (what was made for it goes with it)
+private:
+    struct Still;                           // the page, grid and bounds as last drawn, for as long as nothing of them changes
+    Still* still_ = nullptr;
+    mutable std::unordered_map<const Node*, Rect> boxes_;   // while painting: every item's box is asked for many times
+    bool painting_ = false;
+public:
     // Draws the design fitted into w x h (thumbnails, --thumbnail), in Preview mode.
     void RenderPreview(Gfx& g, double w, double h);
 
@@ -86,11 +96,24 @@ private:
     void DrawBounds(Gfx& g);
     void DrawGuides(Gfx& g, const Rect& view);      // the recommended sizes left of the page (Ui/SizeGuides.h)
     void DrawBackground(Gfx& g, const Rect& c);
+    void PaintBackground(Gfx& g, const Rect& c);
     Rect PageOnScreen() const;
     int row_ = -1;                                  // DrawPart: only this row of a list's template bar
     int member_ = 0;    // which one of a group is being drawn (Preview)
     bool outsideOnly_ = false;                      // DrawDesign: only what is beside the page
-    void DrawDesign(Gfx& g);
+    void DrawDesign(Gfx& g);                        // Ui/DesignLayers.cpp
+    struct Piece;                                   // one Component of the picture being drawn
+    struct Layers;                                  // what rests from picture to picture, drawn already
+    Layers* layers_ = nullptr;
+    uint64_t GroundPrint() const;                   // a number for the background as it is kept now (0: it isn't)
+    void DropLayers();
+    void FreeLayers();
+    void DrawPiece(Gfx& g, const Piece& p, double ms, const D2D1_MATRIX_3X2_F& view);
+    void DrawInLayers(Gfx& g, std::vector<Piece>& all, double ms, const D2D1_MATRIX_3X2_F& view);
+    Rect Covers(const Piece& p, double ms) const;   // where it may draw (design px)
+    uint64_t PrintOf(const Piece& p, double ms) const;
+    static void DrawMarks(Gfx& g, const Node* n, double ms, float a);
+    static double PreviewShare(const Node* bar, double ms);
     void DrawText(Gfx& g, const Node* n, float alpha);
     // One Component in design px. part: 0 = all, 1 = a bar's background, 2 = its fill and line.
     void DrawPart(Gfx& g, const Node* n, int part, double ms, float alpha);

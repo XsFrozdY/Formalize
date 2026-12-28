@@ -1,5 +1,7 @@
 #include "Render/Fx/Fx.h"
 #include "Anim/Happening.h"
+#include <array>
+#include <list>
 #include <map>
 
 namespace fz::fxr {
@@ -96,36 +98,87 @@ anim::Pose Inverse(const anim::Pose& p) {
     return r;
 }
 
-// Draws with Direct2D into a fresh picture; the drawing works in design px.
+// What effects are drawn on, kept by size: the same Components ask for the same sizes for every picture.
+struct Sheet { int w = 0, h = 0; IWICBitmap* bmp = nullptr; ID2D1RenderTarget* rt = nullptr; bool busy = false; unsigned long long used = 0; };
+std::list<Sheet> g_sheets;
+unsigned long long g_sheetTurn = 0;
+constexpr size_t kSheetPixels = 6000000;   // all of them together
+
+Sheet* SheetOf(int w, int h) {
+    size_t all = (size_t)w * h;
+    for (Sheet& s : g_sheets) {
+        if (!s.busy && s.w == w && s.h == h) { s.used = ++g_sheetTurn; return &s; }
+        all += (size_t)s.w * s.h;
+    }
+    while (all > kSheetPixels) {   // the one not asked for the longest makes room
+        auto old = g_sheets.end();
+        for (auto it = g_sheets.begin(); it != g_sheets.end(); ++it) if (!it->busy && (old == g_sheets.end() || it->used < old->used)) old = it;
+        if (old == g_sheets.end()) break;
+        all -= (size_t)old->w * old->h;
+        DropRamps(old->rt);
+        SafeRelease(old->rt);
+        SafeRelease(old->bmp);
+        g_sheets.erase(old);
+    }
+    Sheet s;
+    s.w = w; s.h = h;
+    if (!gfx::Wic() || FAILED(gfx::Wic()->CreateBitmap((UINT)w, (UINT)h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &s.bmp))) return nullptr;
+    const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+    if (FAILED(gfx::Factory()->CreateWicBitmapRenderTarget(s.bmp, props, &s.rt))) { SafeRelease(s.bmp); return nullptr; }
+    KeepRamps(s.rt);
+    s.used = ++g_sheetTurn;
+    g_sheets.push_back(s);
+    return &g_sheets.back();
+}
 } // namespace
 
+// Draws with Direct2D into a picture; the drawing works in design px.
+
 bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw) {
-    IWICBitmap* bmp = nullptr;
-    if (!gfx::Wic() || FAILED(gfx::Wic()->CreateBitmap((UINT)out.w, (UINT)out.h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return false;
-    ID2D1RenderTarget* rt = nullptr;
-    const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
-    bool ok = SUCCEEDED(gfx::Factory()->CreateWicBitmapRenderTarget(bmp, props, &rt));
-    if (ok) {
-        {
-            Gfx g(rt);
-            rt->BeginDraw();
-            rt->Clear(D2D1::ColorF(0, 0, 0, 0));
-            rt->SetTransform(D2D1::Matrix3x2F::Translation((float)-origin.x, (float)-origin.y) * D2D1::Matrix3x2F::Scale((float)s, (float)s));
-            draw(g);
-            ok = SUCCEEDED(rt->EndDraw());
-        }
-        rt->Release();
+    Sheet* sh = SheetOf(out.w, out.h);
+    if (!sh) return false;
+    ID2D1RenderTarget* rt = sh->rt;
+    sh->busy = true;   // (what is drawn may need a picture of the same size itself)
+    bool ok;
+    {
+        Gfx g(rt);
+        rt->BeginDraw();
+        rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+        rt->SetTransform(D2D1::Matrix3x2F::Translation((float)-origin.x, (float)-origin.y) * D2D1::Matrix3x2F::Scale((float)s, (float)s));
+        draw(g);
+        ok = SUCCEEDED(rt->EndDraw());
     }
+    sh->busy = false;
     if (ok) {
-        const UINT stride = (UINT)out.w * 4;
-        std::vector<BYTE> raw((size_t)stride * out.h);
-        ok = SUCCEEDED(bmp->CopyPixels(nullptr, stride, (UINT)raw.size(), raw.data()));
-        for (size_t k = 0; ok && k + 3 < raw.size(); k += 4) {
-            out.px[k] = raw[k + 2] / 255.f; out.px[k + 1] = raw[k + 1] / 255.f; out.px[k + 2] = raw[k] / 255.f; out.px[k + 3] = raw[k + 3] / 255.f;
+        static const std::array<float, 256> part = [] { std::array<float, 256> t{}; for (int k = 0; k < 256; ++k) t[(size_t)k] = k / 255.f; return t; }();
+        IWICBitmapLock* lock = nullptr;
+        const WICRect all{ 0, 0, out.w, out.h };
+        UINT stride = 0, bytes = 0;
+        BYTE* raw = nullptr;
+        ok = SUCCEEDED(sh->bmp->Lock(&all, WICBitmapLockRead, &lock)) && SUCCEEDED(lock->GetStride(&stride)) && SUCCEEDED(lock->GetDataPointer(&bytes, &raw));
+        for (int y = 0; ok && y < out.h; ++y) {
+            const BYTE* q = raw + (size_t)y * stride;
+            float* d = out.At(0, y);
+            for (int x = 0; x < out.w; ++x, q += 4, d += 4) {
+                if (!(q[0] | q[1] | q[2] | q[3])) { d[0] = d[1] = d[2] = d[3] = 0; continue; }
+                d[0] = part[q[2]]; d[1] = part[q[1]]; d[2] = part[q[0]]; d[3] = part[q[3]];
+            }
         }
+        SafeRelease(lock);
     }
-    bmp->Release();
+    if (!ok) FreeSheets();
     return ok;
+}
+
+void FreeSheets() {
+    FZ_TRACE();
+    for (auto it = g_sheets.begin(); it != g_sheets.end();) {
+        if (it->busy) { ++it; continue; }
+        DropRamps(it->rt);
+        SafeRelease(it->rt);
+        SafeRelease(it->bmp);
+        it = g_sheets.erase(it);
+    }
 }
 
 namespace {
@@ -181,16 +234,29 @@ std::vector<const Node*> Active(const Node* comp) {
 }
 
 bool Moves(const Node* comp) {
-    for (const Node* fx : Active(comp)) {
+    for (const Node* fx : Active(comp)) if (MovesByItself(fx)) return true;
+    return false;
+}
+
+std::vector<const Node*> Playing(const Node* comp, const Scene& sc) {
+    std::vector<const Node*> all = Active(comp);
+    const happening::Acting acting(sc.acts);
+    all.erase(std::remove_if(all.begin(), all.end(), [&](const Node* fx) {
+        if (sc.only && !sc.only(fx)) return true;
+        const std::string k = KindOf(fx);   // (particles look at the moment each one is born)
+        return sc.acts && k != "particles" && k != "burst" && k != "sparks" && !happening::Plays(fx, sc.ms);
+    }), all.end());
+    return all;
+}
+
+bool MovesByItself(const Node* fx) {
         const std::string k = KindOf(fx);
         if (anim::HasOwnKeys(fx)) return true;
         for (const char* m : { "wave", "displace", "ripple", "noise", "fractal", "gen.stroke", "beam", "lightning", "particles", "burst", "trail", "rain", "sparks", "wipe",
                                "dissolve", "iris", "blinds", "pulse", "flash", "fade", "spin", "shine", "echo", "time.trails" })
             if (k == m) return true;
         if (k == "twirl" && fxp::Num(fx, "fx.turn", 0) > 0) return true;
-        if (k == "huesat" && std::fabs(fxp::Num(fx, "fx.cycle", 0)) > 1e-6) return true;
-    }
-    return false;
+        return k == "huesat" && std::fabs(fxp::Num(fx, "fx.cycle", 0)) > 1e-6;
 }
 
 Color ScreenTint(const Node* fx, double ms) {
@@ -336,14 +402,9 @@ bool Compose(Img& out, const Node* comp, const std::vector<const Node*>& list, c
 
 void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
     FZ_TRACE();
-    std::vector<const Node*> all = Active(comp);
+    const std::vector<const Node*> all = Playing(comp, sc);
     double ms = sc.ms;
     const happening::Acting acting(sc.acts);
-    all.erase(std::remove_if(all.begin(), all.end(), [&](const Node* fx) {
-        if (sc.only && !sc.only(fx)) return true;
-        const std::string k = KindOf(fx);   // (particles look at the moment each one is born)
-        return sc.acts && k != "particles" && k != "burst" && k != "sparks" && !happening::Plays(fx, ms);
-    }), all.end());
     for (const Node* fx : all) if (KindOf(fx) == "posterizetime") { const double f = 1000 / std::max(0.5, fxp::Num(fx, "fx.fps", ms)); ms = std::floor(ms / f) * f; }
 
     // Which Effects work on which part of a bar: its fill (unless chosen otherwise), its background, or all of it.

@@ -9,7 +9,7 @@
 namespace fz {
 
 struct ScreenSpec {
-    int res = 1080;                  // screen height: 480, 720, 1080, 1440, 1920 and 2560 (upright), 2160, 4320, 8640
+    int res = 1080;                  // screen height: 480, 720, 1080, 1440, 2160, 4320, 8640
     std::string aspect = "16:9";
     int width = 1920, height = 1080;
     void Recalc();                   // width = height x aspect, rounded to even

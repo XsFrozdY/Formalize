@@ -22,7 +22,7 @@ struct SelfTestAccess {
     static double& LeftW(MainWindow& w) { return w.leftW_; }
     static void PanelMoved(MainWindow& w, Panel* p, POINT c) { w.PanelMoved(p, c); }
     static void RestoreFloating(MainWindow& w) { w.RestoreFloating(); }
-    static void Unpaced(Panel& p) { Panel::unpaced = true; SafeRelease(p.rt_); }   // its next paint makes a target that doesn't wait for the screen
+    static void Unpaced(Panel& p) { Panel::unpaced = true; p.DropTarget(); }   // its next paint makes a target that doesn't wait for the screen
     static std::wstring Frames(StatusPanel& s) { return s.frames_; }
     static HWND EditBox(Panel& p) { return p.edit_; }
     static std::vector<std::string>& Clip(App& a) { return a.clipboard_; }

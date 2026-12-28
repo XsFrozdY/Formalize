@@ -1,0 +1,2420 @@
+@file Addon/Anim.lua|changed|50|11
+@@ 109|109
+         v("anchorx", 50) / 100, v("anchory", 50) / 100
+ end
+ 
++-- The same of something others hang on: only what they take over of it (take: m, s, t, f), with the opacity it is set to.
++local function Taken(g, ms)
++    local x, y, s, r, a, ax, ay = A.Pose(g.anim, ms)
++    local take = g.take
++    if take then
++        if not take:find("m", 1, true) then x, y = 0, 0 end
++        if not take:find("s", 1, true) then s = 1 end
++        if not take:find("t", 1, true) then r = 0 end
++        a = take:find("f", 1, true) and a * (tonumber(g.set) or 1) or 1
++    end
++    return x, y, s, r, a, ax, ay
++end
++
+ -- True once a "once" or "continuous" timeline is past its last key (it then holds its end).
+ -- How long one run of a timeline is.
+ local function Length(anim)
+@@ 144|131
+ end
+ 
+ local function Over(e, ms)
++    for _, g in ipairs(e.links or {}) do if not Finished(g.anim, ms) then return false end end
+     for _, g in ipairs(e.groups or {}) do if not Finished(g.anim, ms) then return false end end
+     return Finished(e.own, ms) and Finished(e.parent, ms)
+ end
+@@ 252|238
+     end)
+ end
+ 
++-- Placing a frame makes the game lay out everything in it again: one that is there already is left alone. (The frame
++-- itself is asked, since others place layers too; what it answered right after placing is what it is compared with.)
++local function Place(e, f, scale, x, y)
++    if e.ps == scale and e.px == x and e.py == y and f.GetPoint and f:GetNumPoints() == 1 and f:GetScale() == e.gs then
++        local _, _, _, gx, gy = f:GetPoint(1)
++        if not (issecretvalue and (issecretvalue(gx) or issecretvalue(gy))) and gx == e.gx and gy == e.gy then return end
++    end
++    f:SetScale(scale)
++    f:ClearAllPoints()
++    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", x, y)
++    e.ps, e.px, e.py = scale, x, y
++    if f.GetPoint and f.GetScale and f.GetNumPoints then
++        local _, _, _, gx, gy = f:GetPoint(1)
++        e.gs, e.gx, e.gy = f:GetScale(), gx, gy
++    else e.ps = nil end
++end
++
+ -- Places one animated layer frame for time ms (fxms: its Effects' own time, when its timeline waits).
+ local function Apply(e, ms, fxms)
+     fxms = fxms or ms
+@@ 345|314
+         local plays = not e.still and (not S.Motion or S.Motion.Effects()) and e.frame:IsVisible()
+         S.FxPlay.Step(e.frame, fxms, plays and function(fx) return FxOn(fx, true, e.unit) end or nil, e.own and function() return A.LocalTime(e.own, ms) end or nil)
+     end
+>    -- first what it hangs on itself; then the parent's animation: about the parent's anchor, then its offset
+<    -- the parent's animation: about the parent's anchor, then its offset
+>    -- (then the same for what its Widget hangs on, and the Window and the UI it sits in, each about its own box)
+<    -- (then the same for the Window and the UI it sits in, each about its own box)
+>    local links = e.links and #e.links or 0
+<    for k = e.parent and 0 or 1, e.groups and #e.groups or 0 do
+>    for k = -links, e.groups and #e.groups or 0 do   -- (-links .. -1: its own, 0: the parent, 1 on: the groups)
+<        local g = k > 0 and e.groups[k]
+>        if k ~= 0 or e.parent then
+<        local ox, oy, s, r, a, ax, ay = A.Pose(g and g.anim or e.parent, ms)
++        local g = k > 0 and e.groups[k] or k < 0 and e.links[k + links + 1] or nil
++        local ox, oy, s, r, a, ax, ay
++        if g then ox, oy, s, r, a, ax, ay = Taken(g, ms) else ox, oy, s, r, a, ax, ay = A.Pose(e.parent, ms) end
+         local px, py = e.pw * ax, e.ph * ay
+>        if g then   -- (seen from the first member of a group: the others stand further on)
+<        if g then px, py = (g.x or 0) + (g.w or 0) * ax, (g.y or 0) + (g.h or 0) * ay end
++            local f = k > 0 and e.holder   -- (its own part stands in the same member)
++            px = (g.x or 0) + (g.w or 0) * ax - (f and tonumber(f.FormalizeCellX) or 0)
++            py = (g.y or 0) + (g.h or 0) * ay - (f and tonumber(f.FormalizeCellY) or 0)
++        end
+         local rad = math.rad(r)
+         local dx, dy = (cx - px) * s, (cy - py) * s
+         cx = px + dx * math.cos(rad) - dy * math.sin(rad) + ox
+         cy = py + dx * math.sin(rad) + dy * math.cos(rad) + oy
+         scale, rot, alpha = scale * s, rot + r, alpha * a
++        end
+     end
+     -- what the player changed in game (Parts.lua): the whole Widget turned about its middle, then
+     -- the part moved, sized, turned and faded about its own
+@@ 396|357
+         f:SetSize(w, h)
+     end
+     scale = math.max(0.01, scale)
+>    Place(e, f, scale, (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
+<    f:SetScale(scale)
+-    f:ClearAllPoints()
+-    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
+     f:SetAlpha(alpha)
+     if veil then A.Veil(e, veil[1], alpha, veil[2]) end
+     if rot ~= e.turned then
+@@ 473|436
+     local parent = type(p) == "table" and type(p.anim) == "table" and p.anim or nil
+     local fx = type(l) == "table" and type(l.fx) == "table" and #l.fx > 0 and l.fx or nil
+     local groups = type(p) == "table" and type(p.groups) == "table" and #p.groups > 0 and p.groups or nil
+>    local links = type(l) == "table" and type(l.links) == "table" and #l.links > 0 and l.links or nil
+<    if not own and not parent and not fx and not groups then return end
++    if not own and not parent and not fx and not groups and not links then return end
+     clock0 = clock0 or Now()
+     local e = A.Entry(lf, holder, p, l)
+>    e.groups, e.links, e.unit, e.part = groups, links, unit or "player", lf
+<    e.groups, e.unit, e.part = groups, unit or "player", lf
+     e.own, e.parent, e.fx, e.t0, e.f0 = own, parent, fx, Now() - clock0, Now() - clock0
+     local trig = (own and own.trigger and own) or (parent and parent.trigger and parent)
++    for _, g in ipairs(links or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
+     for _, g in ipairs(groups or {}) do trig = trig or (g.anim and g.anim.trigger and g.anim) end
+     if trig then
+         e.event, e.spell, e.mode = trig.event, trig.spell, trig.trigger
+@file Addon/Bags.lua|changed|1|0
+@@ 1410|1410
+         { text = "Columns", sub = function() return NumberItems("bags.columns", { 6, 8, 10, 12, 14, 16, 18, 20, 24 }) end },
+         { text = "Slot size", sub = function() return NumberItems("bags.slotsize", { 28, 32, 36, 40, 44, 48 }) end },
+         { text = "Sections order", sub = SectionItems },
++        { text = "All bag settings", func = function() Menu.CloseAll(); S.Settings.OpenFor("bags") end },
+     }
+ end
+ B.SettingsItems = SettingsItems
+@file Addon/Bindings.lua|changed|11|0
+@@ 1243|1243
+         sp.holder:Hide()
+         return
+     end
++    if sp.lines then
++        local x1, y1, x2, y2 = S.Render.FrontAt(w, frac)
++        if not x1 then sp.holder:Hide() return end
++        for _, line in ipairs(sp.lines) do
++            line:SetStartPoint("TOPLEFT", w.frame, x1, -y1)
++            line:SetEndPoint("TOPLEFT", w.frame, x2, -y2)
++            line:Show()
++        end
++        sp.holder:Show()
++        return
++    end
+     local box, t
+     if w.fill and #w.fill > 0 then
+         for _, s in ipairs(w.fill) do
+@file Addon/Chat.lua|changed|13|4
+@@ 853|853
+     ui.body:SetPoint("BOTTOMRIGHT", lf, "BOTTOMRIGHT", 0, 0)
+ end
+ 
++-- Right-click on a tab.
++function C.TabMenu(tab)
++    if not (S.Controls and S.Controls.OpenMenu) then return end
++    S.Controls.OpenMenu(tab, { { value = "settings", label = "Settings" } }, nil, function() S.Settings.OpenFor("chat") end,
++        S.Style and S.Style.Active and S.Style.Active() or nil)
++end
++
+ function C.Select(src)
+     local ui = C.active
+     if not ui or not src then return end
+@@ 907|900
+             hl:SetColorTexture(1, 1, 1, 0.07)
+             local s = src
+             tab:SetScript("OnClick", function(_, button)
+>                if button == "RightButton" then
+<                if button == "RightButton" and s.frame.isTemporary and C.active and C.active.selected ~= s then
+>                    if s.frame.isTemporary and C.active and C.active.selected ~= s then
+<                    -- a whisper window's tab: put away (it comes back with the next message)
+>                        -- a whisper window's tab: put away (it comes back with the next message)
+<                    s.dismissed = true
+>                        s.dismissed = true
+<                    C.Refresh()
++                        C.Refresh()
++                    else C.TabMenu(tab) end
+                     return
+                 end
+                 C.Select(s)
+@file Addon/Config.lua|changed|11|1
+@@ 62|62
+     return p
+ end
+ 
+>-- The table of stored values of this character's profile. Settings are asked for many times in every frame, so the
+<-- The table of stored values of this character's profile.
++-- last answer is kept, and used as long as it is still the same character, profile and table.
++local kept = {}
+ local function Values()
++    local db = FormalizeDB
++    local r = kept.values and type(db) == "table" and db.config
++    if r and r == kept.root and type(r.chars) == "table" and r.chars[kept.char] == kept.profile and type(r.profiles) == "table"
++        and r.profiles[kept.profile] == kept.values and next(early) == nil
++        and UnitName and UnitName("player") == kept.name and (GetRealmName and GetRealmName() or nil) == kept.realm then return kept.values end
++    kept.values = nil
+     local r, pn = Root(), C.ProfileName()
+     if not r or not pn then return early end
+     local v = r.profiles[pn]
+@@ 83|75
+         for k, x in pairs(early) do if v[k] == nil then v[k] = x end end
+         early = {}
+     end
++    kept.root, kept.char, kept.profile, kept.values = r, CharKey(), pn, v
++    kept.name, kept.realm = UnitName and UnitName("player"), GetRealmName and GetRealmName() or nil
+     return v
+ end
+ 
+@file Addon/Controls.lua|changed|6|0
+@@ 306|306
+         row:Show()
+     end
+     for i = #items + 1, #m.rows do m.rows[i]:Hide() end
++    local wide = w
++    for i = 1, #items do wide = math.max(wide, math.min(420, (tonumber(m.rows[i].text:GetStringWidth()) or 0) + 28)) end
++    if wide > w then
++        m:SetWidth(wide)
++        for i = 1, #items do m.rows[i]:SetWidth(wide - 8) end
++    end
+     catcher:Show()
+     m:Show()
+ end
+@file Addon/Durability.lua|changed|73|7
+@@ 1|1
+ -- Formalize: durability (checklist 4.23). Native: works without any design.
+ --   * instead of the game's armour figure, a small bar per gear slot (head ... ranged) under the
+ --     minimap, green > yellow > red, shown while anything is at 50 % or less (or always, with
+>--     durability.always); the game's figure is made see-through (nothing else about it changes). A worn part
+<--     durability.always); the game's figure is made see-through (nothing else about it changes)
++--     has its item's icon under its bar, never on it
+ --   * the same thin bar along the bottom of each slot on the character sheet
+ --   * a repair reminder in chat when the worst item drops to 25 % (once per drop) and at a vendor
+ --     that repairs when auto-repair is off ("Repair all: 1g 20s")
+@@ 27|26
+ 
+ D.SLOTS = { { 1, "Head" }, { 3, "Shoulder" }, { 5, "Chest" }, { 6, "Waist" }, { 7, "Legs" }, { 8, "Feet" },
+     { 9, "Wrist" }, { 10, "Hands" }, { 16, "MainHand" }, { 17, "SecondaryHand" }, { 18, "Ranged" } }
++D.NAMES = { Head = "Head", Shoulder = "Shoulders", Chest = "Chest", Waist = "Waist", Legs = "Legs", Feet = "Feet",
++    Wrist = "Wrists", Hands = "Hands", MainHand = "Main hand", SecondaryHand = "Off hand", Ranged = "Ranged" }
++
++-- The picture of a slot: the item worn there, or the empty slot's own.
++function D.Icon(slot)
++    local tex = Call(GetInventoryItemTexture, "player", slot)
++    if tex then return tex end
++    for _, s in ipairs(D.SLOTS) do
++        if s[1] == slot then local _, empty = Call(GetInventorySlotInfo, s[2] .. "Slot"); return empty end
++    end
++end
++
++-- Where a row of bars and icons goes in w x h: a list of { slot, frac, bar = { x, y, w, h }, icon = { x, y, size } or nil }
++-- (x, y from the bottom left). Each worn part (below 100 %) has its icon beside its bar, under it or to the left,
++-- whichever leaves the larger icon. Where all of them would leave no room for icons, only the worn parts are there.
++D.MIN_ICON = 10
++function D.Arrange(fr, w, h)
++    local all, worn = {}, {}
++    for _, s in ipairs(D.SLOTS) do
++        local f = fr[s[1]]
++        if f then all[#all + 1] = { slot = s[1], frac = f }; if f < 1 then worn[#worn + 1] = all[#all] end end
++    end
++    local gap
++    local function size(list)
++        gap = math.min(2, 0.15 * w / math.max(1, #list))
++        local cw = (w - gap * (#list - 1)) / math.max(1, #list)
++        local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
++        if under >= beside then return under, false, cw end
++        return beside, true, cw
++    end
++    local list = all
++    local icon, side, cw = size(list)
++    if #worn > 0 and #worn < #all and icon < D.MIN_ICON then list = worn; icon, side, cw = size(list) end
++    for i, e in ipairs(list) do
++        local x = (i - 1) * (cw + gap)
++        local has = e.frac < 1
++        if #worn == 0 then e.bar = { x, 0, cw, h }
++        elseif side then
++            e.bar = { x + cw * 0.6, 0, cw * 0.4, h }
++            if has then e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon } end
++        else
++            e.bar = { x, icon + 1, cw, h - icon - 1 }
++            if has then e.icon = { x + (cw - icon) / 2, 0, icon } end
++        end
++    end
++    return list
++end
+ 
+ -- { [slot] = fraction 0-1 } for items that have durability, and the worst fraction.
+ function D.Read()
+@@ 98|50
+ 
+ -------------------------------------------------------------------- the panel
+ local panel = CreateFrame("Frame", "FormalizeDurability", UIParent)
+>local COL = 16   -- a part's column: its bar, and under it the icon
+<panel:SetSize(#D.SLOTS * 7 + 8, 26)
++panel:SetSize(#D.SLOTS * COL + 6, 42)
+ panel:SetPoint("TOPRIGHT", Minimap or UIParent, "BOTTOMRIGHT", 0, -34)
+ panel.bars = {}
+ for i, s in ipairs(D.SLOTS) do
+     local bg = panel:CreateTexture(nil, "BACKGROUND")
+>    bg:SetSize(6, 20)
+<    bg:SetSize(5, 20)
+>    bg:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 8 + (i - 1) * COL, 19)
+<    bg:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 4 + (i - 1) * 7, 3)
+     bg:SetColorTexture(0, 0, 0, 0.6)
+     local fill = panel:CreateTexture(nil, "ARTWORK")
+>    fill:SetWidth(6)
+<    fill:SetWidth(5)
+     fill:SetPoint("BOTTOM", bg, "BOTTOM")
+>    local icon = panel:CreateTexture(nil, "ARTWORK")
+<    panel.bars[s[1]] = { bg = bg, fill = fill }
++    icon:SetSize(14, 14)
++    icon:SetPoint("TOP", bg, "BOTTOM", 0, -2)
++    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
++    icon:Hide()
++    panel.bars[s[1]] = { bg = bg, fill = fill, icon = icon }
+ end
+ panel:Hide()
+ D.panel = panel
+@@ 147|93
+             bar.fill:SetHeight(math.max(1, 20 * f))
+             bar.fill:SetColorTexture(D.RGB(f))
+             bar.fill:Show(); bar.bg:Show()
++            bar.bg:SetAlpha(1)
+         else
+             bar.fill:Hide(); bar.bg:SetAlpha(0.25)
+         end
++        local picture = f and f < 1 and D.Icon(s[1])
++        if picture then bar.icon:SetTexture(picture) end
++        bar.icon:SetShown(picture and true or false)
+         local sb = on and SheetBar(s[2])
+         if sb then
+             if f and f < 1 then
+@@ 168|110
+     panel:SetShown(D.shown)
+     -- the reminder: once each time the worst item drops to 25 %
+     if on and worst <= 0.25 and D.lastWorst > 0.25 then
+>        local parts = {}
+<        S.Print(("Your gear is at %d%%: repair soon."):format(math.floor(worst * 100 + 0.5)))
++        for _, s in ipairs(D.SLOTS) do
++            local f = fr[s[1]]
++            if f and f <= 0.25 then
++                local picture = D.Icon(s[1])
++                parts[#parts + 1] = (picture and ("|T%s:14|t "):format(tostring(picture)) or "") .. D.NAMES[s[2]] .. (" %d%%"):format(math.floor(f * 100 + 0.5))
++            end
++        end
++        S.Print(("Your gear is at %d%%: repair soon. "):format(math.floor(worst * 100 + 0.5)) .. table.concat(parts, ", "))
+         D.reminded = worst
+     end
+     D.lastWorst = worst
+@file Addon/Formalize_Addon.toc|changed|2|0
+@@ 3|3
+ ## Notes: Plays the interfaces made in Formalize Designer. Export from the Designer, then type /reload. Commands: /formalize, /fmlz, /flz.
+ ## Version: 1.0.0
+ ## SavedVariables: FormalizeDB, FormalizeBagsDB
++## SavedVariablesPerCharacter: FormalizeMeterDB
+ 
+ FnIds.lua
+ Core.lua
+@@ 129|128
+ Kinds\WidgetSettings.lua
+ Chat.lua
+ Meter.lua
++Sessions.lua
+ Cooldowns.lua
+ Social.lua
+ ErrorFilter.lua
+@file Addon/FrameMenu.lua|changed|1|1
+@@ 1|1
+ -- Formalize: the in-game right-click menu of every widget and window (checklist 4.1).
+>--   Open this widget's / window's settings   (its element's tab: Unit Frames, Chat, ...; else the Widgets tab, at it)
+<--   Open this widget's / window's settings   (the Widgets tab, at it)
+ --   Move unlock / Move lock                  (whichever fits: /formalize unlock / lock)
+ --   Reset its position
+ --   Fade when out of combat / Stop fading it   (Fade.lua)
+@file Addon/Homes.lua|changed|79|14
+@@ 1|1
+ -- Formalize: where every general setting lives in the settings window, so each is in one place and
+ -- only there when the designs in use have what it changes:
+>--   an element's own tab what is the same for all damage meters, all unit frames, the chat, the bags, ...
+<--   the Components tab   on the parts of its kind (chat settings on the chat, bag settings on the bags)
+>--   the Components tab   what belongs to one part
+<--   the Widgets tab      on the Widgets of its kind (party settings on the party frames)
++--   the Widgets tab      what belongs to one Widget
+ --   the UI tab           everything about the whole UI and the game, and what has no part of its own
+ local S = Formalize
+ local H = {}
+@@ 37|36
+     raid = { "raid.when" },
+     threat = { "threat.show" },
+ }
++-- The elements with a tab of their own: the kinds of Component and of Widget whose settings it holds. The first
++-- one that fits is a Widget's own (its right-click menu opens that tab).
++H.ELEMENTS = {
++    { id = "meter", label = "Damage Meters", kinds = { "meter" } },
++    { id = "threat", label = "Threat", kinds = { "threatmeter" }, widgets = { "threat" } },
++    { id = "group", label = "Party and Raid", widgets = { "party", "raid" } },
++    { id = "units", label = "Unit Frames", widgets = { "unit" } },
++    { id = "bars", label = "Action Bars", kinds = { "actionbar" } },
++    { id = "auras", label = "Buffs and Debuffs", kinds = { "aura" } },
++    { id = "cast", label = "Cast Bars", kinds = { "bar.cast" } },
++    { id = "cooldowns", label = "Cooldowns", kinds = { "cooldowns" } },
++    { id = "chat", label = "Chat", kinds = { "chat" } },
++    { id = "bags", label = "Bags", kinds = { "bagitems" } },
++    { id = "quests", label = "Quests", kinds = { "questlist" } },
++    { id = "maps", label = "Maps", kinds = { "minimap", "map" } },
++    { id = "nameplates", label = "Nameplates", kinds = { "nameplate" } },
++    { id = "micro", label = "Micro Menu", kinds = { "micromenu" } },
++}
+ -- shown on the UI tab when the design has such a part: the one switch for all of them
+ -- always there, whatever is in use
+ H.ALWAYS = { ["actionbars.activation"] = true, ["actionbars.mouseclick"] = true }
+@@ 106|87
+     return has
+ end
+ 
+>function H.Element(id) for _, e in ipairs(H.ELEMENTS) do if e.id == id then return e end end end
+<function H.OfKind(kind)
++local function ElementWith(field, kind)
++    for _, e in ipairs(H.ELEMENTS) do for _, k in ipairs(e[field] or {}) do if k == kind then return e end end end
++end
++-- The element a kind of Component belongs to (its id), or nil.
++function H.ElementOfKind(kind) local e = ElementWith("kinds", kind) return e and e.id or nil end
++-- The element a Widget is: what it is drawn for first. A frame with a health bar is a unit frame, whatever else is
++-- in it; one that only shows a unit's cast bar or auras is that.
++function H.ElementOf(p)
++    if type(p) ~= "table" then return nil end
++    local widget, has = H.WidgetKinds(p), {}
++    for _, l in ipairs(not p.settings and type(p.layers) == "table" and p.layers or {}) do if S.Parts.Listed(l) then has[S.Parts.Kind(l)] = true end end
++    local late
++    for _, e in ipairs(H.ELEMENTS) do
++        for _, k in ipairs(e.widgets or {}) do
++            if widget[k] and (k ~= "unit" or has["bar.health"]) then return e.id end
++            if widget[k] then late = e.id end
++        end
++        for _, k in ipairs(e.kinds or {}) do if has[k] then return e.id end end
++    end
++    return late
++end
++-- The settings on an element's tab, and the elements that have a tab now.
++function H.ElementKeys(id, has)
++    has = has or H.Has()
+     local out = {}
+>    for _, key in ipairs(C.Keys()) do if H.TabOf(key, has) == id then out[#out + 1] = key end end
+<    for _, key in ipairs(H.KINDS[kind] and C.Keys() or {}) do if not H.ALWAYS[key] and Match(key, H.KINDS[kind]) then out[#out + 1] = key end end
+     return out
+ end
+>function H.Elements()
+<function H.OfWidget(p)
+>    local out, has, widgets = {}, H.Has(), {}
+<    local out, kinds = {}, H.WidgetKinds(p)
+>    for _, w in ipairs(H.Widgets()) do if not w.f.FormalizeSkin then widgets[H.ElementOf(w.f.FormalizeDef) or ""] = true end end
+<    for _, key in ipairs(C.Keys()) do
+>    for _, e in ipairs(H.ELEMENTS) do if widgets[e.id] or #H.ElementKeys(e.id, has) > 0 then out[#out + 1] = e end end
+<        for k in pairs(kinds) do if Match(key, H.WIDGETS[k]) then out[#out + 1] = key break end end
++    return out
++end
++-- The rows of an element's tab: what is the same for all of them, then the way to each one's own settings
++-- (the Widget the tab was opened for first).
++H.EXTRA = {}   -- [element id] = function(out, head): more rows, by the element's own file
++function H.ElementItems(id, widget)
++    local out, e = {}, H.Element(id)
++    if not e then return out end
++    local function head(t) out[#out + 1] = { kind = "heading", label = t } end
++    local keys = H.ElementKeys(id)
++    if #keys > 0 then head(e.label) end
++    for _, k in ipairs(keys) do out[#out + 1] = H.Item(k) end
++    if H.EXTRA[id] then H.EXTRA[id](out, head) end
++    local each = {}
++    for _, w in ipairs(H.Widgets()) do
++        if not w.f.FormalizeSkin and H.ElementOf(w.f.FormalizeDef) == id then table.insert(each, w.f.FormalizeKey == widget and 1 or #each + 1, w) end
++    end
++    if #each > 0 then head("Each one's place and look") end
++    for _, w in ipairs(each) do
++        out[#out + 1] = { kind = "action", label = w.name, button = "Open", target = w.f, run = function() S.Settings.OpenTab("widgets", w.f.FormalizeKey) end }
+     end
+     return out
+ end
+ 
+>-- Which tab a setting is on now: an element's id, "ui", or nil when nothing in use has it.
+<-- Which tab a setting is on now: "components", "widgets", "ui", or nil when nothing in use has it.
+ function H.TabOf(key, has)
+     has = has or H.Has()
+     local d = C.Def(key)
+@@ 175|112
+     if H.INSTEAD[key] then return not has[H.INSTEAD[key]] and "ui" or nil end
+     for kind, list in pairs(H.KINDS) do
+         if Match(key, list) then
+>            if has[kind] then return H.ElementOfKind(kind) end
+<            if has[kind] then return "components" end
+             for _, k in ipairs(list) do if H.DRAWN[k] and Match(key, { k }) then return nil end end
+         end
+     end
+     for kind, list in pairs(H.WIDGETS) do
+         if Match(key, list) then
+>            if has["widget:" .. kind] then return ElementWith("widgets", kind).id end
+<            if has["widget:" .. kind] then return "widgets" end
+             if H.DRAWN[key] then return nil end
+         end
+     end
+@@ 328|265
+         head("All its shapes")
+         field({ kind = "color", label = "Colour" }, "tint")
+     end
+>    local el = H.Element(H.ElementOf(p))
+<    local keys = H.OfWidget(p)
+>    if el and #H.ElementKeys(el.id) > 0 then
+<    if #keys > 0 then head((p.group == "party" or p.group == "raid") and "Party and raid frames" or "Every Widget of this kind") end
+>        head("Every one of its kind")
+<    for _, k in ipairs(keys) do out[#out + 1] = H.Item(k) end
++        out[#out + 1] = { kind = "action", label = "What is the same for all of them", button = el.label, run = function() S.Settings.OpenTab(el.id, key) end }
++    end
+     head(p.offscreen and "This window" or "This widget")
+     out[#out + 1] = { kind = "action", label = "Everything back to the design's", button = "Reset all", run = function()
+         if InCombatLockdown() then S.Print("You can't do that in combat.") return end
+@file Addon/Kinds/BarColors.lua|changed|9|1
+@@ 316|316
+             Gradient()
+             if cs.g ~= f then
+                 cs.g = f
+>                -- (between two stops only one colour changes: the others are left alone)
+<                SetAlphas(HealthAlphas(f, stops))
++                local now, was = HealthAlphas(f, stops), cs.alphas
++                if was then
++                    local new = {}
++                    for name, a in pairs(now) do if was[name] ~= a then new[name] = a end end
++                    SetAlphas(new)
++                else SetAlphas(now) end
++                cs.alphas = now
+                 if tint then
+                     local r, g, b = HealthRGB(f)
+                     tint:SetVertexColor(r, g, b, 1)
+@@ 332|325
+             return
+         end
+         -- secret values: the game evaluates the curves; without them the last colour stays
++        cs.alphas = nil
+         local curves = type(pctFn) == "function" and HealthCurves(stops) or nil
+         if not curves then return end
+         local alphas, all = { red = 1 }, true
+@file Addon/Kinds/BarPieces.lua|changed|78|2
+@@ 51|51
+     return bar, clip, art
+ end
+ 
++-- A slice whose front doesn't stand straight: it fades in whole. (Wiped straight across, a notch would run
++-- along the front with every slice.) It answers to SetValue like a StatusBar; secret values may set an alpha.
++local function FadeBar(host, layout, file, x, y, w, h, level)
++    local q, aw, ah = host.FormalizeQ, w, h
++    if q then
++        local l = host.FormalizeLayerDef or {}
++        x, y, w, h = R.TurnBox(q, tonumber(l.w) or w, tonumber(l.h) or h, x, y, w, h)
++    end
++    local bar = CreateFrame("Frame", nil, host)
++    bar:SetFrameLevel(level)
++    bar:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
++    bar:SetSize(math.max(1, w), math.max(1, h))
++    bar.SetValue = bar.SetAlpha
++    bar.SetReverseFill = function() end
++    bar:SetAlpha(0)
++    local clip = CreateFrame("Frame", nil, bar)
++    clip:SetFrameLevel(level + 1)
++    clip:SetAllPoints(bar)
++    clip.FormalizeQ = q
++    local art = MakeVector(clip, layout, file, "ARTWORK")
++    if art then
++        art:SetPoint(q and "CENTER" or "TOPLEFT", bar, q and "CENTER" or "TOPLEFT")
++        art:SetSize(math.max(1, aw), math.max(1, ah))
++    else
++        clip:Hide()
++        clip = nil
++    end
++    return bar, clip, art
++end
++
+ -- The spark of a bar: a bright line at the fill edge (placed by Bindings.PlaceSpark).
+ local function MakeSpark(lf, level)
+     local holder = CreateFrame("Frame", nil, lf)
+@@ 98|68
+     return { holder = holder, glow = glow, core = core }
+ end
+ 
++-- The same as two lines that may lie slanted, for a bar that knows where its front lies.
++local function LineSpark(spark)
++    local holder = spark.holder
++    if not holder.CreateLine then return end
++    local function Line(sub, thick, ...)
++        local ok, line = pcall(holder.CreateLine, holder, nil, "OVERLAY", nil, sub)
++        if not ok or not line or not line.SetStartPoint then return nil end
++        line:SetColorTexture(...)
++        line:SetThickness(thick)
++        if line.SetBlendMode then pcall(line.SetBlendMode, line, "ADD") end
++        return line
++    end
++    local glow, core = Line(1, 7, 1, 0.86, 0.55, 0.45), Line(2, 2, 1, 1, 1, 0.95)
++    if glow and core then
++        spark.lines = { glow, core }
++        spark.glow:Hide()
++        spark.core:Hide()
++    end
++end
++
++-- The front of a sliced bar at `frac`: its two ends in the layer (x1, y1, x2, y2), nil when the design doesn't say.
++function R.FrontAt(widget, frac)
++    local set, last = widget.fill, widget.lastEdge
++    if not last or not set then return nil end
++    for i, s in ipairs(set) do
++        if frac <= s.f1 or i == #set then
++            local a, b = s.edge, set[i + 1] and set[i + 1].edge or last
++            if not a or not b then return nil end
++            local t = math.max(0, math.min(1, (frac - s.f0) / math.max(0.0001, s.f1 - s.f0)))
++            local lf, wide = widget.frame, widget.frame.FormalizeWide
++            local W, H = widget.dw * (wide and wide[1] or 1), widget.dh * (wide and wide[2] or 1)
++            local function At(k)
++                return R.TurnBox(lf.FormalizeQ, W, H, (a[k] + (b[k] - a[k]) * t) * W, (a[k + 1] + (b[k + 1] - a[k + 1]) * t) * H, 0, 0)
++            end
++            local x1, y1 = At(1)
++            local x2, y2 = At(3)
++            return x1, y1, x2, y2
++        end
++    end
++end
++
+ -- Frame levels inside a bar layer (each layer may use 12):
+ --   +1 shields, +2 rested XP, +3 incoming heals, +5 the fill, +7 the Lag Bar (and the
+ --   secret-value fallback), +9 the outline, +10 the spark.
+@@ 204|133
+             local ok, file = pcall(string.format, pattern, i)
+             if ok then
+                 local sx, sy = (s.x or 0) - lx, (s.y or 0) - ly
+>                local bar, clip, art
+<                local bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001)
++                if s.fade then bar, clip, art = FadeBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, level)
++                else bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001) end
+                 set[#set + 1] = { bar = bar, f0 = tonumber(s.f0) or 0, f1 = tonumber(s.f1) or 1,
+>                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i,
+<                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i }
++                    edge = type(s.edge) == "table" and s.edge or nil }
+                 local q = lf.FormalizeQ
+                 if q then
+                     local e = set[#set]
+@@ 229|155
+     widget.fill = Set(sl.file, base + 5) or {}
+     widget.lag = l.lag and Set(sl.lag, base + 7) or nil
+     widget.spark = l.spark and MakeSpark(lf, base + 10) or nil
++    widget.lastEdge, widget.dw, widget.dh = type(sl.last) == "table" and sl.last or nil, w, h
++    if widget.spark and widget.lastEdge then LineSpark(widget.spark) end
+     -- used when values are secret and the client has no curves
+     local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)
+     fb:Hide()
+@file Addon/Kinds/BarTemplates.lua|changed|1|1
+@@ 71|71
+         end
+         for i, s in ipairs(tl.slices) do
+             sl[i] = { x = ((s.x or 0) - (tl.x or 0)) * sx, y = ((s.y or 0) - (tl.y or 0)) * sy,
+>                w = (s.w or 1) * sx, h = (s.h or 1) * sy, f0 = s.f0, f1 = s.f1, dir = s.dir, fade = s.fade, edge = s.edge }
+<                w = (s.w or 1) * sx, h = (s.h or 1) * sy, f0 = s.f0, f1 = s.f1, dir = s.dir }
+         end
+         copy.slices = sl
+         widget = BuildSlicedBar(f, layout, copy, w, h)
+@file Addon/Kinds/Buttons.lua|changed|69|36
+@@ 101|101
+     end
+ end
+ 
++-- l.clicks: clicked along a line only. A frame is clicked inside an upright box and nothing else, and addons may
++-- not move or switch a secure one in combat, so the line is many small buttons that stand still and act as one.
++-- l.blank: only the click, nothing to see: no picture, no light under the mouse, no name beside it.
+ function W.BuildButton(lf, layout, l, preview)
+>    local art = not l.blank and Vector(lf, layout, l) or nil
+<    local art = Vector(lf, layout, l)
+     if preview then return end
+     local action = tostring(l.action or "")
+     local low = action:lower()
+     local micro = ACTIONS[low] and W.MicroFor(low) or nil
+>    local boxes = type(l.clicks) == "table" and l.clicks or nil
+<    local b
+>    local all, lights, darks = {}, {}, {}
+<    if micro then
+>    local function show(list, on) for _, t in ipairs(list) do t:SetShown(on) end end
+<        local ok, made = pcall(CreateFrame, "Button", nil, lf, "SecureActionButtonTemplate")
+>    local function make(level)
+<        if ok and made then
+>        local b, secure
+<            b = made
+>        if micro then
+<            b:SetAttribute("type", "macro")
+>            local ok, made = pcall(CreateFrame, "Button", nil, lf, "SecureActionButtonTemplate")
+<            b:SetAttribute("macrotext", "/click " .. micro)
++            if ok and made then
++                b, secure = made, true
++                b:SetAttribute("type", "macro")
++                b:SetAttribute("macrotext", "/click " .. micro)
++            end
+         end
++        if not b then
++            b = CreateFrame("Button", nil, lf)
++            b:SetScript("OnClick", function() W.RunAction(action, lf:GetParent()) end)
++        end
++        b:SetFrameLevel(level)
++        if secure and S.ActionBars and S.ActionBars.SetupClicks then
++            S.ActionBars.SetupClicks(b, "mouse")   -- secure: once, on release (see ActionBars.SetupClicks)
++        elseif b.RegisterForClicks then
++            b:RegisterForClicks("AnyUp")
++        end
++        all[#all + 1] = b
++        if l.blank then return b end
++        local hl = b:CreateTexture(nil, boxes and "ARTWORK" or "HIGHLIGHT")
++        hl:SetAllPoints(b)
++        hl:SetColorTexture(1, 1, 1, 0.14)
++        if hl.SetBlendMode then pcall(hl.SetBlendMode, hl, "ADD") end
++        if boxes then hl:Hide(); lights[#lights + 1] = hl end   -- (the whole line lights up, not one piece of it)
++        local dark = b:CreateTexture(nil, "OVERLAY")
++        dark:SetAllPoints(b)
++        dark:SetColorTexture(0, 0, 0, 0.3)
++        dark:Hide()
++        darks[#darks + 1] = dark
++        b:HookScript("OnMouseDown", function() show(darks, true) end)
++        b:HookScript("OnMouseUp", function() show(darks, false) end)
++        b:HookScript("OnEnter", function(self)
++            show(lights, true)
++            if not GameTooltip then return end
++            GameTooltip:SetOwner(boxes and lf or self, "ANCHOR_TOP")
++            GameTooltip:SetText(tostring(l.name or l.id or action))
++            GameTooltip:Show()
++        end)
++        b:HookScript("OnLeave", function() show(lights, false); show(darks, false); if GameTooltip then GameTooltip:Hide() end end)
++        return b
+     end
+>    local level = lf:GetFrameLevel() + 4
+<    if not b then
+>    if boxes then
+<        b = CreateFrame("Button", nil, lf)
+>        for _ = 1, math.floor(#boxes / 4) do make(level) end
+<        b:SetScript("OnClick", function() W.RunAction(action, lf:GetParent()) end)
+>        local w0, h0 = l.w or 0, l.h or 0
+<    end
+>        local function place()
+<    b:SetAllPoints(lf)
+>            if micro and InCombatLockdown() then return end   -- (a window can't be resized in combat either)
+<    b:SetFrameLevel(lf:GetFrameLevel() + 4)
+>            local w, h = lf:GetSize()
+<    if micro and b.SetAttribute and S.ActionBars and S.ActionBars.SetupClicks then
+>            local sx, sy = w0 > 0 and (w or 0) > 0 and w / w0 or 1, h0 > 0 and (h or 0) > 0 and h / h0 or 1
+<        S.ActionBars.SetupClicks(b, "mouse")   -- secure: once, on release (see ActionBars.SetupClicks)
+>            for i, b in ipairs(all) do
+<    elseif b.RegisterForClicks then
+>                local at = i * 4 - 3
+<        b:RegisterForClicks("AnyUp")
++                b:ClearAllPoints()
++                b:SetPoint("TOPLEFT", lf, "TOPLEFT", boxes[at] * sx, -boxes[at + 1] * sy)
++                b:SetSize(boxes[at + 2] * sx, boxes[at + 3] * sy)
++            end
++        end
++        place()
++        lf:HookScript("OnSizeChanged", place)
++    else
++        make(level):SetAllPoints(lf)
+     end
+>    lf.FormalizeButton, lf.FormalizeButtons, lf.FormalizeButtonAction, lf.FormalizeButtonMicro = all[1], all, action, micro
+<    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+-    hl:SetAllPoints(lf)
+-    hl:SetColorTexture(1, 1, 1, 0.14)
+-    if hl.SetBlendMode then pcall(hl.SetBlendMode, hl, "ADD") end
+-    local dark = b:CreateTexture(nil, "OVERLAY")
+-    dark:SetAllPoints(lf)
+-    dark:SetColorTexture(0, 0, 0, 0.3)
+-    dark:Hide()
+-    b:HookScript("OnMouseDown", function() dark:Show() end)
+-    b:HookScript("OnMouseUp", function() dark:Hide() end)
+-    b:HookScript("OnEnter", function(self)
+-        if not GameTooltip then return end
+-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+-        GameTooltip:SetText(tostring(l.name or l.id or action))
+-        GameTooltip:Show()
+-    end)
+-    b:HookScript("OnLeave", function() dark:Hide(); if GameTooltip then GameTooltip:Hide() end end)
+-    lf.FormalizeButton, lf.FormalizeButtonAction, lf.FormalizeButtonMicro = b, action, micro
+     return art
+ end
+ 
+@file Addon/Meter.lua|changed|310|84
+@@ 1|1
+ -- Formalize: the meter (kind = "meter") and the meter text ids.
+ --
+ -- ONE meter widget for everything. What it shows is the setting meter.mode:
+>--   damage | dps | taken | healing | hps | mitigation | utility | impaired | interrupts | control | broken | deaths | dispels
+<--   damage | dps | taken | healing | hps | mitigation | utility | impaired | interrupts | control | broken
+ -- (the layer's `mode` is used until the player picks one; old exports with mode = "threat" stay
+>-- a threat meter). meter.segment = current | overall (the sum of this session's fights); past sessions and
+<-- a threat meter). meter.segment = current | overall, meter.rows = rows in the box (the layer's
++-- fights come from Sessions.lua, picked in the right-click menu. A click on a player shows their abilities.
++-- meter.rows = rows in the box (the layer's
+ -- `rows` until the player picks a number).
+ --
+ -- Data: the client's own damage meter (C_DamageMeter) when it has the mode, else a small combat
+@@ 26|24
+ --
+ -- Rows clone the parent's `meter.row` template bar when there is one (Render.lua R.CloneBar),
+ -- else a kit `row` with a class-coloured fill. The parent's {meter.title} text is clickable:
+>-- left-click opens a menu of the modes (kit `menu` / `menu.highlight`), right-click the meter's own
+<-- left-click opens a menu of the 8 modes (kit `menu` / `menu.highlight`), right-click switches
+>-- menu (M.Menu: settings, current / overall, reset), Shift + right-click resets. On the meter itself:
+<-- current / overall, Shift + right-click resets. On the meter itself: mouse wheel scrolls,
+>-- mouse wheel scrolls, right-click / Shift + right-click as on the title.
+<-- right-click / Shift + right-click as on the title.
+ -- Text ids: {meter.dps} (your dps this fight), {meter.top} (who is first, and how much),
+ -- {meter.title} (what the meter in the same parent shows, e.g. "Current Damage").
+ 
+@@ 37|35
+ S.Meter = M
+ 
+ M.MODES = { "damage", "dps", "taken", "healing", "hps", "mitigation", "utility", "impaired",
+>    "interrupts", "control", "broken", "deaths", "dispels" }
+<    "interrupts", "control", "broken" }
+ M.LABELS = { damage = "Current Damage", dps = "Current DPS", taken = "Current Damage Taken", healing = "Current Healing",
+     hps = "Current HPS", mitigation = "Current Mitigation", utility = "Current Utility",
+>    interrupts = "Current Interrupts", deaths = "Current Deaths", dispels = "Current Dispels", control = "Current Crowd Control", broken = "Current Crowd Control Broken",
+<    interrupts = "Current Interrupts", control = "Current Crowd Control", broken = "Current Crowd Control Broken",
+     impaired = "Time Spent Movement Impaired", threat = "Threat" }
+ local VALID = {}
+ for _, m in ipairs(M.MODES) do VALID[m] = true end
+ local FIELD = { damage = "damage", dps = "damage", healing = "healing", hps = "healing", taken = "taken",
+     mitigation = "mitigation", utility = "utility", impaired = "impaired",
+>    interrupts = "interrupts", control = "control", broken = "broken", deaths = "deaths", dispels = "dispels" }
+<    interrupts = "interrupts", control = "control", broken = "broken" }
+>local COUNTS = { utility = true, deaths = true, dispels = true, interrupts = true, control = true, broken = true }
+<local COUNTS = { utility = true, interrupts = true, control = true, broken = true }
+ local PER_SECOND = { dps = true, hps = true }
+ local DM_TYPE = { damage = { "DamageDone" }, dps = { "Dps" }, healing = { "HealingDone" }, hps = { "Hps" },
+>    taken = { "DamageTaken" }, mitigation = { "Absorbs" }, utility = { "Interrupts", "Dispels" }, interrupts = { "Interrupts" }, dispels = { "Dispels" }, deaths = { "Deaths" } }
+<    taken = { "DamageTaken" }, mitigation = { "Absorbs" }, utility = { "Interrupts", "Dispels" }, interrupts = { "Interrupts" } }
+ local FONT = "Fonts\\ARIALN.TTF"
+ 
+ local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
+@@ 63|61
+ 
+ M.meters = {}         -- every meter layer built: m = { mode, frame, rows, ... }
+ M.byParent = {}       -- parent frame -> its meter
+>M.data = { current = nil, pets = {}, names = {} }   -- current: the fight going on, or the last one
+<M.data = { overall = nil, current = nil, pets = {}, names = {} }
+ 
+ local function NewSegment(t)
+     return { start = t or GetTime(), stop = nil, actors = {} }
+ end
+ 
+>-- A new fight. What came in the moment before it (the hit that started it) is part of it; again: after a reset.
+<function M.Reset()
+>local before = {}
+<    M.data.overall = NewSegment()
+>function M.BeginSegment(again)
+<    M.data.current = nil
+>    M.data.current = NewSegment()
+<    if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then pcall(C_DamageMeter.ResetAllCombatSessions) end
+>    if not again then
+<    M.RefreshAll()
++        for _, e in ipairs(before) do if GetTime() - e[1] <= 1.5 then M.Add(unpack(e, 2, 7)) end end
++    end
++    before = {}
+ end
+ 
+ function M.Short(v)
+@@ 111|106
+ end
+ 
+ -- "Current Damage" / "Overall Damage", "Time Spent Movement Impaired (Overall)"
+>function M.Title(mode, segment, actor)
+<function M.Title(mode, segment)
+     local label = M.LABELS[mode] or M.LABELS.damage
++    if actor then return actor .. ": " .. (label:gsub("^Current ", "")) end
++    if mode ~= "threat" and type(segment) == "table" then
++        local H = S.Sessions
++        local s = H.Find(segment.s)
++        local b = s and segment.b and H.Battle(s, segment.b)
++        return (label:gsub("^Current ", "")) .. (s and ", " .. (b and H.BattleName(b) or H.SessionName(s)) or "")
++    end
+     if mode == "threat" or segment ~= "overall" then return label end
+     if label:find("^Current ") then return (label:gsub("^Current ", "Overall ")) end
+     return label .. " (Overall)"
+@@ 203|191
+     if not a then
+         local known = M.data.names[guid]
+         a = { guid = guid, name = (known and known.name) or name or "?", class = (known and known.class) or ClassOf(guid),
+>              damage = 0, healing = 0, taken = 0, mitigation = 0, utility = 0, impaired = 0, interrupts = 0, control = 0, broken = 0,
+<              damage = 0, healing = 0, taken = 0, mitigation = 0, utility = 0, impaired = 0, interrupts = 0, control = 0, broken = 0 }
++              deaths = 0, dispels = 0, s = {} }
+         if Ambiguate and type(a.name) == "string" then
+             local ok, short = pcall(Ambiguate, a.name, "short")
+             if ok and short then a.name = short end
+@@ 232|219
+     return guid, name
+ end
+ 
+>-- spell: the ability (its id, or its name where the log has no id); by: the pet that used it.
+<local function Add(field, guid, name, amount)
++local function Add(field, guid, name, amount, spell, by)
+     local d = M.data
+-    if not d.overall then d.overall = NewSegment() end
+-    local a = Actor(d.overall, guid, name)
+-    a[field] = a[field] + amount
+     if d.current and not d.current.stop then
+>        local a = Actor(d.current, guid, name)
+<        a = Actor(d.current, guid, name)
+>        a[field] = (a[field] or 0) + amount
+<        a[field] = a[field] + amount
++        if spell then
++            local list = a.s[field]
++            if not list then list = {}; a.s[field] = list end
++            if by then spell = tostring(spell) .. "|" .. by end
++            list[spell] = (list[spell] or 0) + amount
++        end
++    elseif field ~= "impaired" then
++        before[#before + 1] = { GetTime(), field, guid, name, amount, spell, by }
++        if #before > 40 then table.remove(before, 1) end
+     end
+ end
+ M.Add = Add
+@@ 267|247
+     return v
+ end
+ 
++local MELEE = 6603   -- Auto Attack
++-- The ability of an event with a spell: its id, or its name on clients whose log has no ids.
++local function Spell(...)
++    local id, name = select(12, ...)
++    if IsSecret(id) or IsSecret(name) then return nil end
++    if type(id) == "number" and id > 0 then return id end
++    return type(name) == "string" and name or nil
++end
++-- The pet's name when the owner gets its numbers.
++local function Pet(owner, guid, name)
++    return owner ~= guid and type(name) == "string" and not IsSecret(name) and name or nil
++end
++
+ -- One combat log event (the values CombatLogGetCurrentEventInfo returns).
+ function M.OnCombatEvent(...)
+     local _, sub, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags = ...
+     if IsSecret(sub) or type(sub) ~= "string" then return end
+     M.cleuSeen = true
+>    if sub == "UNIT_DIED" then
+<    if not M.data.overall then M.data.overall = NewSegment() end
++        if GroupPlayer(dstFlags) and not IsSecret(dstGUID) then
++            local feigned = false
++            if UnitIsFeignDeath and UnitTokenFromGUID then
++                local ok, u = pcall(UnitTokenFromGUID, dstGUID)
++                if ok and u then local ok2, f = pcall(UnitIsFeignDeath, u) feigned = ok2 and not IsSecret(f) and f and true or false end
++            end
++            if not feigned then Add("deaths", dstGUID, dstName, 1) end
++        end
++        return
++    end
+     if sub == "SPELL_SUMMON" then
+         -- (a GUID the game withholds is never used as a key or compared)
+         if InGroup(srcFlags) and type(dstGUID) == "string" and not IsSecret(dstGUID) and not IsSecret(srcGUID) then
+@@ 307|264
+     local at = DAMAGE[sub]
+     if at then
+         local amount, overkill, _, _, blocked, absorbed = select(at, ...)
++        local spell
++        if at == 15 then spell = Spell(...) elseif at == 12 then spell = MELEE else spell = "Surroundings" end
+         local hit = Plain(amount)
+         if hit then
+             local ok = Plain(overkill)
+@@ 316|271
+             if hit > 0 then
+                 if sub ~= "ENVIRONMENTAL_DAMAGE" and InGroup(srcFlags) then
+                     local og, oname = Owner(srcGUID, srcName, srcFlags)
+>                    if og then Add("damage", og, oname, hit, spell, Pet(og, srcGUID, srcName)) end
+<                    if og then Add("damage", og, oname, hit) end
+                 end
+>                if GroupPlayer(dstFlags) then Add("taken", dstGUID, dstName, hit, spell) end
+<                if GroupPlayer(dstFlags) then Add("taken", dstGUID, dstName, hit) end
+             end
+         end
+         if GroupPlayer(dstFlags) then
+@@ 350|305
+         if not InGroup(srcFlags) then return end
+         local og, oname = Owner(srcGUID, srcName, srcFlags)
+         if og then
+>            local spell, by = Spell(...), Pet(og, srcGUID, srcName)
+<            Add("utility", og, oname, 1)
+>            Add("utility", og, oname, 1, spell, by)
+<            if sub == "SPELL_INTERRUPT" then Add("interrupts", og, oname, 1)
+>            if sub == "SPELL_INTERRUPT" then Add("interrupts", og, oname, 1, spell, by)
+<            elseif sub == "SPELL_AURA_BROKEN" or sub == "SPELL_AURA_BROKEN_SPELL" then Add("broken", og, oname, 1) end
++            elseif sub == "SPELL_DISPEL" or sub == "SPELL_STOLEN" then Add("dispels", og, oname, 1, spell, by)
++            elseif sub == "SPELL_AURA_BROKEN" or sub == "SPELL_AURA_BROKEN_SPELL" then Add("broken", og, oname, 1, spell, by) end
+         end
+         return
+     end
+@@ 362|315
+         local spell, _, kind = select(13, ...)
+         if InGroup(srcFlags) and not InGroup(dstFlags) and not IsSecret(spell) and not IsSecret(kind) and kind == "DEBUFF" and M.CONTROL[spell or ""] then
+             local og, oname = Owner(srcGUID, srcName, srcFlags)
+>            if og then Add("control", og, oname, 1, Spell(...), Pet(og, srcGUID, srcName)) end
+<            if og then Add("control", og, oname, 1) end
+         end
+         return
+     end
+@@ 373|326
+         amount = amount - (tonumber(over) or 0)
+         if amount <= 0 then return end
+         local og, oname = Owner(srcGUID, srcName, srcFlags)
+>        if og then Add("healing", og, oname, amount, Spell(...), Pet(og, srcGUID, srcName)) end
+<        if og then Add("healing", og, oname, amount) end
+     end
+ end
+ 
+@@ 524|477
+     return C_DamageMeter ~= nil and C_DamageMeter.GetCombatSessionFromType ~= nil and Enum ~= nil
+         and Enum.DamageMeterType ~= nil
+ end
++M.HasOwnMeter = HasDamageMeterApi
+ 
+>local function CurrentType() return Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current or 1 end
+<local function FromApi(mode, segment)
++-- The fight going on, from the game's own meter (its numbers may be secret: shown, never counted with).
++local function FromApi(mode)
+     local types = DM_TYPE[mode]
+     if not types then return nil end
+>    local H = S.Sessions
+<    local st = Enum.DamageMeterSessionType
+>    if H then   -- (a fight the player reset stays away)
+<        and Enum.DamageMeterSessionType[segment == "overall" and "Overall" or "Current"] or (segment == "overall" and 0 or 1)
++        local top = H.Newest()
++        local e = top and H.DB().ids[top]
++        if e and e.off then return {} end
++    end
++    local st = CurrentType()
+     local rows, byName, any, maxAmount = {}, {}, false, nil
+     for _, tn in ipairs(types) do
+         local t = Enum.DamageMeterType[tn]
+@@ 547|492
+                 any = true
+                 local list = session.combatSources or session.sources or session
+                 for _, e in ipairs(type(list) == "table" and list or {}) do
+>                    if type(e) == "table" and not (not IsSecret(e.sourceDisplayType) and e.sourceDisplayType == 2) then
+<                    if type(e) == "table" then
+>                        local v = mode == "deaths" and 1 or PER_SECOND[mode] and (e.amountPerSecond or e.totalAmount) or (e.totalAmount or e.amount or e.value)
+<                        local v = PER_SECOND[mode] and (e.amountPerSecond or e.totalAmount) or (e.totalAmount or e.amount or e.value)
+                         local key = (not IsSecret(e.name) and e.name) or nil
+>                        local row = (#types > 1 or mode == "deaths") and key and byName[key]
+<                        local row = #types > 1 and key and byName[key]
+                         if row and not IsSecret(v) and not IsSecret(row.value) then
+                             row.value = (tonumber(row.value) or 0) + (tonumber(v) or 0)
+                         else
+>                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = e.isLocalPlayer,
+<                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = e.isLocalPlayer }
++                                key = e.sourceGUID, creature = e.sourceCreatureID }
+                             rows[#rows + 1] = row
+                             if key then byName[key] = row end
+                         end
+                     end
+                 end
+>                if #types == 1 and mode ~= "deaths" and not PER_SECOND[mode] then maxAmount = session.maxAmount end
+<                if #types == 1 then maxAmount = session.maxAmount end
+             end
+         end
+     end
+     if not any then return nil end
+     for _, r in ipairs(rows) do r.text = ValueText(mode, r.value) end
+>    if #types > 1 or mode == "deaths" then
+<    if #types > 1 then
+         local sortable = true
+         for _, r in ipairs(rows) do if IsSecret(r.value) then sortable = false end end
+         if sortable then table.sort(rows, function(a, b) return (a.value or 0) > (b.value or 0) end) end
+@@ 588|532
+     return list
+ end
+ 
++-- What the numbers of a list of actors are for a mode.
++local function ActorRows(mode, actors, dur)
++    local field, rows = FIELD[mode], {}
++    for key, a in pairs(actors) do
++        local v = a[field] or 0
++        if v > 0 then
++            if PER_SECOND[mode] then v = v / math.max(1, dur or 1) end
++            rows[#rows + 1] = { name = a.name, class = a.class, value = v, text = ValueText(mode, v), guid = key, key = key }
++        end
++    end
++    table.sort(rows, function(a, b) if a.value ~= b.value then return a.value > b.value end return tostring(a.name) < tostring(b.name) end)
++    rows.max = rows[1] and rows[1].value or 1
++    return rows
++end
++
++-- "133" -> "Fireball", "6603|Cat" -> "Auto Attack (Cat)"
++function M.SpellName(spell)
++    if spell == "other" then return "Other" end
++    local id, by = spell, nil
++    if not IsSecret(spell) and type(spell) == "string" then
++        local a, b = spell:match("^(.-)|(.*)$")
++        if a then id, by = tonumber(a) or a, b end
++    end
++    local name = id
++    if IsSecret(id) or type(id) == "number" then
++        local fn = type(C_Spell) == "table" and C_Spell.GetSpellName or GetSpellInfo
++        local ok, n = pcall(fn, id)
++        name = ok and n or nil
++        if name == nil then name = IsSecret(id) and "?" or "Ability " .. tostring(id) end
++    end
++    if by then return tostring(name) .. " (" .. by .. ")" end
++    return name
++end
++
++-- One player's abilities: actor = { key, name, creature }.
++function M.AbilityRows(mode, view, actor)
++    if mode == "deaths" then return {}, "The game doesn't say what killed them" end
++    local H = S.Sessions
++    if view == "current" and HasDamageMeterApi() and mode ~= "impaired" then
++        if IsSecret(actor.key) then return {}, "Shown when the fight is over" end
++        local rows, any = {}, false
++        for _, tn in ipairs(DM_TYPE[mode] or {}) do
++            local ok, one = pcall(C_DamageMeter.GetCombatSessionSourceFromType, CurrentType(), Enum.DamageMeterType[tn], actor.key, actor.creature)
++            if ok and type(one) == "table" and not IsSecret(one.combatSpells) then
++                any = true
++                for _, sp in ipairs(one.combatSpells or {}) do
++                    local v = PER_SECOND[mode] and sp.amountPerSecond or sp.totalAmount
++                    rows[#rows + 1] = { name = M.SpellName(sp.spellID), value = v, text = ValueText(mode, v), plain = true }
++                end
++                rows.max = rows[1] and rows[1].value
++            end
++        end
++        if any then return rows, #rows == 0 and "Nothing here" or nil end
++        return {}, DM_TYPE[mode] and "Shown when the fight is over" or "No data on this client"
++    end
++    local actors, dur = H.Actors(view)
++    local a = actors and actors[actor.key]
++    if not a then return {}, "Nothing here" end
++    local rows = {}
++    for spell, v in pairs(a.s and a.s[FIELD[mode]] or {}) do
++        if v > 0 then
++            if PER_SECOND[mode] then v = v / math.max(1, dur or 1) end
++            rows[#rows + 1] = { name = M.SpellName(spell), value = v, text = ValueText(mode, v), plain = true }
++        end
++    end
++    table.sort(rows, function(x, y) if x.value ~= y.value then return x.value > y.value end return tostring(x.name) < tostring(y.name) end)
++    rows.max = rows[1] and rows[1].value or 1
++    if #rows == 0 then
++        local s = type(view) == "table" and H.Find(view.s)
++        return rows, s and s.short and "Too old: only the totals are kept" or "No abilities known"
++    end
++    return rows
++end
++
+ local CLEU_ONLY = { mitigation = true, utility = true, interrupts = true, control = true, broken = true }
+ 
+ function M.Rows(mode, segment)
+@@ 684|554
+         rows.max = 100
+         return rows, (#rows == 0) and "No threat" or nil
+     end
++    segment = segment or "current"
+     if mode ~= "impaired" and HasDamageMeterApi() then
+-        local rows = FromApi(mode, segment)
+-        if rows then return rows, nil end
+         -- the client's meter has no such mode and its combat log never reached us
+>        if not DM_TYPE[mode] then return {}, "No data on this client" end
+<        if CLEU_ONLY[mode] and not M.cleuSeen then return {}, "No data on this client" end
++        if segment == "current" then
++            local rows = FromApi(mode)
++            if rows then return rows, nil end
++        end
++    end
++    if type(segment) == "table" then
++        local actors, dur = S.Sessions.Actors(segment)
++        if not actors then return {}, "No longer kept" end
++        return ActorRows(mode, actors, dur), nil
+     end
+     if mode == "impaired" then
+         if not M.CanTrackImpaired() then return {}, "No data on this client" end
+>    elseif not M.cleu and not HasDamageMeterApi() then
+<    elseif not M.cleu then
+         return {}, "No data on this client"
+     end
+>    local actors, dur = S.Sessions.Actors(segment)
+<    local seg = segment == "overall" and M.data.overall or M.data.current
+>    return ActorRows(mode, actors or {}, dur), nil
+<    if not seg then return {}, nil end
+-    local dur = math.max(1, (seg.stop or GetTime()) - seg.start)
+-    local field = FIELD[mode]
+-    local rows = {}
+-    for _, a in pairs(seg.actors) do
+-        local v = a[field] or 0
+-        if v > 0 then
+-            if PER_SECOND[mode] then v = v / dur end
+-            rows[#rows + 1] = { name = a.name, class = a.class, value = v, text = ValueText(mode, v), guid = a.guid }
+-        end
+-    end
+-    table.sort(rows, function(a, b) return a.value > b.value end)
+-    rows.max = rows[1] and rows[1].value or 1
+-    return rows, nil
+ end
+ 
+ ---------------------------------------------------------------------------
+@@ 753|628
+     for _, m in ipairs(M.meters) do
+         local mode = M.ModeFor(m)
+         if mode ~= m.mode then m.mode, m.offset = mode, 0 end
+>        local seg = m.view or M.Segment()
+<        m.segment = M.Segment()
++        if seg ~= m.segment then m.offset = 0 end
++        m.segment = seg
+     end
+     M.RefreshAll()
+     if S.Bindings then pcall(S.Bindings.RefreshAll) end
+@@ 807|680
+     local m = MeterOf(w)
+     local mode, segment = m and m.mode or "damage", m and m.segment or M.Segment()
+     local total = Setting("meter.total", true) ~= false and M.Total(mode, segment) or ""
+>    local title = M.Title(mode, segment, m and m.actor and (M.PlainName(m.actor.name)) or nil)
+<    if total ~= "" then return "%s: %s", M.Title(mode, segment), total end
+>    if m and m.actor then return "%s", title end
+<    return "%s", M.Title(mode, segment)
++    if total ~= "" then return "%s: %s", title, total end
++    return "%s", title
+ end
+ 
+ ---------------------------------------------------------------------------
+@@ 820|691
+ function M.Need()
+     if M.started then return end
+     M.started = true
+>    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "UNIT_PET",
+<    M.data.overall = M.data.overall or NewSegment()
+-    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE", "UNIT_PET",
+                          "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UNIT_THREAT_LIST_UPDATE" }) do
+         pcall(ev.RegisterEvent, ev, e)
+     end
+@@ 835|707
+         M.tryingCleu = nil
+     end
+     pcall(M.ScanRoster)
++    local ok, err = pcall(S.Sessions.Start)
++    if not ok then S.Debug("Sessions: " .. tostring(err)) end
+     local last, acc = GetTime(), 0
+     ev:SetScript("OnUpdate", function(_, elapsed)
+         acc = acc + (elapsed or 0)
+@@ 848|718
+         if dt > 2 then dt = 0.5 end   -- loading screens
+         local ok, err = pcall(M.TickImpaired, dt)
+         if not ok then S.Debug("Meter: " .. tostring(err)) end
++        ok, err = pcall(S.Sessions.Tick)
++        if not ok then S.Debug("Sessions: " .. tostring(err)) end
+     end)
+ end
+ 
+@@ 862|730
+         end
+         return
+     end
+>    if event == "GROUP_ROSTER_UPDATE" or event == "UNIT_PET" or event == "PLAYER_ENTERING_WORLD" then
+<    if event == "PLAYER_REGEN_DISABLED" then
+-        M.data.current = NewSegment()
+-        pcall(M.ScanRoster)
+-    elseif event == "PLAYER_REGEN_ENABLED" then
+-        if M.data.current then M.data.current.stop = GetTime() end
+-    elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_PET" or event == "PLAYER_ENTERING_WORLD" then
+         pcall(M.ScanRoster)
+     end
+     M.RefreshAll()
+@@ 995|868
+     f:Show()
+ end
+ 
+>local function Open(m, anchor, items, current, pick)
+<-- Right-click: current / overall; Shift + right-click: reset; left-click: the mode menu.
++    if not (S.Controls and S.Controls.OpenMenu) then return end
++    S.Controls.OpenMenu(anchor, items, current, pick, R() and R().Kit(m.layout) or nil, m.layout)
++end
++-- The right-click menu.
++function M.MenuItems(m)
++    local items = { { value = "settings", label = "Settings" } }
++    if m.legacy then return items end
++    if m.actor then items[#items + 1] = { value = "players", label = "Back to all players" } end
++    items[#items + 1] = { value = "modes", label = "Choose what it shows" }
++    items[#items + 1] = { value = "current", label = "Current fight" }
++    items[#items + 1] = { value = "overall", label = "Overall" }
++    items[#items + 1] = { value = "past", label = "Past sessions" }
++    items[#items + 1] = { value = "reset", label = "Reset" }
++    return items
++end
++-- "current", "overall" (kept as the setting) or { s = session, b = battle } (this meter, until it is changed or /reload).
++function M.SetView(m, view)
++    m.view = type(view) == "table" and view or nil
++    m.offset = 0
++    if not m.view and view ~= M.Segment() then M.ToggleSegment() else M.UpdateModes() end
++end
++function M.SetActor(m, row)
++    if row and not row.plain then m.actor = { key = row.isPlayer and UnitGUID and UnitGUID("player") or row.key, name = row.name, creature = row.creature }
++    else m.actor = nil end
++    m.offset = 0
++    M.UpdateModes()
++end
++-- A name as the meter shows it, or a word for it while the game keeps it secret.
++function M.PlainName(name)
++    if name == nil or IsSecret(name) then return "Player" end
++    if S.Bindings and S.Bindings.FormatName then return S.Bindings.FormatName(name) end
++    return name
++end
++
++-- A long list, so many at a time, newest first.
++M.PAGE = 14
++local function Pages(m, anchor, list, first, pick, head)
++    local items = {}
++    if first == 1 then for _, h in ipairs(head or {}) do items[#items + 1] = h end
++    else items[1] = { value = "newer", label = "Newer ..." } end
++    for i = first, math.min(#list, first + M.PAGE - 1) do items[#items + 1] = list[i] end
++    if first + M.PAGE <= #list then items[#items + 1] = { value = "older", label = "Older ..." } end
++    Open(m, anchor, items, nil, function(v)
++        if v == "newer" then Pages(m, anchor, list, first - M.PAGE, pick, head)
++        elseif v == "older" then Pages(m, anchor, list, first + M.PAGE, pick, head)
++        else pick(v) end
++    end)
++end
++function M.PastMenu(m, anchor)
++    local H = S.Sessions
++    local list, all = {}, H.DB().list
++    for i = #all, 1, -1 do
++        local s = all[i]
++        if #s.battles > 0 then list[#list + 1] = { value = s.id, label = H.SessionLabel(s) } end
++    end
++    if #list == 0 then S.Print("No sessions are kept yet: the first one starts with a fight.") return end
++    Pages(m, anchor, list, 1, function(id) M.BattleMenu(m, anchor, id) end)
++end
++function M.BattleMenu(m, anchor, id)
++    local H = S.Sessions
++    local s = H.Find(id)
++    if not s then return end
++    local list = {}
++    for i = #s.battles, 1, -1 do list[#list + 1] = { value = s.battles[i].id, label = H.BattleLabel(s.battles[i]) } end
++    Pages(m, anchor, list, 1, function(b)
++        if b == "sessions" then M.PastMenu(m, anchor) else M.SetView(m, { s = id, b = b ~= "all" and b or nil }) end
++    end, { { value = "sessions", label = "Back to the sessions" }, { value = "all", label = "Overall: all " .. #s.battles .. " fights" } })
++end
++
++-- Reset: what this meter shows, or everything. Nothing goes before a Yes.
++function M.AskReset(m, anchor)
++    local H = S.Sessions
++    local view = m.view or M.Segment()
++    local name = H.ViewName(view)
++    local own = HasDamageMeterApi()
++    Open(m, anchor, { { value = "shown", label = "Reset " .. name }, { value = "all", label = "Reset all data" } }, nil, function(v)
++        if v == "all" then
++            S.Ask("Delete all sessions and fights of this character?" .. (own and " The game's own damage meter starts again too." or ""), function() H.Reset("all") end)
++        else S.Ask("Delete the numbers of " .. name .. "? Everything else stays.", function() H.Reset(view) end) end
++    end)
++end
++
++function M.Do(m, v, anchor)
++    if v == "settings" then S.Settings.OpenFor(m.legacy and m.frame:GetParent().FormalizeKey or "meter")
++    elseif v == "players" then M.SetActor(m, nil)
++    elseif v == "modes" then M.OpenMenu(m, anchor)
++    elseif v == "current" or v == "overall" then M.SetView(m, v)
++    elseif v == "past" then M.PastMenu(m, anchor)
++    elseif v == "reset" then M.AskReset(m, anchor) end
++end
++function M.Menu(m, anchor) Open(m, anchor, M.MenuItems(m), nil, function(v) M.Do(m, v, anchor) end) end
++
++-- Right-click: the menu; Shift + right-click: reset; left-click: the modes.
+ local function Click(m, button, anchor)
+     if button == "RightButton" then
+>        if IsShiftKeyDown and IsShiftKeyDown() then if not m.legacy then M.AskReset(m, anchor) end else M.Menu(m, anchor) end
+<        if IsShiftKeyDown and IsShiftKeyDown() then M.Reset() else M.ToggleSegment() end
+     elseif button == "LeftButton" and not m.legacy then
+         M.OpenMenu(m, anchor)
+     end
+@@ 1119|899
+                 GameTooltip:SetText(M.Title(m.mode, m.segment))
+                 if GameTooltip.AddLine then
+                     if not m.legacy then GameTooltip:AddLine("Left-click: choose what the meter shows", 0.8, 0.8, 0.8) end
+>                    GameTooltip:AddLine("Right-click: settings, overall, past sessions", 0.8, 0.8, 0.8)
+<                    GameTooltip:AddLine("Right-click: current fight / overall", 0.8, 0.8, 0.8)
+                     GameTooltip:AddLine("Shift + right-click: reset", 0.8, 0.8, 0.8)
+                 end
+                 GameTooltip:Show()
+@@ 1138|918
+ -- What the chat gets: the title and the first rows, as plain text.
+ function M.ChatLines(m, count)
+     local out = {}
+>    local rows, total = nil, ""
+<    local rows = M.Rows(m.mode, m.segment)
+>    if m.actor then rows = M.AbilityRows(m.mode, m.segment, m.actor)
+<    local total = M.Total(m.mode, m.segment)
+>    else rows, total = M.Rows(m.mode, m.segment), M.Total(m.mode, m.segment) end
+<    out[1] = "Formalize: " .. M.Title(m.mode, m.segment) .. (total ~= "" and " (" .. total .. ")" or "")
++    out[1] = "Formalize: " .. M.Title(m.mode, m.segment, m.actor and M.PlainName(m.actor.name)) .. (total ~= "" and " (" .. total .. ")" or "")
+     for i = 1, math.min(count or 5, #rows) do
+         local r = rows[i]
+         if IsSecret(r.name) or IsSecret(r.text) then return nil end   -- the game keeps these numbers to itself
+@@ 1178|957
+             K.OpenMenu(self, list, nil, function(channel) M.Link(m, channel) end, R() and R().Kit(m.layout) or nil, m.layout)
+         else M.Link(m, list[1].value) end
+     end
+>    local function settings() M.Do(m, "settings") end
+<    local function settings()
+-        local p = m.frame:GetParent()
+-        if S.Settings and S.Settings.OpenFor then S.Settings.OpenFor(p and p.FormalizeKey) end
+-    end
+     local at = 0
+>    for i, q in ipairs({ { "Reset", 38, "Reset this fight or everything", function(self) M.AskReset(m, self) end }, { "Link", 32, "Link the first 5 to chat", link },
+<    for i, q in ipairs({ { "Reset", 38, "Start counting again", function() M.Reset() end }, { "Link", 32, "Link the first 5 to chat", link },
+         { "Settings", 46, "This meter's settings", settings } }) do
+         local b = CreateFrame("Button", nil, f)
+         b:SetSize(q[2], 16)
+@@ 1355|1137
+             rows = { { name = "Testy", class = "MAGE", value = 900, text = "900" }, { name = "Friend", class = "PRIEST", value = 400, text = "400" } }
+             rows.max = 900
+         else
+>            if m.actor then rows, message = M.AbilityRows(m.mode, m.segment, m.actor)
+<            rows, message = M.Rows(m.mode, m.segment)
++            else rows, message = M.Rows(m.mode, m.segment) end
+         end
+         m.list = rows
+         local n = m.n
+@@ 1377|1158
+                     r.name:SetTextColor(cr, cg, cb, 1)
+                 end
+                 local nm = row.name
+>                if not row.plain and S.Bindings and S.Bindings.FormatName then nm = S.Bindings.FormatName(nm) end
+<                if S.Bindings and S.Bindings.FormatName then nm = S.Bindings.FormatName(nm) end
+                 if not pcall(r.name.SetFormattedText, r.name, "%d. %s", m.offset + i, nm or "?") then
+                     r.name:SetText("?")
+                 end
+@@ 1398|1179
+     end)
+     lf:SetScript("OnMouseUp", function(self, button)
+         if preview then return end
++        -- a click on a player: their abilities; on an ability: back
++        if button == "LeftButton" and not m.legacy then
++            for i, r in ipairs(m.rows) do
++                local row = m.list and m.list[m.offset + i]
++                if row and r.frame:IsShown() and r.frame:IsMouseOver() then M.SetActor(m, row) return end
++            end
++        end
+         if button == "RightButton" or not m.titleButton then Click(m, button, self) end
+     end)
+     if preview then m.render() return end
+@file Addon/Parts.lua|changed|4|3
+@@ 514|514
+         add({ kind = "color", label = "Colour" }, "hex")
+     end
+ 
+>    local el = S.Homes and S.Homes.Element(S.Homes.ElementOfKind(kind))
+<    for _, key in ipairs(S.Homes and S.Homes.OfKind(kind) or {}) do
+>    if el and #S.Homes.ElementKeys(el.id) > 0 then
+<        if not out.every then out.every = true; head("Every " .. (P.NAMES[kind] or "part of this kind"):lower()) end
+>        head("Every " .. (P.NAMES[kind] or "part of this kind"):lower())
+<        out[#out + 1] = S.Homes.Item(key)
++        out[#out + 1] = { kind = "action", label = "What is the same for all of them", button = el.label, run = function() S.Settings.OpenTab(el.id, f.FormalizeKey) end }
+     end
+ 
+     head("This component")
+@file Addon/QuestMenu.lua|changed|2|0
+@@ 57|57
+         { value = "lock", label = QM.Locked() and "Unlock tracker" or "Lock tracker" },
+         { value = "ignoreglobal", label = "Ignore globally" },
+         { value = "ignorechar", label = "Ignore on " .. tostring(name) },
++        { value = "settings", label = "Settings" },
+         { value = "cancel", label = "Cancel" },
+     }
+ end
+@@ 163|162
+         if url then QM.ShowCopy("WoWHead: " .. tostring(q.title), url) else S.Print("This quest has no ID to look up.") end
+     elseif v == "lock" then FormalizeDB.questLocked = not QM.Locked() or nil
+     elseif v == "ignoreglobal" then if S.QuestIgnore then S.QuestIgnore.Ignore("global", q.id, q.title) end
++    elseif v == "settings" then S.Settings.OpenFor("quests")
+     elseif v == "ignorechar" then if S.QuestIgnore then S.QuestIgnore.Ignore("char", q.id, q.title) end
+     end
+     if state and state.rebuild then pcall(state.rebuild) end
+@file Addon/Roles/DurabilityRole.lua|changed|36|26
+@@ 1|1
+ -- Formalize: durability (a role; see Extras.lua).
+ local S = Formalize
+ local X = S.Extras
+-local Call, Num = X.Call, X.Num
+ 
+>-- One small bar per gear slot that has durability, coloured green to red as it wears. A worn part has its item's
+<-- One small bar per gear slot that has durability, coloured green to red as it wears.
+>-- icon beside its bar, never on it (Durability.lua, D.Arrange: the same for every size).
+<local DUR_SLOTS = { 1, 3, 5, 6, 7, 8, 9, 10, 16, 17, 18 }   -- head .. ranged
++local function Draw(e, fr, picture)
++    local list = S.Durability.Arrange(fr, e.w, e.h)
++    for i, b in ipairs(e.bars) do
++        local p = list[i]
++        local x, y, w, h = unpack(p and p.bar or {})
++        b.back:SetShown(p ~= nil); b.fill:SetShown(p ~= nil)
++        local icon = p and p.icon and picture(p.slot)
++        b.icon:SetShown(icon and true or false)
++        if p then
++            b.back:ClearAllPoints()
++            b.back:SetPoint("BOTTOMLEFT", e.lf, "BOTTOMLEFT", x, y)
++            b.back:SetSize(w, h)
++            b.fill:SetSize(w, math.max(1, h * p.frac))
++            b.fill:SetVertexColor(S.Render.HealthRGB(p.frac))
++        end
++        if icon then
++            b.icon:SetTexture(icon)
++            b.icon:ClearAllPoints()
++            b.icon:SetPoint("BOTTOMLEFT", e.lf, "BOTTOMLEFT", p.icon[1], p.icon[2])
++            b.icon:SetSize(p.icon[3], p.icon[3])
++        end
++    end
++end
++
+ X.Define("durability", {
+     build = function(e)
+         e.bars = {}
+>        for i = 1, #S.Durability.SLOTS do
+<        local n = #DUR_SLOTS
+-        local bw = (e.w - 2 * (n - 1)) / n
+-        for i = 1, n do
+             local back = e.lf:CreateTexture(nil, "BACKGROUND")
+             back:SetColorTexture(0, 0, 0, 0.5)
+-            back:SetSize(bw, e.h)
+-            back:SetPoint("BOTTOMLEFT", e.lf, "BOTTOMLEFT", (i - 1) * (bw + 2), 0)
+             local fill = e.lf:CreateTexture(nil, "ARTWORK")
+             fill:SetColorTexture(1, 1, 1, 1)
+-            fill:SetWidth(bw)
+             fill:SetPoint("BOTTOM", back, "BOTTOM")
++            local icon = e.lf:CreateTexture(nil, "ARTWORK")
++            icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+             local holder = CreateFrame("Frame", nil, e.lf)
+             holder:SetAllPoints(back)
+             if S.Style and S.Style.MaskShape then
+@@ 46|26
+                 S.Style.MaskShape(back, holder, kit)
+                 S.Style.MaskShape(fill, holder, kit)
+             end
+>            e.bars[i] = { back = back, fill = fill, icon = icon }
+<            e.bars[i] = { back = back, fill = fill }
+         end
+     end,
+>    preview = function(e)
+<    preview = function(e) for i, b in ipairs(e.bars) do b.fill:SetHeight(e.h * (1 - i / 14)); b.fill:SetVertexColor(S.Render.HealthRGB(1 - i / 14)) end end,
+>        local fr = {}
+<    events = { "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" },
+>        for i, s in ipairs(S.Durability.SLOTS) do fr[s[1]] = i % 3 == 1 and 1 - i / 14 or 1 end
+<    update = function(e)
+>        Draw(e, fr, function(slot) return S.Durability.Icon(slot) or 134400 end)
+<        for i, slot in ipairs(DUR_SLOTS) do
+-            local cur, max = Call(GetInventoryItemDurability, slot)
+-            cur, max = Num(cur), Num(max)
+-            local b = e.bars[i]
+-            if cur and max and max > 0 then
+-                local f = cur / max
+-                b.back:Show(); b.fill:Show()
+-                b.fill:SetHeight(math.max(1, e.h * f))
+-                b.fill:SetVertexColor(S.Render.HealthRGB(f))
+-            else
+-                b.back:Hide(); b.fill:Hide()
+-            end
+-        end
+     end,
++    events = { "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" },
++    update = function(e) Draw(e, (S.Durability.Read()), S.Durability.Icon) end,
+ })
+@file Addon/Sessions.lua|new|650|0
+@@ 1|0
++-- Formalize: the damage meter's history (Meter.lua shows it).
++--
++-- A session is a stay in one place: the open world, a dungeon, a raid, a battleground or an arena match.
++-- It holds one battle for every fight in it. "Overall" is never counted apart: it is the sum of the battles.
++--
++-- Where the numbers come from:
++--   * clients with a damage meter of their own (C_DamageMeter) keep them from addons during combat, so a battle
++--     is read when the fight is over: damage, healing, damage taken, absorbs, deaths, interrupts and dispels,
++--     for every player and ability. Crowd control isn't in it.
++--   * other clients: the combat log (Meter.lua counts it), kept as it is when the fight ends.
++--
++-- Saved for each character (FormalizeMeterDB), at most meter.keep sessions. The game writes saved data at logout
++-- and /reload; when the program itself is killed, what happened since then is lost.
++--   db = { next = id, open = id of the running session, list = { session, ... } oldest first, ids, running }
++--   session = { id, kind, key, name, start, stop, seen, began, result, battles = { battle, ... } }
++--   battle = { id, name, at, dur, boss, result, actors = { [key] = { name, class, damage = n, ..., s = { damage = { [ability] = n } } } } }
++
++local S = Formalize
++local H = {}
++S.Sessions = H
++local M = S.Meter
++
++local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
++local function Call(fn, ...)
++    if type(fn) ~= "function" then return nil end
++    local r = { pcall(fn, ...) }
++    if r[1] then return unpack(r, 2, table.maxn(r)) end
++end
++local function Plain(v) if v == nil or IsSecret(v) then return nil end return v end
++local function Num(v) v = Plain(v) return type(v) == "number" and v or nil end
++local function Now() return time() end
++
++H.FIELDS = { "damage", "healing", "taken", "deaths", "interrupts", "dispels", "mitigation", "utility", "impaired", "control", "broken" }
++H.KINDS = { world = "Open world", dungeon = "Dungeon", raid = "Raid", battleground = "Battleground", arena = "Arena" }
++H.RESUME = 1800       -- coming back to a place within this time goes on with its session
++H.BATTLES = 60        -- in one session; the oldest are put together beyond it
++H.ABILITIES = 10      -- kept for each player and number; the rest is "Other"
++H.DETAILS = 120000    -- ability numbers kept in all; beyond it the oldest sessions keep their totals only
++
++if S.Config then
++    S.Config.Define("meter.keep", { kind = "number", default = 20, min = 1, max = 100, step = 1, label = "Sessions kept",
++        section = "meter", combat = true })
++end
++
++---------------------------------------------------------------------------
++-- The store
++---------------------------------------------------------------------------
++function H.DB()
++    if type(FormalizeMeterDB) ~= "table" then FormalizeMeterDB = {} end
++    local d = FormalizeMeterDB
++    d.next, d.list, d.ids = d.next or 1, d.list or {}, d.ids or {}
++    return d
++end
++local function NewId() local d = H.DB() d.next = d.next + 1 return d.next - 1 end
++function H.Find(id) for i, s in ipairs(H.DB().list) do if s.id == id then return s, i end end end
++function H.Battle(s, id) for i, b in ipairs(s and s.battles or {}) do if b.id == id then return b, i end end end
++function H.Open() local d = H.DB() return d.open and H.Find(d.open) or nil end
++
++local sums = {}   -- [session id] = its overall, until something in it changes
++local function Changed(s) if s then sums[s.id] = nil end end
++
++function H.AddTo(to, actors)
++    for key, a in pairs(actors or {}) do
++        local t = to[key]
++        if not t then t = { name = a.name, class = a.class }; to[key] = t end
++        t.class = t.class or a.class
++        for _, f in ipairs(H.FIELDS) do if a[f] and a[f] ~= 0 then t[f] = (t[f] or 0) + a[f] end end
++        for f, list in pairs(a.s or {}) do
++            t.s = t.s or {}
++            t.s[f] = t.s[f] or {}
++            for k, v in pairs(list) do t.s[f][k] = (t.s[f][k] or 0) + v end
++        end
++    end
++    return to
++end
++-- A session's overall: { actors, dur }, the sum of its battles.
++function H.Sum(s)
++    if not s then return { actors = {}, dur = 0 } end
++    local r = sums[s.id]
++    if not r then
++        r = { actors = {}, dur = 0 }
++        for _, b in ipairs(s.battles) do H.AddTo(r.actors, b.actors); r.dur = r.dur + (b.dur or 0) end
++        sums[s.id] = r
++    end
++    return r
++end
++
++-- The largest abilities of a list, the others as one.
++local function Largest(list)
++    local keys = {}
++    for k in pairs(list) do if k ~= "other" then keys[#keys + 1] = k end end
++    if #keys <= H.ABILITIES then return list end
++    table.sort(keys, function(a, b) if list[a] ~= list[b] then return list[a] > list[b] end return tostring(a) < tostring(b) end)
++    local out = { other = list.other or 0 }
++    for i, k in ipairs(keys) do if i <= H.ABILITIES then out[k] = list[k] else out.other = out.other + list[k] end end
++    return out
++end
++-- What is saved of the actors of a fight: no zeros, the largest abilities. nil when nothing happened.
++function H.Pack(actors)
++    local out, any = {}, false
++    for key, a in pairs(actors or {}) do
++        local t = { name = a.name, class = a.class }
++        local has = false
++        for _, f in ipairs(H.FIELDS) do if (a[f] or 0) > 0 then t[f] = a[f]; has = true end end
++        for f, list in pairs(a.s or {}) do
++            if next(list) and (a[f] or 0) > 0 then t.s = t.s or {}; t.s[f] = Largest(list) end
++        end
++        if has then out[key] = t; any = true end
++    end
++    return any and out or nil
++end
++
++local function Details(s)
++    local n = 0
++    for _, b in ipairs(s.battles) do for _, a in pairs(b.actors) do for _, list in pairs(a.s or {}) do for _ in pairs(list) do n = n + 1 end end end end
++    return n
++end
++-- Keeps the store within its limits: the number of sessions, of battles in one, and of ability numbers in all.
++function H.Trim()
++    local d = H.DB()
++    local keep = tonumber(S.Config and S.Config.Get("meter.keep")) or 20
++    local i = 1
++    while #d.list > math.max(1, keep) and i <= #d.list do
++        if d.list[i].id ~= d.open then sums[d.list[i].id] = nil; table.remove(d.list, i) else i = i + 1 end
++    end
++    for _, s in ipairs(d.list) do
++        while #s.battles > H.BATTLES do
++            local a, b = s.battles[1], table.remove(s.battles, 2)
++            if not a.joined then a.actors = H.AddTo({}, a.actors) end
++            H.AddTo(a.actors, b.actors)
++            a.dur, a.joined = (a.dur or 0) + (b.dur or 0), (a.joined or 1) + (b.joined or 1)
++            a.name, a.boss, a.result = "Earlier fights (" .. a.joined .. ")", nil, nil
++            a.actors = H.Pack(a.actors) or {}
++            Changed(s)
++        end
++    end
++    local all = 0
++    for k = #d.list, 1, -1 do
++        local s = d.list[k]
++        if not s.short then
++            all = all + Details(s)
++            if all > H.DETAILS and k < #d.list then
++                s.short = true
++                for _, b in ipairs(s.battles) do for _, a in pairs(b.actors) do a.s = nil end end
++                Changed(s)
++            end
++        end
++    end
++end
++
++---------------------------------------------------------------------------
++-- Sessions: where you are
++---------------------------------------------------------------------------
++local INSTANCE = { party = "dungeon", scenario = "dungeon", raid = "raid", pvp = "battleground", arena = "arena" }
++function H.Place()
++    local inside, what = Call(IsInInstance)
++    local kind = Plain(inside) and INSTANCE[Plain(what) or ""] or "world"
++    if kind == "world" then return { kind = kind, key = kind, name = H.KINDS.world } end
++    local r = { Call(GetInstanceInfo) }
++    local name, id, difficulty = Plain(r[1]), Plain(r[8]), Plain(r[3])
++    local p = { kind = kind, key = kind .. ":" .. tostring(id or name) .. ":" .. tostring(difficulty or 0), name = name or H.KINDS[kind] }
++    if kind == "arena" or kind == "battleground" then
++        local ms = Num(Call(GetBattlefieldInstanceRunTime))
++        if ms and ms > 0 then p.began = Now() - math.floor(ms / 1000) end
++    end
++    return p
++end
++local function Match(kind) return kind == "arena" or kind == "battleground" end
++-- Is the session `s` (last there at `at`) the one of the place `p`? A match is one session however often you come back to it.
++local function Same(s, p, at)
++    if s.key ~= p.key or s.over then return false end
++    if Match(p.kind) then
++        if s.began and p.began then return math.abs(s.began - p.began) < 90 end
++        return s.stop == nil and Now() - at < 600
++    end
++    return Now() - at < H.RESUME
++end
++
++function H.Close(s, at)
++    local d = H.DB()
++    s.stop = at or Now()
++    if d.open == s.id then d.open = nil end
++    if #s.battles == 0 then   -- (nothing happened: nothing to look back at)
++        local waiting = false
++        for _, e in pairs(d.ids) do if e.s == s.id and e.dirty then waiting = true end end
++        local _, i = H.Find(s.id)
++        if i and not waiting then table.remove(d.list, i) end
++    end
++end
++
++-- Called when the place may have changed, at login and now and then.
++function H.Check()
++    local d, p = H.DB(), H.Place()
++    local s = H.Open()
++    if s then
++        if Same(s, p, s.seen or s.start) then
++            s.seen, s.began = Now(), s.began or p.began
++            return s
++        end
++        -- released outside a dungeon or raid: the run isn't over
++        if p.kind == "world" and (s.kind == "dungeon" or s.kind == "raid") and Now() - (s.seen or s.start) < H.RESUME
++            and Plain(Call(UnitIsGhost, "player")) then return s end
++        H.encounter = nil
++        if H.fight then H.EndFight() end
++        -- (left just now, or at the last logout)
++        H.Close(s, Now() - (s.seen or s.start) < 120 and Now() or s.seen)
++    end
++    for i = #d.list, 1, -1 do
++        local o = d.list[i]
++        if Same(o, p, o.stop or o.seen or o.start) then
++            table.remove(d.list, i)
++            table.insert(d.list, o)
++            o.stop, o.seen, d.open = nil, Now(), o.id
++            return o
++        end
++    end
++    s = { id = NewId(), kind = p.kind, key = p.key, name = p.name, start = Now(), seen = Now(), began = p.began, battles = {} }
++    d.list[#d.list + 1] = s
++    d.open = s.id
++    H.Trim()
++    return s
++end
++
++---------------------------------------------------------------------------
++-- Fights
++---------------------------------------------------------------------------
++local function UnitNameOf(unit)
++    local n = Plain(Call(UnitName, unit))
++    return type(n) == "string" and n ~= "" and n or nil
++end
++local function Opponents()
++    local out = {}
++    for i = 1, 5 do out[#out + 1] = UnitNameOf("arena" .. i) end
++    return #out > 0 and "vs " .. table.concat(out, ", ") or nil
++end
++-- What a fight is called: the boss, the opponents, the place, or whom it was against.
++function H.FightName(fight, s, given)
++    if fight and fight.boss then return fight.boss end
++    if s.kind == "arena" then return (fight and fight.foes) or Opponents() or s.name end
++    if s.kind == "battleground" and fight and fight.place then return fight.place end
++    if type(given) == "string" and given ~= "" then return given end
++    return fight and (fight.foe or fight.place) or s.name
++end
++function H.StartFight()
++    if H.fight then return H.fight end
++    local s = H.Check()
++    local place = Plain(Call(GetSubZoneText))
++    if type(place) ~= "string" or place == "" then place = Plain(Call(GetRealZoneText)) end
++    H.fight = { s = s.id, at = Now(), from = GetTime(), place = place, foe = UnitNameOf("target"), foes = s.kind == "arena" and Opponents() or nil }
++    if H.encounter then H.fight.boss = H.encounter.name end
++    M.BeginSegment()
++    if M.HasOwnMeter() then H.Look() end
++    return H.fight
++end
++
++local function InFight(unit)
++    return Plain(Call(UnitAffectingCombat, unit)) and true or false
++end
++-- A fight goes on while you are in it, while its boss is, and, when you are dead, while the group near you still fights.
++function H.Going()
++    if (InCombatLockdown and InCombatLockdown()) or InFight("player") then return true end
++    if H.encounter then return true end
++    if Plain(Call(UnitIsDeadOrGhost, "player")) then
++        local raid = IsInRaid and IsInRaid()
++        for i = 1, raid and 40 or 4 do
++            local u = (raid and "raid" or "party") .. i
++            if Plain(Call(UnitExists, u)) and Plain(Call(UnitIsVisible, u)) and InFight(u) then return true end
++        end
++    end
++    return false
++end
++local function File(s, fight, actors, dur, given, old)
++    local b = old or { id = NewId() }
++    b.name, b.at = H.FightName(fight, s, given), fight and fight.at or b.at or Now()
++    b.boss, b.result, b.dur, b.actors = fight and fight.boss and true or b.boss, fight and fight.result or b.result, math.max(1, dur or 1), actors
++    if not old then
++        local at = #s.battles + 1
++        while at > 1 and (s.battles[at - 1].at or 0) > b.at do at = at - 1 end
++        table.insert(s.battles, at, b)
++    end
++    if s.kind == "arena" and b.name:find("^vs ") then s.foes = b.name end
++    Changed(s)
++    H.Trim()
++    return b
++end
++function H.EndFight()
++    local fight = H.fight
++    if not fight then return end
++    H.fight = nil
++    local seg = M.data.current
++    if seg and not seg.stop then seg.stop = GetTime() end
++    local s = H.Find(fight.s)
++    if not s then return end
++    s.seen = Now()
++    if M.HasOwnMeter() then
++        H.Look(fight)
++        fight.own = H.Pack(seg and seg.actors)   -- (what only Formalize counts: time impaired)
++        H.Read()
++    else
++        local actors = H.Pack(seg and seg.actors)
++        if actors then seg.battle = File(s, fight, actors, seg.stop - seg.start).id end
++    end
++end
++
++---------------------------------------------------------------------------
++-- The game's own meter: which of its fights are ours, and reading them once it lets us
++---------------------------------------------------------------------------
++-- db.ids[the game's id] = { s = session, b = battle, fight, dirty = to read, off = reset by the player, name }
++local waiting = {}   -- [id] = the fight it belongs to, while this login lasts
++local function Newest()
++    local list, top = Call(C_DamageMeter.GetAvailableCombatSessions), nil
++    if type(list) ~= "table" then return nil, {} end
++    local known = {}
++    for _, e in ipairs(list) do
++        local id = Num(e.sessionID)
++        if id then known[id] = e; if not top or id > top then top = id end end
++    end
++    return top, known
++end
++function H.Newest() return (Newest()) end
++-- New ones belong to the fight going on (or just over).
++function H.Look(fight)
++    fight = fight or H.fight
++    local d = H.DB()
++    local top, known = Newest()
++    for id in pairs(d.ids) do if not known[id] then d.ids[id] = nil end end
++    if not fight then return end
++    for id in pairs(known) do
++        if not d.ids[id] and (H.first or 0) < id then d.ids[id] = { s = fight.s, dirty = true }; waiting[id] = fight end
++        if waiting[id] == nil and d.ids[id] and d.ids[id].dirty then waiting[id] = fight end
++    end
++end
++-- At login: what the game has from before, and we know nothing about, isn't ours.
++function H.SkipOld()
++    local top, known = Newest()
++    H.first = 0
++    for id, e in pairs(H.DB().ids) do   -- (a new start of the game counts from 1 again)
++        local name = known[id] and Plain(known[id].name)
++        if not known[id] or (e.b and e.name and name and e.name ~= name) then H.DB().ids[id] = nil end
++    end
++    for id in pairs(known) do if not H.DB().ids[id] and id > H.first then H.first = id end end
++end
++
++local TYPES = { { "DamageDone", "damage" }, { "HealingDone", "healing" }, { "DamageTaken", "taken" }, { "Absorbs", "mitigation" },
++    { "Interrupts", "interrupts" }, { "Dispels", "dispels" }, { "Deaths", "deaths" } }
++-- One of the game's fights as actors, or nil while something in it is still kept from us.
++function H.FromGame(id)
++    local actors, dur = {}, nil
++    for _, t in ipairs(TYPES) do
++        local which, field = Enum.DamageMeterType[t[1]], t[2]
++        local ses = which ~= nil and Call(C_DamageMeter.GetCombatSessionFromID, id, which)
++        if type(ses) == "table" then
++            if IsSecret(ses.combatSources) or IsSecret(ses.totalAmount) then return nil end
++            dur = dur or Num(ses.durationSeconds)
++            for _, src in ipairs(ses.combatSources or {}) do
++                local guid, name, total = src.sourceGUID, src.name, src.totalAmount
++                if IsSecret(guid) or IsSecret(name) or IsSecret(total) then return nil end
++                if Plain(src.sourceDisplayType) ~= 2 then   -- (2: an enemy)
++                    local pet = guid and M.data.pets[guid]
++                    local owner = pet and M.data.names[pet]
++                    local key = pet or guid or name or "?"
++                    local a = actors[key]
++                    if not a then
++                        a = { name = owner and owner.name or name or "?", class = owner and owner.class or Plain(src.classFilename), s = {} }
++                        if Ambiguate then a.name = Call(Ambiguate, a.name, "short") or a.name end
++                        actors[key] = a
++                    end
++                    -- (a line for every death)
++                    a[field] = (a[field] or 0) + (field == "deaths" and 1 or tonumber(total) or 0)
++                    local one = field ~= "deaths" and Call(C_DamageMeter.GetCombatSessionSourceFromID, id, which, guid, src.sourceCreatureID)
++                    if type(one) == "table" and not IsSecret(one.combatSpells) then
++                        local list = a.s[field] or {}
++                        a.s[field] = list
++                        for _, sp in ipairs(one.combatSpells or {}) do
++                            if IsSecret(sp.spellID) or IsSecret(sp.totalAmount) or IsSecret(sp.creatureName) then return nil end
++                            local by = sp.creatureName ~= "" and sp.creatureName or (pet and name) or nil
++                            local k = by and (tostring(sp.spellID) .. "|" .. by) or sp.spellID
++                            if k then list[k] = (list[k] or 0) + (tonumber(sp.totalAmount) or 0) end
++                        end
++                    end
++                end
++            end
++        end
++    end
++    for _, a in pairs(actors) do a.utility = (a.interrupts or 0) + (a.dispels or 0) end
++    return actors, dur
++end
++-- Reads what is waiting. True when nothing is left.
++function H.Read()
++    if not M.HasOwnMeter() then return true end
++    if InCombatLockdown and InCombatLockdown() then return false end
++    local d, done = H.DB(), true
++    local _, known = Newest()
++    local order = {}
++    for id, e in pairs(d.ids) do if e.dirty then order[#order + 1] = id end end
++    table.sort(order)
++    for _, id in ipairs(order) do
++        local e, fight = d.ids[id], waiting[id]
++        local s = H.Find(e.s)
++        if e.off or not s or not known[id] then e.dirty = nil
++        else
++            local actors, dur = H.FromGame(id)
++            if not actors then done = false
++            elseif not (fight and fight == H.fight) then
++                e.dirty = nil
++                e.name = Plain(known[id].name)
++                local own = fight and fight.own
++                if own then
++                    fight.own = nil
++                    for key, a in pairs(own) do
++                        local t = actors[key]
++                        if not t then t = { name = a.name, class = a.class }; actors[key] = t end
++                        t.impaired = a.impaired
++                    end
++                end
++                local old = e.b and H.Battle(s, e.b)
++                if old and not own then for key, a in pairs(old.actors) do if a.impaired and actors[key] then actors[key].impaired = a.impaired end end end
++                local packed = H.Pack(actors)
++                if packed then
++                    e.b = File(s, fight, packed, dur or Num(known[id].durationSeconds) or 1, e.name, old).id
++                end
++            end
++        end
++    end
++    return done
++end
++
++---------------------------------------------------------------------------
++-- Reset: only what was chosen
++---------------------------------------------------------------------------
++local function Forget(test)
++    local d = H.DB()
++    for id, e in pairs(d.ids) do if test(e, id) then e.off, e.dirty, waiting[id] = true, nil, nil end end
++end
++function H.RemoveBattle(s, id)
++    local _, i = H.Battle(s, id)
++    if not i then return false end
++    table.remove(s.battles, i)
++    Changed(s)
++    Forget(function(e) return e.b == id end)
++    if M.data.current and M.data.current.battle == id then M.data.current = nil end
++    return true
++end
++-- The fight going on or last seen.
++function H.ResetCurrent()
++    local s = H.fight and H.Find(H.fight.s) or H.Open()
++    local seg = M.data.current
++    if M.HasOwnMeter() then
++        if H.fight then H.Look() end
++        local top = Newest()
++        local e = top and H.DB().ids[top]
++        if e and e.b then for _, q in ipairs(H.DB().list) do if H.RemoveBattle(q, e.b) then break end end end
++        if top then H.DB().ids[top] = { s = s and s.id, off = true } waiting[top] = nil end
++        M.data.current = nil
++    elseif seg and seg.battle then
++        for _, q in ipairs(H.DB().list) do if H.RemoveBattle(q, seg.battle) then break end end
++        M.data.current = nil
++    end
++    if H.fight then M.BeginSegment(true) end
++end
++function H.RemoveSession(s)
++    local d = H.DB()
++    local ids = {}
++    for _, b in ipairs(s.battles) do ids[b.id] = true end
++    Forget(function(e) return e.s == s.id end)
++    if M.data.current and (ids[M.data.current.battle or 0] or (H.fight and H.fight.s == s.id)) then
++        M.data.current = nil
++        if H.fight then M.BeginSegment(true) end
++    end
++    sums[s.id] = nil
++    if d.open == s.id then s.battles = {}   -- (you are still there: it starts again)
++    else local _, i = H.Find(s.id) if i then table.remove(d.list, i) end end
++end
++function H.ResetAll()
++    local d = H.DB()
++    d.list, d.open, d.ids, sums, waiting = {}, nil, {}, {}, {}
++    M.data.current = nil
++    if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then Call(C_DamageMeter.ResetAllCombatSessions) end
++    local s = H.Check()
++    if H.fight then H.fight.s = s.id; M.BeginSegment(true) end
++end
++
++---------------------------------------------------------------------------
++-- Events (once a design has a meter: M.Need)
++---------------------------------------------------------------------------
++-- /reload or a lost connection in the middle of a fight: the fight goes on when it still does, else it is kept as it was.
++function H.Save()
++    local d = H.DB()
++    local s = H.Open()
++    if s then s.seen = Now() end
++    d.running = nil
++    local f, seg = H.fight, M.data.current
++    if f and seg then
++        d.running = { fight = f, actors = seg.actors, lasted = GetTime() - seg.start, seen = Now(), encounter = H.encounter }
++        f.from = nil
++    end
++end
++function H.Restore()
++    local d = H.DB()
++    local r = d.running
++    d.running = nil
++    if type(r) ~= "table" or type(r.fight) ~= "table" then return end
++    local s = H.Find(r.fight.s)
++    if not s then return end
++    local open = H.Open()
++    local on = open == s and Now() - (r.seen or 0) < 180 and InFight("player")
++    H.fight = r.fight
++    M.data.current = { start = GetTime() - (r.lasted or 0) - (on and Now() - (r.seen or 0) or 0), actors = r.actors or {} }
++    for id, e in pairs(d.ids) do if e.dirty and e.s == s.id then waiting[id] = r.fight end end
++    if on then H.encounter = r.encounter return end
++    M.data.current.stop = GetTime()
++    H.EndFight()
++end
++
++local ev = CreateFrame("Frame")
++H.events = ev
++function H.Start()
++    if H.started then return end
++    H.started = true
++    if M.HasOwnMeter() then H.SkipOld(); H.Look() end
++    H.Check()
++    H.Restore()
++    for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_ENTERING_WORLD",
++        "ZONE_CHANGED_NEW_AREA", "PLAYER_UNGHOST", "PLAYER_ALIVE", "PLAYER_LOGOUT", "CHAT_MSG_SYSTEM", "PVP_MATCH_COMPLETE", "UPDATE_BATTLEFIELD_STATUS",
++        "DAMAGE_METER_COMBAT_SESSION_UPDATED", "DAMAGE_METER_RESET" }) do pcall(ev.RegisterEvent, ev, e) end
++    if InFight("player") and not H.fight then H.StartFight() end
++end
++local function Winner()
++    local s = H.Open()
++    if not s or not Match(s.kind) then return end
++    local w = Num(Call(GetBattlefieldWinner))
++    if not w then return end
++    local mine = Num(Call(GetBattlefieldArenaFaction))
++    if mine == nil and s.kind == "battleground" then mine = Plain(Call(UnitFactionGroup, "player")) == "Alliance" and 1 or 0 end
++    s.result = w == 255 and "draw" or mine and (w == mine and "won" or "lost") or nil
++end
++function H.OnEvent(event, ...)
++    if event == "PLAYER_REGEN_DISABLED" then H.StartFight()
++    elseif event == "PLAYER_REGEN_ENABLED" then if H.fight and not H.Going() then H.EndFight() end
++    elseif event == "ENCOUNTER_START" then
++        local id, name = ...
++        H.encounter = { id = Plain(id), name = Plain(name) }
++        H.StartFight().boss = H.encounter.name
++    elseif event == "ENCOUNTER_END" then
++        local _, name, _, _, success = ...
++        H.encounter = nil
++        if H.fight then
++            H.fight.boss = Plain(name) or H.fight.boss
++            H.fight.result = Plain(success) == 1 and "kill" or "wipe"
++            if not H.Going() then H.EndFight() end
++        end
++    elseif event == "PLAYER_LOGOUT" then H.Save()
++    elseif event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" then
++        local _, id = ...
++        id = Num(id)
++        if id and M.HasOwnMeter() then
++            local e = H.DB().ids[id]
++            if e and not e.off then e.dirty = true elseif not e then H.Look() end
++        end
++    elseif event == "DAMAGE_METER_RESET" then
++        -- the game's own numbers were cleared; the history isn't
++        H.DB().ids, waiting, H.first = {}, {}, 0
++    elseif event == "CHAT_MSG_SYSTEM" then
++        -- "%s has been reset.": the next run there is a new one
++        local text = Plain((...))
++        if type(text) == "string" and type(INSTANCE_RESET_SUCCESS) == "string" then
++            local a, b = INSTANCE_RESET_SUCCESS:match("^(.-)%%s(.*)$")
++            if a and text:sub(1, #a) == a and (b == "" or text:sub(-#b) == b) then
++                local place = text:sub(#a + 1, -#b - 1)
++                for _, s in ipairs(H.DB().list) do if s.name == place and s.id ~= H.DB().open then s.over = true end end
++            end
++        end
++    elseif event == "PVP_MATCH_COMPLETE" or event == "UPDATE_BATTLEFIELD_STATUS" then Winner()
++    else H.Check() end
++end
++ev:SetScript("OnEvent", function(_, event, ...)
++    local ok, err = pcall(H.OnEvent, event, ...)
++    if not ok then S.Debug("Sessions: " .. tostring(err)) end
++    M.RefreshAll()
++end)
++-- Twice a second (the meter's own timer).
++local ticks = 0
++function H.Tick()
++    if not H.started then return end
++    ticks = ticks + 1
++    if H.fight and not H.Going() then H.EndFight(); M.RefreshAll() end
++    if ticks % 4 == 0 and M.HasOwnMeter() then
++        for _, e in pairs(H.DB().ids) do if e.dirty then H.Read() M.RefreshAll() break end end
++    end
++    if ticks % 60 == 0 then local s = H.Open() if s then s.seen = Now() end end
++end
++if S.Config and S.Config.OnChange then S.Config.OnChange("meter.keep", function() H.Trim(); H.CheckViews() end) end
++
++---------------------------------------------------------------------------
++-- What the meter shows of it: a view is "current", "overall" or { s = session, b = battle or nil }
++---------------------------------------------------------------------------
++local function Clock(t) return date("%H:%M", t or 0) end
++local function Day(t) return date("%Y%m%d", t) == date("%Y%m%d", Now()) and Clock(t) or date("%d.%m. %H:%M", t) end
++function H.Length(sec)
++    sec = math.floor((tonumber(sec) or 0) + 0.5)
++    if sec >= 3600 then return ("%d:%02d:%02d"):format(math.floor(sec / 3600), math.floor(sec % 3600 / 60), sec % 60) end
++    return ("%d:%02d"):format(math.floor(sec / 60), sec % 60)
++end
++function H.SessionName(s) return s.name .. (s.foes and " " .. s.foes or "") .. (s.result and " (" .. s.result .. ")" or "") end
++function H.BattleName(b) return b.name .. (b.result and " (" .. b.result .. ")" or "") end
++function H.SessionLabel(s)
++    local last = s.stop or (H.DB().open == s.id and Now()) or s.seen or s.start
++    return ("%s, %s, %s"):format(H.SessionName(s), Day(s.start), H.Length(last - s.start))
++end
++function H.BattleLabel(b) return ("%s, %s, %s"):format(H.BattleName(b), Clock(b.at), H.Length(b.dur)) end
++
++-- The actors and length of a view; nil when it is gone. live: the fight going on is in it.
++function H.Actors(view)
++    if type(view) == "table" then
++        local s = H.Find(view.s)
++        if not s then return nil end
++        if not view.b then local r = H.Sum(s) return r.actors, r.dur end
++        local b = H.Battle(s, view.b)
++        if not b then return nil end
++        return b.actors, b.dur
++    end
++    local seg = M.data.current
++    local len = seg and math.max(1, (seg.stop or GetTime()) - seg.start) or 0
++    if view ~= "overall" then return seg and seg.actors or {}, len end
++    local r = H.Sum(H.Open())
++    if not (H.fight and seg and not seg.stop) then return r.actors, r.dur end
++    return H.AddTo(H.AddTo({}, r.actors), seg.actors), r.dur + len
++end
++function H.ViewName(view)
++    if view == "current" then return "the current fight" end
++    if view == "overall" then local s = H.Open() return "all fights of this session" .. (s and " (" .. H.SessionName(s) .. ")" or "") end
++    local s = H.Find(view.s)
++    local b = s and view.b and H.Battle(s, view.b)
++    return b and H.BattleLabel(b) or s and H.SessionLabel(s) or "it"
++end
++-- Meters that look at something that is gone go back to what they showed before.
++function H.CheckViews()
++    for _, m in ipairs(M.meters) do if m.view and not H.Actors(m.view) then m.view = nil end end
++    M.UpdateModes()
++end
++function H.Reset(view)
++    if view == "all" then H.ResetAll()
++    elseif view == "current" then H.ResetCurrent()
++    elseif view == "overall" then local s = H.Open() if s then H.RemoveSession(s) end
++    else
++        local s = H.Find(view.s)
++        if s and view.b then H.RemoveBattle(s, view.b) elseif s then H.RemoveSession(s) end
++    end
++    H.CheckViews()
++end
+@file Addon/Settings.lua|changed|30|9
+@@ 1|1
+ -- Formalize: the settings window (/formalize settings and the minimap gear).
+ --
+>-- Its tabs, UI, Widgets, Components and one for every element, always show what the designs in use have
+<-- Its three tabs, UI, Widgets and Components, always show what the designs in use have
+ -- (Tabs.lua draws them; Homes.lua and Parts.lua say what is on them).
+ --   * A design's own Settings Window with control layers (designer props control.*, Controls.lua) is
+ --     used as designed. Lists bound to "ui", "widgets", "components" or "tabs" hold the tabs in it.
+@@ 254|254
+     fallback.pane.Show()
+ end
+ 
+>-- Opens a tab ("ui", "widgets", "components" or an element's, Homes.lua), at a Widget (its frame key) and a part
+<-- Opens a tab ("ui", "widgets", "components"), at a Widget (its frame key) and a part of it (its id):
+>-- of it (its id): in the design's own window when it has the tab, else in the plain one. An open window only
+<-- in the design's own window when it has the tab, else in the plain one.
++-- changes its tab. In combat a closed one can't open: it says so, and opens when the fight is over.
++local later = CreateFrame("Frame")
++later:SetScript("OnEvent", function(self)
++    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
++    local w = self.want
++    self.want = nil
++    if w then T.OpenTab(w[1], w[2], w[3]) end
++end)
++T.later = later
+ function T.OpenTab(tab, widget, part)
+>    local f = Designed()
+<    if InCombatLockdown() then
+>    if InCombatLockdown() and not ((f and f:IsShown()) or (fallback and fallback:IsShown())) then
+<        S.Print("The settings window can't open in combat.")
++        S.Print("The settings window can't open in combat. It opens when the fight is over.")
++        later.want = { tab, widget, part }
++        later:RegisterEvent("PLAYER_REGEN_ENABLED")
+         return false
+     end
+>    later.want = nil
+<    local f = Designed()
+     if f then
+         EnsurePanel(f)
+         for _, pane in ipairs(f.FormalizePanes or {}) do
+>            if not pane.only or pane.only == tab or (pane.only == "widgets" and S.Homes.Element(tab)) then
+<            if not pane.only or pane.only == tab then
+>                if not f:IsShown() then ShowDesigned(f) end
+<                ShowDesigned(f)
+                 if pane.page then S.Controls.SelectPage(f, pane.page) end
+                 pane.Select(tab, widget, part)
+                 return true
+@@ 290|278
+     return true
+ end
+ -- The right-click menu's "Open this widget's / window's settings". Returns true when it opened.
+>-- The one way every right-click menu takes: `what` is a Widget's frame key, or an element's id ("meter").
+<function T.OpenFor(key) return T.OpenTab("widgets", key) end
++-- A Widget that is no element (a panel, a clock) has its own page on the Widgets tab.
++function T.OpenFor(what)
++    if S.Homes.Element(what) then return T.OpenTab(what) end
++    local id
++    for _, w in ipairs(S.Homes.Widgets()) do
++        if w.f.FormalizeKey == what and not w.f.FormalizeSkin then id = S.Homes.ElementOf(w.f.FormalizeDef) end
++    end
++    return T.OpenTab(id or "widgets", what)
++end
+@file Addon/Tabs.lua|changed|65|22
+@@ 1|1
+>-- Formalize: the tabs of the settings window (UI, Widgets, Components, and one for every element in use: Damage
+<-- Formalize: the three tabs of the settings window, UI, Widgets and Components, drawn in any box:
++-- Meters, Unit Frames, Chat, ...; Homes.lua), drawn in any box:
+ -- in the plain window (/formalize settings), or in a designed Settings Window, in a list control
+>-- bound to "ui", "widgets" or "components" (or "tabs" for all). There the elements' tabs stand over the Widgets.
+<-- bound to "ui", "widgets" or "components" (or "tabs" for all three).
+ --   UI           the design in use, its layout and its own settings, and the whole game's
+ --   Widgets      left the Widgets and Windows on screen, right the settings of the one picked
+ --   Components   left the Widgets with their parts, right the settings of the part picked
+@@ 451|450
+     pane.kit, pane.tab, pane.only = kit, only or "ui", only
+     pane.pool, pane.rows, pane.items, pane.listRows, pane.find = {}, {}, {}, {}, ""
+     local top = 0
+>    pane.tabs = {}
+<    if not only then
+>    local function tabButton(t)
+<        pane.tabs = {}
+>        local b = pane.tabs[t.id]
+<        local bw = math.floor((w - 8) / 3)
+>        if b then return b end
+<        for i, t in ipairs(T.TABS) do
+>        b = T.Button(pane, t.label, 60, 24, kit)
+<            local b = T.Button(pane, t.label, bw, 28, kit)
+>        b.on = Line(b, 0.35, 0.82, 0.84, 1)
+<            b:SetPoint("TOPLEFT", (i - 1) * (bw + 4), 0)
+>        b.on:SetPoint("BOTTOMLEFT")
+<            b.on = Line(b, 0.35, 0.82, 0.84, 1)
+>        b.on:SetPoint("BOTTOMRIGHT")
+<            b.on:SetPoint("BOTTOMLEFT")
+>        b.on:SetHeight(2)
+<            b.on:SetPoint("BOTTOMRIGHT")
+>        b:SetScript("OnClick", function() pane.Select(t.id) end)
+<            b.on:SetHeight(2)
+>        pane.tabs[t.id] = b
+<            b:SetScript("OnClick", function() pane.Select(t.id) end)
+>        return b
+<            pane.tabs[t.id] = b
++    end
++    -- The tab buttons: the three first, then the elements in use, as many to a row as fit.
++    local function layTabs()
++        local rows = {}
++        if not only then rows[1] = T.TABS end
++        if not only or only == "widgets" then
++            local list = S.Homes.Elements()
++            if only and #list > 0 then table.insert(list, 1, { id = "widgets", label = "All Widgets" }) end
++            local per = math.max(1, math.floor((w + 4) / 118))
++            local lines = math.ceil(#list / per)
++            per = lines > 0 and math.ceil(#list / lines) or per
++            for i, t in ipairs(list) do
++                local at = #rows + ((i - 1) % per == 0 and 1 or 0)
++                rows[at] = rows[at] or {}
++                table.insert(rows[at], t)
++            end
++            pane.perRow = per
+         end
+>        for _, b in pairs(pane.tabs) do b:Hide() end
+<        top = 36
++        top = 0
++        for r, row in ipairs(rows) do
++            local n = (not only and r == 1) and #row or pane.perRow
++            local bw = math.floor((w - 4 * (n - 1)) / n)
++            for i, t in ipairs(row) do
++                local b = tabButton(t)
++                b:SetSize(bw, 24)
++                b:ClearAllPoints()
++                b:SetPoint("TOPLEFT", (i - 1) * (bw + 4), -top)
++                b.on:SetShown(t.id == pane.tab)
++                b:Show()
++            end
++            top = top + 28
++        end
++        if top > 0 then top = top + 4 end
+     end
+     local listW = math.floor(math.max(120, math.min(230, w * 0.32)))
+     -- left: search, then the list
+     pane.left = CreateFrame("Frame", nil, pane)
+-    pane.left:SetPoint("TOPLEFT", 0, -top)
+-    pane.left:SetSize(listW, h - top)
+     T.Art(pane.left, "inset", kit, 0.05, 0.065, 0.08)
+     local search = CreateFrame("EditBox", nil, pane.left)
+     search:SetPoint("TOPLEFT", 6, -6)
+@@ 522|491
+     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+     pane.list, pane.listContent = Scroll(pane.left, kit)
+     pane.list:SetPoint("TOPLEFT", 2, -34)
+>    pane.list.w, pane.list.h = listW - 4, 1
+<    pane.list.w, pane.list.h = listW - 4, h - top - 38
+-    pane.list:SetSize(pane.list.w, pane.list.h)
+     pane.listContent:SetWidth(pane.list.w)
+     -- right: its name, then its settings
+     pane.right = CreateFrame("Frame", nil, pane)
+@@ 536|506
+     pane.scroll, pane.content = Scroll(pane.right, kit)
+ 
+     local function lay()
+>        layTabs()
+<        local list = pane.tab ~= "ui"
++        local list = pane.tab == "widgets" or pane.tab == "components"
++        pane.left:ClearAllPoints()
++        pane.left:SetPoint("TOPLEFT", 0, -top)
++        pane.left:SetSize(listW, h - top)
++        pane.list.h = h - top - 38
++        pane.list:SetSize(pane.list.w, pane.list.h)
+         local rw = list and (w - listW - 8) or w
+         pane.left:SetShown(list)
+         pane.right:ClearAllPoints()
+@@ 562|526
+     -- The list and the settings, made again from what is in use now.
+     function pane.Show()
+         K.CloseMenu()
+>        local el = S.Homes.Element(pane.tab)
+<        for id, b in pairs(pane.tabs or {}) do b.on:SetShown(id == pane.tab) end
++        if el then   -- (its last one may have gone with another design)
++            local there = false
++            for _, e in ipairs(S.Homes.Elements()) do there = there or e == el end
++            if not there then pane.tab, el = only or "ui", nil end
++        end
+         lay()
+         pane.target, pane.make = nil, nil
+         if pane.tab == "ui" then
+             pane.make = S.Homes.UiItems
++        elseif el then
++            pane.make = function() return S.Homes.ElementItems(el.id, pane.widget) end
+         else
+             local first, found
+             for _, e in ipairs(S.Homes.Widgets()) do
+@@ 602|559
+         T.Mark(pane:IsVisible() and pane.target or nil)
+     end
+     function pane.Select(tab, widget, part)
+>        if pane.only and not (pane.only == "widgets" and S.Homes.Element(tab)) then tab = pane.only end
+<        if pane.only then tab = pane.only end
+         local same = pane.tab == tab and widget == nil
+         pane.tab = tab
+         if widget then pane.widget, pane.part = widget, part end
+@file Addon/TestChecklist.lua|changed|11|1
+@@ 61|61
+         "Quest list: all quests, scroll, fold, click, Shift-click, right-click menu, quest item buttons.",
+     } },
+     { "Meters", {
+>        "The meter: click the title for the 13 modes; numbers during a fight, for party members and pets.",
+<        "The meter: click the title for the 8 modes; numbers during a fight, for party members and pets.",
++        "Click a player: their abilities; click again: back. Right-click: Settings, Overall, Past sessions, Reset.",
++        "Open world: two fights, then Past sessions > Open world lists both, named by the enemy, and Overall is their sum.",
++        "Dungeon: a boss fight has the boss's name with (kill) or (wipe). Die and run back in: the same session goes on.",
++        "Raid: a fight goes on after your own death until the raid is out of combat; pets count for their owner.",
++        "Battleground: fights have the place's name; after the match the session says won or lost.",
++        "Arena: each fight is named vs the opponents; every match is a session of its own.",
++        "/reload during a fight, and logging out and in during a run: the session goes on, nothing is there twice.",
++        "Leave a dungeon early: its session ends there, the next fight is in Open world.",
++        "Reset > this fight: only that one goes. Reset all data: everything, after a Yes.",
++        "Deaths: the number for each player is right (the game's list of deaths is counted line by line).",
+         "Threat shows only with an attackable target.",
+     } },
+     { "One-bag", {

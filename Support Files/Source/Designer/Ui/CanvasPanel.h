@@ -2,6 +2,7 @@
 // the in-game screen bounds, pan / zoom and the active tool.
 #pragma once
 #include <functional>
+#include "Core/FrameMeter.h"
 #include "Ui/Panel.h"
 #include "Tools/Tool.h"
 
@@ -39,6 +40,7 @@ public:
     Vec2 Unpose(const Node* n, Vec2 v) const;       // a distance on the canvas -> one in the shape
     std::function<void()> onPreview;                // Preview starts over (the timeline goes to its start)
     int drawnLastPaint = 0;    // Components drawn last paint (only those near the view are)
+    FrameMeter frames;             // how often it is redrawn (the status bar says so)
     bool drawEverything = false;   // RenderPreview: the whole page, whatever the panel shows
     void CenterOn(const Rect& world);   // moves the view so this area is in the middle (zoom kept)
     bool Panning() const { return panning_; }

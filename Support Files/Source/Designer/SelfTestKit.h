@@ -22,6 +22,7 @@ struct SelfTestAccess {
     static double& LeftW(MainWindow& w) { return w.leftW_; }
     static void PanelMoved(MainWindow& w, Panel* p, POINT c) { w.PanelMoved(p, c); }
     static void RestoreFloating(MainWindow& w) { w.RestoreFloating(); }
+    static std::wstring Frames(StatusPanel& s) { return s.frames_; }
     static HWND EditBox(Panel& p) { return p.edit_; }
     static std::vector<std::string>& Clip(App& a) { return a.clipboard_; }
     static HCURSOR CursorAt(Panel& p, Vec2 dip) { return p.Cursor(dip); }   // what WM_SETCURSOR would show there
@@ -128,6 +129,7 @@ void AddLiveSteps();      // SelfTestLive.cpp
 void AddStoreSteps();     // SelfTestStore.cpp
 void AddTalkSteps();      // SelfTestTalk.cpp
 void AddClockSteps();     // SelfTestClock.cpp
+void AddStatusSteps();    // SelfTestStatus.cpp (the status bar: frame rate, tool, zoom)
 void AddActionSteps();    // SelfTestActions.cpp (Blank Actions, and lines that are clicked)
 void AddFrontSteps();     // SelfTestFront.cpp (the front of a bar's fill, on every kind of path)
 void AddAnchorSteps();    // SelfTestAnchors.cpp (what turns, turns alone: groups, anchored Widgets)

@@ -410,6 +410,7 @@ LRESULT MainWindow::Handle(UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == kTimerPlay) {
             timeline.Tick();
+            status.Watch();
             // Preview: animations and Effects keep playing, no faster than they can be drawn.
             static ULONGLONG last = 0;
             const ULONGLONG now = GetTickCount64();

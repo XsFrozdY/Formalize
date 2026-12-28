@@ -545,6 +545,7 @@ void Build() {
         if (which.find("pathing") != std::string::npos) AddPathingSteps();
         if (which.find("export") != std::string::npos) AddExportSteps();
         if (which.find("anchors") != std::string::npos) AddAnchorSteps();
+        if (which.find("status") != std::string::npos) AddStatusSteps();
         if (which.find("actions") != std::string::npos) AddActionSteps();
         if (which.find("front") != std::string::npos) AddFrontSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
@@ -574,6 +575,7 @@ void Build() {
     AddClockSteps();     // SelfTestClock.cpp
     AddModeSteps();      // SelfTestModes.cpp
     AddAnchorSteps();    // SelfTestAnchors.cpp
+    AddStatusSteps();    // SelfTestStatus.cpp
     AddActionSteps();    // SelfTestActions.cpp
     AddFrontSteps();     // SelfTestFront.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp

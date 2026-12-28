@@ -28,11 +28,17 @@ private:
     void ShowLoadMenu(const Rect& anchorScreen);
 };
 
+// What happened last and the tool's hint on the left; frame rate, tool, zoom and unsaved changes on the right.
 class StatusPanel : public Panel {
+    friend struct SelfTestAccess;
 public:
     StatusPanel();
+    void Watch();   // a few times a second: repaints only when the frame rate it shows is another
+    static std::wstring FrameText(double rate);
 protected:
     void Paint(Gfx& g, const Rect& content) override;
+private:
+    std::wstring frames_ = L"Idle";
 };
 
 } // namespace fz

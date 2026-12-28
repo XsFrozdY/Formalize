@@ -879,6 +879,7 @@ void CanvasPanel::Paint(Gfx& g, const Rect& c) {
     LARGE_INTEGER f, a0, a1;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&a0);
+    frames.Mark((double)a0.QuadPart * 1000 / (double)f.QuadPart);
     struct Timed { LARGE_INTEGER &f, &a, &b; double& out; ~Timed() { QueryPerformanceCounter(&b); out = (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart; } } timed{ f, a0, a1, lastPaintMs };
     if (!Previewing() && live::On()) live::Stop();   // (a tool was picked: editing is in Edit)
     DrawBackground(g, c);

@@ -1,18 +1,9 @@
 // The addon export: geometry for bars that fill along their Pathing line.
 //
-// A bar's region (its closed shape) is cut into slices across the Pathing line,
-// at equal steps of arc length. Each slice holds the part of the region whose
-// nearest point on the line lies inside the slice's stretch of the line (the cut
-// is square to the line, as the designer's preview draws it):
-//   - inside a straight piece of the line, a cut is the line square to it;
-//   - at a corner of the line, the cut is the corner's bisector, so the pieces
-//     on either side of a corner meet without gaps or overlaps;
-//   - before the first point and after the last point the slices reach out, so
-//     the round or slanted ends of the region are covered too.
-// Each slice is the region clipped by four half-planes (two cuts and two sides
-// a little wider than the bar), so the clipping is plain Sutherland-Hodgman.
-// The addon shows slices 1..k-1 fully and reveals slice k part-way.
-
+// A bar's region (its closed shape) is cut into slices along the Pathing line. Where the cuts lie and how they are
+// turned comes from the front's profile (BarFront.cpp): one per finished line, steady through bends and noise.
+// The addon shows slices 1..k-1 fully and reveals slice k part-way; full is always the whole shape.
+#include "Export/Layout/BarFront.h"
 #include "Model.h"
 #include "Core/Trace.h"
 
@@ -44,34 +35,6 @@ void AddSegment(Poly& out, const Node& a, const Node& b) {
     int steps = std::max(4, std::min(64, static_cast<int>(std::ceil(len / 3.0))));
     for (int i = 1; i <= steps; ++i) out.push_back(Cubic(p0, p1, p2, p3, double(i) / steps));
 }
-
-double PointSegDist(Pt p, Pt a, Pt b) {
-    FZ_TRACE();
-    double dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-    double t = l2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0;
-    t = std::max(0.0, std::min(1.0, t));
-    return Dist(p, {a.x + dx * t, a.y + dy * t});
-}
-
-void Simplify(const Poly& in, size_t i0, size_t i1, double tol, std::vector<bool>& keep) {
-    FZ_TRACE();
-    if (i1 <= i0 + 1) return;
-    double best = -1;
-    size_t at = i0;
-    for (size_t i = i0 + 1; i < i1; ++i) {
-        double d = PointSegDist(in[i], in[i0], in[i1]);
-        if (d > best) { best = d; at = i; }
-    }
-    if (best > tol) {
-        keep[at] = true;
-        Simplify(in, i0, at, tol, keep);
-        Simplify(in, at, i1, tol, keep);
-    }
-}
-
-struct Half {
-    double nx, ny, c;   // keep nx*x + ny*y <= c
-};
 
 }  // namespace
 
@@ -129,242 +92,65 @@ Poly ClipHalfPlane(const Poly& p, double nx, double ny, double c, bool closed) {
     return out;
 }
 
-namespace {
-// Signed angle (radians) from a to b, both unit vectors.
-double AngleBetween(const Pt& a, const Pt& b) { return std::atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y); }
-Pt Rotated(const Pt& v, double rad) {
-    const double c = std::cos(rad), s = std::sin(rad);
-    return {v.x * c - v.y * s, v.x * s + v.y * c};
-}
-
-// Everything a bar's slices are cut from: its centre line (the Pathing line) and its regions.
-// The front of the fill is a cut across the shape that turns with the line's direction of travel;
-// its lean starts at the start edge's angle and blends, as it travels, into the end edge's angle
-// (a left-leaning start and a right-leaning end lean left, then stand straight in the middle, then
-// lean right), so it never flips side on the way.
-struct Slicer {
-    Poly path;
-    std::vector<double> at;
-    std::vector<Pt> dir;
-    size_t segs = 0;
-    double length = 0, W = 0, regionArea = 0;
-    double lean0 = 0, lean1 = 0;   // radians, from straight across
-    double run0 = 0, run1 = 0;     // the straight runs at the start and the end (their lengths)
-    std::vector<Poly> polys;
-
-    bool Setup(const std::vector<const Shape*>& regions, const Shape& pathShape, std::wstring& note) {
-        bool closedPath = false;
-        Poly raw = Flatten(pathShape, closedPath);
-        for (const Pt& p : raw) if (path.empty() || Dist(path.back(), p) > 0.01) path.push_back(p);
-        if (path.size() < 2) { note = L"its Pathing line has fewer than 2 points"; return false; }
-        {
-            std::vector<bool> keep(path.size(), false);
-            keep.front() = keep.back() = true;
-            Simplify(path, 0, path.size() - 1, 0.6, keep);
-            Poly s;
-            for (size_t i = 0; i < path.size(); ++i) if (keep[i]) s.push_back(path[i]);
-            path.swap(s);
-        }
-        segs = path.size() - 1;
-        at.assign(path.size(), 0.0);
-        dir.resize(segs);
-        for (size_t j = 0; j < segs; ++j) {
-            double l = Dist(path[j], path[j + 1]);
-            at[j + 1] = at[j] + l;
-            dir[j] = {(path[j + 1].x - path[j].x) / l, (path[j + 1].y - path[j].y) / l};
-        }
-        length = at.back();
-        if (length < 4) { note = L"its Pathing line is shorter than 4 pixels"; return false; }
-        double width = 0;
-        for (const Shape* s : regions) {
-            bool closed = false;
-            Poly p = Flatten(*s, closed);
-            if (!closed || p.size() < 3) { polys.push_back(Poly()); continue; }
-            regionArea += std::fabs(PolyArea(p));
-            for (const Pt& q : p) {
-                double best = 1e18;
-                for (size_t j = 0; j < segs; ++j) best = std::min(best, PointSegDist(q, path[j], path[j + 1]));
-                width = std::max(width, best);
-            }
-            polys.push_back(std::move(p));
-        }
-        if (regionArea <= 0.5) { note = L"it has no closed region to fill"; return false; }
-        W = std::min(4000.0, width + 2.0);
-        lean0 = EdgeLean(path.front(), dir.front());
-        lean1 = EdgeLean(path.back(), dir.back());
-        // The straight runs at each end: as far as the line keeps the direction it starts (ends) in.
-        const double keep = std::cos(4.0 * 3.14159265358979323846 / 180.0);
-        size_t j0 = 0;
-        while (j0 + 1 < segs && dir[j0 + 1].x * dir[0].x + dir[j0 + 1].y * dir[0].y > keep) ++j0;
-        run0 = at[j0 + 1];
-        size_t j1 = segs - 1;
-        while (j1 > 0 && dir[j1 - 1].x * dir[segs - 1].x + dir[j1 - 1].y * dir[segs - 1].y > keep) --j1;
-        run1 = length - at[j1];
-        // (a run shorter than the bar is wide still turns the front over at least that far)
-        run0 = std::min(length, std::max(run0, std::min(W, length)));
-        run1 = std::min(length, std::max(run1, std::min(W, length)));
-        return true;
-    }
-
-    // The lean of the front at arc position s. The start edge's angle carries along the straight
-    // run it starts on and turns over to square-on by where the line begins to bend; the end edge's
-    // angle comes in the same way along the last straight run; through bends the front stands
-    // square to the direction of travel. A bar that is straight all the way blends evenly from the
-    // start edge's angle into the end's. (user's Path_example sequence, 2026-12-22)
-    double LeanAt(double s) const {
-        double w0 = run0 > 0 ? std::clamp(1.0 - s / run0, 0.0, 1.0) : 0.0;
-        double w1 = run1 > 0 ? std::clamp(1.0 - (length - s) / run1, 0.0, 1.0) : 0.0;
-        if (w0 + w1 > 1.0) { const double t = w0 + w1; w0 /= t; w1 /= t; }
-        return lean0 * w0 + lean1 * w1;
-    }
-
-    // The lean of the outline edge an end of the line sits on, from straight across the line
-    // (folded into -70..70 degrees; 0 when the end isn't on an edge).
-    double EdgeLean(const Pt& p, const Pt& d) const {
-        const Pt across{-d.y, d.x};
-        const double half = 3.14159265358979323846 / 2;
-        auto leanOf = [&](const Pt& edge) {
-            double a = AngleBetween(across, edge);
-            while (a > half) a -= 2 * half;
-            while (a < -half) a += 2 * half;
-            return a;
-        };
-        // The edge the end sits on; at a corner (two edges meet there) the one that runs more
-        // across the bar is its end edge, not the long side.
-        double best = 1e18, bestLean = 0;
-        for (const Poly& poly : polys)
-            for (size_t k = 0; k < poly.size(); ++k)
-                if (Dist(poly[k], poly[(k + 1) % poly.size()]) > 0.5) best = std::min(best, PointSegDist(p, poly[k], poly[(k + 1) % poly.size()]));
-        double pick = 1e18;
-        for (const Poly& poly : polys) {
-            for (size_t k = 0; k < poly.size(); ++k) {
-                const Pt& a = poly[k];
-                const Pt& b = poly[(k + 1) % poly.size()];
-                const double l = Dist(a, b);
-                if (l <= 0.5 || PointSegDist(p, a, b) > best + 0.25) continue;
-                const double ln = leanOf(Pt{(b.x - a.x) / l, (b.y - a.y) / l});
-                if (std::fabs(ln) < pick) { pick = std::fabs(ln); bestLean = ln; }
-            }
-        }
-        if (best > 3.0) return 0;
-        const double lim = 70.0 * 3.14159265358979323846 / 180.0;
-        return std::clamp(bestLean, -lim, lim);
-    }
-
-    // The cut's normal at arc position s on segment direction d: d turned by the lean there.
-    Pt CutNormal(const Pt& d, double s) const {
-        return Rotated(d, LeanAt(s));
-    }
-    Pt Bisector(size_t j) const {
-        Pt m{dir[j - 1].x + dir[j].x, dir[j - 1].y + dir[j].y};
-        double l = std::hypot(m.x, m.y);
-        if (l < 1e-6) return dir[j];
-        return Pt{m.x / l, m.y / l};
-    }
-
-    // The region between arc positions a and b; `grow` reaches a little past b (no seams).
-    // An `a` of 0 takes everything before the start; a `b` of the whole length everything after.
-    std::vector<std::pair<size_t, Poly>> Cut(double a, double b, double grow, Box& box, double& area) const {
-        const double eps = 1e-7;
-        std::vector<std::pair<size_t, Poly>> pieces;
-        area = 0;
-        for (size_t j = 0; j < segs; ++j) {
-            if (at[j + 1] <= a + eps || at[j] >= b - eps) continue;
-            double a2 = std::max(a, at[j]), b2 = std::min(b, at[j + 1]);
-            const Pt d = dir[j];
-            const Pt nn{-d.y, d.x};
-            const Pt& p = path[j];
-            double np = nn.x * p.x + nn.y * p.y;
-            std::vector<Half> hs;
-            hs.push_back({nn.x, nn.y, np + W});
-            hs.push_back({-nn.x, -nn.y, -np + W});
-            if (a2 <= at[j] + eps) {
-                if (j == 0) {
-                    hs.push_back({-d.x, -d.y, -(d.x * p.x + d.y * p.y) + W + 2});
-                } else {
-                    Pt m = Rotated(Bisector(j), LeanAt(at[j]));
-                    hs.push_back({-m.x, -m.y, -(m.x * p.x + m.y * p.y)});
-                }
-            } else {
-                Pt q{p.x + d.x * (a2 - at[j]), p.y + d.y * (a2 - at[j])};
-                Pt m = CutNormal(d, a2);
-                hs.push_back({-m.x, -m.y, -(m.x * q.x + m.y * q.y)});
-            }
-            double g = (b2 >= b - eps) ? grow : 0.0;
-            if (b2 >= at[j + 1] - eps) {
-                const Pt& e = path[j + 1];
-                if (j + 1 == segs) {
-                    hs.push_back({d.x, d.y, d.x * e.x + d.y * e.y + W + 2});
-                } else {
-                    Pt m = Rotated(Bisector(j + 1), LeanAt(at[j + 1]));
-                    hs.push_back({m.x, m.y, m.x * e.x + m.y * e.y + g});
-                }
-            } else {
-                Pt q{p.x + d.x * (b2 - at[j]), p.y + d.y * (b2 - at[j])};
-                Pt m = CutNormal(d, b2);
-                hs.push_back({m.x, m.y, m.x * q.x + m.y * q.y + g});
-            }
-            for (size_t r = 0; r < polys.size(); ++r) {
-                if (polys[r].size() < 3) continue;
-                Poly piece = polys[r];
-                for (const Half& h : hs) {
-                    piece = ClipHalfPlane(piece, h.nx, h.ny, h.c, true);
-                    if (piece.size() < 3) break;
-                }
-                if (piece.size() < 3) continue;
-                double pa = std::fabs(PolyArea(piece));
-                if (pa < 0.01) continue;
-                area += pa;
-                for (const Pt& q : piece) box.Add(q.x, q.y);
-                pieces.push_back({r, std::move(piece)});
-            }
-        }
-        return pieces;
-    }
-};
-}  // namespace
-
 bool SliceAlongPath(const std::vector<const Shape*>& regions, const Shape& pathShape, std::vector<Slice>& out,
                     double& length, std::wstring& note) {
     FZ_TRACE();
     out.clear();
     length = 0;
-    Slicer sl;
-    if (!sl.Setup(regions, pathShape, note)) return false;
-    length = sl.length;
-    int n = static_cast<int>(std::lround(length / 10.0));
-    n = length < 48 ? std::max(2, static_cast<int>(std::lround(length / 2.0))) : std::max(24, std::min(64, n));
+    const auto front = BarFront::Of(regions, pathShape);
+    if (!front->ok) { note = front->note; return false; }
+    length = front->length;
+    // The game can only wipe a slice straight across (right, left, up or down). Where the front stands that way
+    // itself, slices are long and wiped. Where it is turned, a straight wipe would be a notch that runs along the
+    // front, over and over: there the slices are thin and fade in whole, so the front stays as it is.
+    const int steps = std::clamp(static_cast<int>(length / 2), 16, 1200);
+    std::vector<double> need(1, 0.0);
+    std::vector<bool> turned;
+    for (int i = 0; i < steps; ++i) {
+        const Pt n = BarFront::Ahead(front->At(length * (i + 0.5) / steps).angle);
+        const double lo = std::min(std::fabs(n.x), std::fabs(n.y)), hi = std::max(std::fabs(n.x), std::fabs(n.y));
+        const double skew = 2 * front->half * lo / hi;   // how far apart its two ends are, the way of the wipe
+        turned.push_back(skew > 1.5);
+        need.push_back(need.back() + length / steps / (turned.back() ? 6 : 64));
+    }
+    const int n = std::clamp(static_cast<int>(std::ceil(need.back() - 1e-9)), 2, 96);
+    const auto placeOf = [&](int i) {
+        if (i <= 0) return 0.0;
+        if (i >= n) return length;
+        const double want = need.back() * i / n;
+        const size_t k = static_cast<size_t>(std::upper_bound(need.begin(), need.end(), want) - need.begin());
+        return length * (static_cast<double>(k - 1) + (want - need[k - 1]) / (need[k] - need[k - 1])) / steps;
+    };
     const double overlap = 0.75;   // each slice reaches a little into the next, so no seam shows
     double covered = 0;
     for (int i = 0; i < n; ++i) {
-        double a = length * i / n, b = length * (i + 1) / n;
+        const double a = placeOf(i), b = placeOf(i + 1);
         Slice slice;
         Box box;
         double area = 0;
-        slice.pieces = sl.Cut(a, b, i < n - 1 ? overlap : 0.0, box, area);
+        slice.pieces = front->Cut(a, b, i < n - 1 ? overlap : 0.0, box, area);
         covered += area;
         if (slice.pieces.empty()) continue;
         slice.x0 = static_cast<int>(std::floor(box.x0)) - 1;
         slice.y0 = static_cast<int>(std::floor(box.y0)) - 1;
         slice.x1 = static_cast<int>(std::ceil(box.x1)) + 1;
         slice.y1 = static_cast<int>(std::ceil(box.y1)) + 1;
-        // The way this slice fills: the line's direction at the middle of the slice.
-        double mid = (a + b) / 2;
-        size_t j = 0;
-        while (j + 1 < sl.segs && sl.at[j + 1] < mid) ++j;
-        const Pt d = sl.dir[j];
+        // The way this slice fills: the way its front looks.
+        const Pt d = BarFront::Ahead(front->At((a + b) / 2).angle);
         if (std::fabs(d.x) >= std::fabs(d.y)) slice.dir = d.x >= 0 ? L"RIGHT" : L"LEFT";
         else slice.dir = d.y >= 0 ? L"DOWN" : L"UP";   // design y grows downwards
-        slice.f0 = double(i) / n;   // where on the line this slice sits (0..1)
-        slice.f1 = double(i + 1) / n;
+        slice.f0 = a / length;   // where on the line this slice sits (0..1)
+        slice.f1 = b / length;
+        for (int k = std::clamp(static_cast<int>(a / length * steps), 0, steps - 1); k < steps && length * k / steps < b - 1e-9; ++k) slice.fade = slice.fade || turned[k];
+        slice.hasEdge = front->Across(a, slice.from[0], slice.from[1]) && front->Across(b, slice.to[0], slice.to[1]);
         out.push_back(std::move(slice));
     }
     if (out.empty()) {
         note = L"no part of its region lies along its Pathing line";
         return false;
     }
-    if (covered < sl.regionArea * 0.95) {
-        note = L"its slices cover only " + std::to_wstring(static_cast<int>(covered / sl.regionArea * 100)) +
+    if (covered < front->area * 0.95) {
+        note = L"its slices cover only " + std::to_wstring(static_cast<int>(covered / front->area * 100)) +
                L"% of its region (is the Pathing line far outside the shape?)";
     }
     return true;
@@ -373,32 +159,39 @@ bool SliceAlongPath(const std::vector<const Shape*>& regions, const Shape& pathS
 bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& pathShape, double fraction, std::vector<Poly>& out) {
     FZ_TRACE();
     out.clear();
-    Slicer sl;
-    std::wstring note;
-    if (!sl.Setup(regions, pathShape, note)) return false;
-    fraction = std::clamp(fraction, 0.0, 1.0);
+    const auto front = BarFront::Of(regions, pathShape);
+    if (!front->ok) return false;
     if (fraction <= 0) return true;
+    if (fraction >= 1) {   // full is the shape itself
+        for (const Poly& p : front->polys) if (p.size() >= 3) out.push_back(p);
+        return true;
+    }
     Box box;
     double area = 0;
-    const double b = fraction >= 1 ? sl.length : sl.length * fraction;
-    for (auto& pc : sl.Cut(0, b, 0.0, box, area)) out.push_back(std::move(pc.second));
+    for (auto& pc : front->Cut(0, front->length * fraction, 0.0, box, area)) out.push_back(std::move(pc.second));
     return true;
 }
 
 double FillLean(const std::vector<const Shape*>& regions, const Shape& pathShape, bool atEnd) {
     FZ_TRACE();
-    Slicer sl;
-    std::wstring note;
-    if (!sl.Setup(regions, pathShape, note)) return 0;
-    return atEnd ? sl.lean1 : sl.lean0;
+    const auto front = BarFront::Of(regions, pathShape);
+    return !front->ok ? 0 : atEnd ? front->lean1 : front->lean0;
 }
 
 double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& pathShape, double fraction) {
     FZ_TRACE();
-    Slicer sl;
-    std::wstring note;
-    if (!sl.Setup(regions, pathShape, note)) return 0;
-    return sl.LeanAt(std::clamp(fraction, 0.0, 1.0) * sl.length);
+    const auto front = BarFront::Of(regions, pathShape);
+    return front->ok ? front->At(std::clamp(fraction, 0.0, 1.0) * front->length).lean : 0;
+}
+
+bool FrontAt(const std::vector<const Shape*>& regions, const Shape& pathShape, double fraction, Pt& at, Pt& ahead) {
+    FZ_TRACE();
+    const auto front = BarFront::Of(regions, pathShape);
+    if (!front->ok) return false;
+    const BarFront::Station s = front->At(std::clamp(fraction, 0.0, 1.0) * front->length);
+    at = s.p;
+    ahead = BarFront::Ahead(s.angle);
+    return true;
 }
 
 std::vector<Mark> BarMarks(const std::vector<const Shape*>& regions, const Shape* pathShape, int n) {
@@ -416,27 +209,12 @@ std::vector<Mark> BarMarks(const std::vector<const Shape*>& regions, const Shape
         across.nodes = {from, to};
         pathShape = &across;
     }
-    Slicer sl;
-    std::wstring note;
-    if (!sl.Setup(regions, *pathShape, note)) return out;
+    const auto front = BarFront::Of(regions, *pathShape);
+    if (!front->ok) return out;
     for (int i = 1; i < n; ++i) {
-        const double s = sl.length * i / n;
-        size_t j = 0;
-        while (j + 1 < sl.segs && sl.at[j + 1] < s) ++j;
-        const Pt d = sl.dir[j], q{sl.path[j].x + d.x * (s - sl.at[j]), sl.path[j].y + d.y * (s - sl.at[j])}, m = sl.CutNormal(d, s), t{-m.y, m.x};
-        // as far as the shape's edge on either side of the line
-        double lo = -1e18, hi = 1e18;
-        for (const Poly& p : sl.polys)
-            for (size_t k = 0; k < p.size(); ++k) {
-                const Pt &a = p[k], &b = p[(k + 1) % p.size()];
-                const double sa = (a.x - q.x) * m.x + (a.y - q.y) * m.y, sb = (b.x - q.x) * m.x + (b.y - q.y) * m.y;
-                if ((sa > 0) == (sb > 0)) continue;
-                const double f = sa / (sa - sb), u = (a.x + (b.x - a.x) * f - q.x) * t.x + (a.y + (b.y - a.y) * f - q.y) * t.y;
-                if (u >= -0.01) hi = std::min(hi, u);
-                if (u <= 0.01) lo = std::max(lo, u);
-            }
-        if (lo < -sl.W * 2 || hi > sl.W * 2 || hi - lo < 0.5) continue;
-        out.push_back({{q.x + t.x * lo, q.y + t.y * lo}, {q.x + t.x * hi, q.y + t.y * hi}, i % 5 == 0});
+        Mark m;
+        m.fifth = i % 5 == 0;
+        if (front->Across(front->length * i / n, m.b, m.a)) out.push_back(m);
     }
     return out;
 }

@@ -51,6 +51,36 @@ local function ClipBar(host, layout, file, x, y, w, h, dir, level, minValue)
     return bar, clip, art
 end
 
+-- A slice whose front doesn't stand straight: it fades in whole. (Wiped straight across, a notch would run
+-- along the front with every slice.) It answers to SetValue like a StatusBar; secret values may set an alpha.
+local function FadeBar(host, layout, file, x, y, w, h, level)
+    local q, aw, ah = host.FormalizeQ, w, h
+    if q then
+        local l = host.FormalizeLayerDef or {}
+        x, y, w, h = R.TurnBox(q, tonumber(l.w) or w, tonumber(l.h) or h, x, y, w, h)
+    end
+    local bar = CreateFrame("Frame", nil, host)
+    bar:SetFrameLevel(level)
+    bar:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
+    bar:SetSize(math.max(1, w), math.max(1, h))
+    bar.SetValue = bar.SetAlpha
+    bar.SetReverseFill = function() end
+    bar:SetAlpha(0)
+    local clip = CreateFrame("Frame", nil, bar)
+    clip:SetFrameLevel(level + 1)
+    clip:SetAllPoints(bar)
+    clip.FormalizeQ = q
+    local art = MakeVector(clip, layout, file, "ARTWORK")
+    if art then
+        art:SetPoint(q and "CENTER" or "TOPLEFT", bar, q and "CENTER" or "TOPLEFT")
+        art:SetSize(math.max(1, aw), math.max(1, ah))
+    else
+        clip:Hide()
+        clip = nil
+    end
+    return bar, clip, art
+end
+
 -- The spark of a bar: a bright line at the fill edge (placed by Bindings.PlaceSpark).
 local function MakeSpark(lf, level)
     local holder = CreateFrame("Frame", nil, lf)
@@ -66,6 +96,47 @@ local function MakeSpark(lf, level)
     end
     holder:Hide()
     return { holder = holder, glow = glow, core = core }
+end
+
+-- The same as two lines that may lie slanted, for a bar that knows where its front lies.
+local function LineSpark(spark)
+    local holder = spark.holder
+    if not holder.CreateLine then return end
+    local function Line(sub, thick, ...)
+        local ok, line = pcall(holder.CreateLine, holder, nil, "OVERLAY", nil, sub)
+        if not ok or not line or not line.SetStartPoint then return nil end
+        line:SetColorTexture(...)
+        line:SetThickness(thick)
+        if line.SetBlendMode then pcall(line.SetBlendMode, line, "ADD") end
+        return line
+    end
+    local glow, core = Line(1, 7, 1, 0.86, 0.55, 0.45), Line(2, 2, 1, 1, 1, 0.95)
+    if glow and core then
+        spark.lines = { glow, core }
+        spark.glow:Hide()
+        spark.core:Hide()
+    end
+end
+
+-- The front of a sliced bar at `frac`: its two ends in the layer (x1, y1, x2, y2), nil when the design doesn't say.
+function R.FrontAt(widget, frac)
+    local set, last = widget.fill, widget.lastEdge
+    if not last or not set then return nil end
+    for i, s in ipairs(set) do
+        if frac <= s.f1 or i == #set then
+            local a, b = s.edge, set[i + 1] and set[i + 1].edge or last
+            if not a or not b then return nil end
+            local t = math.max(0, math.min(1, (frac - s.f0) / math.max(0.0001, s.f1 - s.f0)))
+            local lf, wide = widget.frame, widget.frame.FormalizeWide
+            local W, H = widget.dw * (wide and wide[1] or 1), widget.dh * (wide and wide[2] or 1)
+            local function At(k)
+                return R.TurnBox(lf.FormalizeQ, W, H, (a[k] + (b[k] - a[k]) * t) * W, (a[k + 1] + (b[k + 1] - a[k + 1]) * t) * H, 0, 0)
+            end
+            local x1, y1 = At(1)
+            local x2, y2 = At(3)
+            return x1, y1, x2, y2
+        end
+    end
 end
 
 -- Frame levels inside a bar layer (each layer may use 12):
@@ -133,9 +204,12 @@ local function BuildSlicedBar(lf, layout, l, w, h)
             local ok, file = pcall(string.format, pattern, i)
             if ok then
                 local sx, sy = (s.x or 0) - lx, (s.y or 0) - ly
-                local bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001)
+                local bar, clip, art
+                if s.fade then bar, clip, art = FadeBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, level)
+                else bar, clip, art = ClipBar(lf, layout, file, sx, sy, s.w or 1, s.h or 1, s.dir, level, -0.001) end
                 set[#set + 1] = { bar = bar, f0 = tonumber(s.f0) or 0, f1 = tonumber(s.f1) or 1,
-                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i }
+                    x = sx, y = sy, w = s.w or 1, h = s.h or 1, dir = s.dir, clip = clip, art = art, index = i,
+                    edge = type(s.edge) == "table" and s.edge or nil }
                 local q = lf.FormalizeQ
                 if q then
                     local e = set[#set]
@@ -155,6 +229,8 @@ local function BuildSlicedBar(lf, layout, l, w, h)
     widget.fill = Set(sl.file, base + 5) or {}
     widget.lag = l.lag and Set(sl.lag, base + 7) or nil
     widget.spark = l.spark and MakeSpark(lf, base + 10) or nil
+    widget.lastEdge, widget.dw, widget.dh = type(sl.last) == "table" and sl.last or nil, w, h
+    if widget.spark and widget.lastEdge then LineSpark(widget.spark) end
     -- used when values are secret and the client has no curves
     local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)
     fb:Hide()

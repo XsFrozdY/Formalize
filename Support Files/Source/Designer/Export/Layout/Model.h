@@ -132,6 +132,9 @@ struct Slice {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;            // absolute design pixels
     std::wstring dir;                              // RIGHT, LEFT, UP, DOWN: the way it fills
     double f0 = 0, f1 = 1;                         // its stretch of the line, 0..1
+    bool fade = false;           // fades in whole (its front doesn't stand straight), instead of being wiped across
+    bool hasEdge = false;        // the front where it begins and where it ends, from edge to edge (the spark lies on it)
+    Pt from[2], to[2];
 };
 
 struct OutLayer {
@@ -381,6 +384,8 @@ bool FillAlongPath(const std::vector<const Shape*>& regions, const Shape& path, 
 double FillLean(const std::vector<const Shape*>& regions, const Shape& path, bool atEnd);
 // The front's lean (radians from square across the line) at that fraction of the fill.
 double FrontLeanAt(const std::vector<const Shape*>& regions, const Shape& path, double fraction);
+// The fill's front at that fraction: the point of the line it stands on and the way it looks (a unit vector, forwards).
+bool FrontAt(const std::vector<const Shape*>& regions, const Shape& path, double fraction, Pt& at, Pt& ahead);
 // The n - 1 cuts that part a bar into n equal parts, each from edge to edge the way the fill's front lies there.
 // path null: the bar fills from left to right.
 struct Mark { Pt a, b; bool fifth = false; };

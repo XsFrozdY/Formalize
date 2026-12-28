@@ -200,13 +200,20 @@ std::wstring PolySvg(const std::vector<std::pair<const Shape*, const Poly*>>& pi
     FZ_TRACE();
     std::wstring defs, body;
     int counter = 0;
-    for (const auto& pc : pieces) {
-        const Poly& p = *pc.second;
-        if (p.size() < 3) continue;
-        std::wstring d = L"M" + Num(p[0].x - ox) + L" " + Num(p[0].y - oy);
-        for (size_t i = 1; i < p.size(); ++i) d += L" L" + Num(p[i].x - ox) + L" " + Num(p[i].y - oy);
-        d += L" Z";
-        std::wstring fill = solidColor.empty() ? FillPaint(*pc.first, ox, oy, defs, counter) : solidColor;
+    // the pieces of one shape are one path: drawn one by one, a hair of the background would show between them
+    std::vector<const Shape*> shapes;
+    for (const auto& pc : pieces) if (std::find(shapes.begin(), shapes.end(), pc.first) == shapes.end()) shapes.push_back(pc.first);
+    for (const Shape* shape : shapes) {
+        std::wstring d;
+        for (const auto& pc : pieces) {
+            const Poly& p = *pc.second;
+            if (pc.first != shape || p.size() < 3) continue;
+            d += (d.empty() ? L"M" : L" M") + Num(p[0].x - ox) + L" " + Num(p[0].y - oy);
+            for (size_t i = 1; i < p.size(); ++i) d += L" L" + Num(p[i].x - ox) + L" " + Num(p[i].y - oy);
+            d += L" Z";
+        }
+        if (d.empty()) continue;
+        std::wstring fill = solidColor.empty() ? FillPaint(*shape, ox, oy, defs, counter) : solidColor;
         body += L"  <path d=\"" + d + L"\" fill=\"" + fill + L"\" stroke=\"none\"/>\n";
     }
     return SvgDocument(w, h, defs, body);

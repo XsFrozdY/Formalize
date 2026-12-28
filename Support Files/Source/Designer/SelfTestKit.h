@@ -128,6 +128,7 @@ void AddLiveSteps();      // SelfTestLive.cpp
 void AddStoreSteps();     // SelfTestStore.cpp
 void AddTalkSteps();      // SelfTestTalk.cpp
 void AddClockSteps();     // SelfTestClock.cpp
+void AddFrontSteps();     // SelfTestFront.cpp (the front of a bar's fill, on every kind of path)
 void AddAnchorSteps();    // SelfTestAnchors.cpp (what turns, turns alone: groups, anchored Widgets)
 void AddModeSteps();      // SelfTestModes.cpp (the Options make room; what works in Edit, Preview and Live)
 void AddAdditionSteps();  // SelfTestAddition.cpp

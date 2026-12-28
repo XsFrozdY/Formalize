@@ -423,6 +423,53 @@ do
     soloNote = "groups and anchors: every part turns, scales, moves and fades alone; the whole UI takes them along"
 end
 
+-- The front of a bar along a line: slices whose front is turned fade in whole (no notch from a straight wipe),
+-- the others are wiped, secret values go through to both, and the spark lies on the front, also on a turned bar.
+local frontNote
+do
+    local R, bad, was = Formalize.Render, {}, CreateFrame
+    CreateFrame = function(...)
+        local o = was(...)
+        o.SetAlpha = function(self, v) self.FormalizeA = v end
+        o.CreateLine = function()
+            local line = Object("Line")
+            line.SetStartPoint = function(self, _, _, x, y) self.FormalizeP = { x, -y } end
+            line.SetEndPoint = function(self, _, _, x, y) self.FormalizeQ2 = { x, -y } end
+            return line
+        end
+        return o
+    end
+    local function near(a, b) return math.abs((a or 1e9) - b) < 0.01 end
+    for _, q in ipairs({ 0, 1 }) do
+        local l = { x = 0, y = 0, w = 200, h = 100, svg = "parts/a.svg", spark = true, direction = "RIGHT", slices = { file = "parts/a_s%02d.svg",
+            last = { 1, 0, 1, 1 },
+            { x = 0, y = 0, w = 60, h = 100, dir = "RIGHT", f0 = 0, f1 = 0.25, fade = true, edge = { 0.1, 0, 0, 1 } },
+            { x = 40, y = 0, w = 60, h = 100, dir = "RIGHT", f0 = 0.25, f1 = 0.5, fade = true, edge = { 0.3, 0, 0.2, 1 } },
+            { x = 100, y = 0, w = 100, h = 100, dir = "RIGHT", f0 = 0.5, f1 = 1, edge = { 0.5, 0, 0.5, 1 } } } }
+        local lf = Object("Frame")
+        lf.FormalizeLayerDef, lf.FormalizeQ = l, q > 0 and q or nil
+        local ok, w = pcall(R.BuildSlicedBar, lf, { folder = "Test" }, l, 200, 100)
+        if not ok or not w then bad[#bad + 1] = "not built: " .. tostring(w)
+        else
+            Formalize.Bindings.SetSlices(w.fill, 0.375)
+            if w.fill[1].bar.FormalizeA ~= 1 or w.fill[2].bar.FormalizeA ~= 0.5 then bad[#bad + 1] = "a turned slice doesn't fade in" end
+            if w.fill[3].bar.__kind ~= "StatusBar" or w.fill[1].bar.__kind ~= "Frame" then bad[#bad + 1] = "wiped and faded slices mixed up" end
+            local hidden = Secret()
+            for _, s in ipairs(w.fill) do if not pcall(s.bar.SetValue, s.bar, hidden) then bad[#bad + 1] = "a secret value stops a slice" end end
+            if w.fill[2].bar.FormalizeA ~= hidden then bad[#bad + 1] = "a secret value doesn't reach the slice" end
+            local x1, y1, x2, y2 = R.FrontAt(w, 0.375)   -- between (60,0)-(40,100) and (100,0)-(100,100)
+            local a = q == 0 and { 80, 0, 70, 100 } or { 150, 30, 50, 20 }   -- (a quarter turn about the middle, 100,50)
+            if not (near(x1, a[1]) and near(y1, a[2]) and near(x2, a[3]) and near(y2, a[4])) then bad[#bad + 1] = ("the front lies at %s,%s %s,%s"):format(tostring(x1), tostring(y1), tostring(x2), tostring(y2)) end
+            Formalize.Bindings.PlaceSpark(w, 0.375)
+            local line = w.spark.lines and w.spark.lines[2]
+            if not line or not line.FormalizeP or not near(line.FormalizeP[1], a[1]) or not near(line.FormalizeQ2[2], a[4]) then bad[#bad + 1] = "the spark isn't on the front" end
+        end
+    end
+    CreateFrame = was
+    if #bad > 0 then note("bar front: " .. table.concat(bad, "; ")) end
+    frontNote = #bad == 0 and "bar fronts: turned slices fade in, straight ones are wiped, the spark lies on the front"
+end
+
 -------------------------------------------------------------------- Update 1 roles
 -- Every role of the "Extras" widget is built, has its update running, and none faulted.
 local xNote = "update 1 roles: none in the design"
@@ -804,6 +851,7 @@ io.write(nNote .. "\n")
 io.write(xNote .. "\n")
 io.write(aNote .. "\n")
 if soloNote then io.write(soloNote .. "\n") end
+if frontNote then io.write(frontNote .. "\n") end
 io.write(faultNote .. "\n")
 io.write(wayNote .. "\n")
 io.write(missingNote .. "\n")

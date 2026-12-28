@@ -198,6 +198,16 @@ function M:CreateTexture(name, layer, _, sub) return new("Texture", name, self, 
 function M:CreateVectorGraphics(name, layer, _, sub) return new("VectorGraphics", name, self, layer, sub) end
 function M:CreateMaskTexture(name, layer) local t = new("MaskTexture", name, self, layer) t.isMask = true return t end
 function M:CreateLine(name, layer) local t = new("Line", name, self, layer) t.hidden = true return t end
+local function lineEnd(self, k, point, rel, x, y)
+    point = tostring(point):upper()
+    if not XPOS[point] then error("a line's end: unknown point " .. point, 3) end
+    if type(rel) == "string" then rel = G[rel] end
+    self[k] = { point, rel or self.parent, tonumber(x) or 0, tonumber(y) or 0 }
+end
+function M:SetStartPoint(point, rel, x, y) lineEnd(self, "from", point, rel, x, y) end
+function M:SetEndPoint(point, rel, x, y) lineEnd(self, "to", point, rel, x, y) end
+function M:SetThickness(v) self.thick = tonumber(v) or 1 end
+function M:GetThickness() return self.thick or 1 end
 function M:CreateFontString(name, layer) local t = new("FontString", name, self, layer or "OVERLAY") t.isText = true return t end
 function M:GetRegions() return unpack(self.regions or {}) end
 function M:GetNumRegions() return #(self.regions or {}) end
@@ -358,7 +368,7 @@ function new(kind, name, parent, layer, sub)
     order = order + 1
     local o = { kind = kind, name = name, pts = {}, order = order, layer = layer or "ARTWORK", sub = tonumber(sub) or 0,
         -- (set from the start: asking for a field that isn't there is slow)
-        hidden = false, busy = false, root = false, fillOf = false, isText = false, isMask = false, clips = false, strata = false, what = false, mask = false,
+        hidden = false, busy = false, root = false, fillOf = false, isText = false, isMask = false, clips = false, strata = false, what = false, mask = false, from = false, to = false,
         parent = false, scale = 1, alpha = 1, w = 0, h = 0, rv = 0, ev = 0, turn = 0, vr = 1, vg = 1, vb = 1, va = 1, file = false, blend = false, scripts = false }
     if FRAMELIKE[kind] == nil and layer == nil then
         o.kids, o.regions, o.scripts = {}, {}, {}
@@ -810,13 +820,29 @@ end
 -------------------------------------------------------------------- what is on the screen
 local out, n = {}, 0
 local function put(kind, o, alpha, clip, what, more)
-    local l, t, r, b = rect(o)
+    local l, t, r, b, turn
+    if o.from and o.to then   -- a line: a box as long as it is, turned about its middle
+        local function at(e)
+            local x0, y0, x1, y1 = rect(e[2])
+            local s = eff(o)
+            return x0 + (x1 - x0) * XPOS[e[1]] + e[3] * s, y0 + (y1 - y0) * YPOS[e[1]] - e[4] * s
+        end
+        local ax, ay = at(o.from)
+        local bx, by = at(o.to)
+        local len, th = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2), (o.thick or 1) * eff(o)
+        local cx, cy = (ax + bx) / 2, (ay + by) / 2
+        l, t, r, b = cx - len / 2, cy - th / 2, cx + len / 2, cy + th / 2
+        turn = -math.atan2(by - ay, bx - ax)
+        if len < 0.05 or cx + len < clip[1] or cx - len > clip[3] or cy + len < clip[2] or cy - len > clip[4] then return end
+    else
+    l, t, r, b = rect(o)
     if r - l < 0.05 or b - t < 0.05 or r < clip[1] or l > clip[3] or b < clip[2] or t > clip[4] then return end
+    end
     local vr, vg, vb = o.vr or 1, o.vg or 1, o.vb or 1
     if kind == "color" then vr, vg, vb = vr * (o.cr or 1), vg * (o.cg or 1), vb * (o.cb or 1) end
     local k = n * STRIDE
     out[k + 1], out[k + 2], out[k + 3], out[k + 4], out[k + 5], out[k + 6] = kind, l, t, r - l, b - t, alpha
-    out[k + 7], out[k + 8], out[k + 9], out[k + 10], out[k + 11] = vr, vg, vb, what or "", o.turn or 0
+    out[k + 7], out[k + 8], out[k + 9], out[k + 10], out[k + 11] = vr, vg, vb, what or "", turn or o.turn or 0
     out[k + 12], out[k + 13], out[k + 14], out[k + 15], out[k + 16] = clip[1], clip[2], clip[3], clip[4], more or ""
     n = n + 1
 end

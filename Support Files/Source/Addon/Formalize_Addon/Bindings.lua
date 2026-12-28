@@ -1243,6 +1243,17 @@ function B.PlaceSpark(w, frac)
         sp.holder:Hide()
         return
     end
+    if sp.lines then
+        local x1, y1, x2, y2 = S.Render.FrontAt(w, frac)
+        if not x1 then sp.holder:Hide() return end
+        for _, line in ipairs(sp.lines) do
+            line:SetStartPoint("TOPLEFT", w.frame, x1, -y1)
+            line:SetEndPoint("TOPLEFT", w.frame, x2, -y2)
+            line:Show()
+        end
+        sp.holder:Show()
+        return
+    end
     local box, t
     if w.fill and #w.fill > 0 then
         for _, s in ipairs(w.fill) do

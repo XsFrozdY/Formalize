@@ -680,10 +680,19 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
                 if (!l.lagPattern.empty()) s += L", lag = " + LuaString(l.lagPattern);
                 if (!l.variantPatterns.empty()) s += L"," + ind + L"    " + VariantsLua(l.variantPatterns);
                 s += L", length = " + I(static_cast<int>(std::lround(l.pathLength)));
+                const auto edge = [&](const Pt* q) {   // in parts of the layer's size, so it goes along when that changes
+                    const double w = std::max(1, p.x1 - p.x0), h = std::max(1, p.y1 - p.y0);
+                    std::wstring t = L"{ ";
+                    for (int k = 0; k < 2; ++k) t += (k ? L", " : L"") + Num3((q[k].x - p.x0) / w) + L", " + Num3((q[k].y - p.y0) / h);
+                    return t + L" }";
+                };
+                bool edges = l.spark;
+                for (const Slice& sl : l.slices) edges = edges && sl.hasEdge;
+                if (edges) s += L", last = " + edge(l.slices.back().to);
                 for (const Slice& sl : l.slices) {
                     s += L"," + ind + L"    { x = " + I(sl.x0 - p.x0) + L", y = " + I(sl.y0 - p.y0) + L", w = " +
                          I(sl.x1 - sl.x0) + L", h = " + I(sl.y1 - sl.y0) + L", dir = " + LuaString(sl.dir) +
-                         L", f0 = " + Num3(sl.f0) + L", f1 = " + Num3(sl.f1) + L" }";
+                         L", f0 = " + Num3(sl.f0) + L", f1 = " + Num3(sl.f1) + (sl.fade ? L", fade = true" : L"") + (edges ? L", edge = " + edge(sl.from) : L"") + L" }";
                 }
                 s += ind + L"}";
             }

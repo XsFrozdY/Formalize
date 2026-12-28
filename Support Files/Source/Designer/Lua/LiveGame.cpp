@@ -421,7 +421,7 @@ Art* ArtOf(ID2D1RenderTarget* rt, const Item& i, double pxPerUnit) {
     return kept.bmp ? &kept : nullptr;
 }
 
-void DrawItem(Gfx& g, const Item& i, double pxPerUnit, ID2D1DeviceContext* dc) {
+void DrawItem(Gfx& g, const Item& i, double pxPerUnit) {
     ID2D1RenderTarget* rt = g.rt();
     const float l = std::max(i.l, i.cl), t = std::max(i.t, i.ct), r = std::min(i.l + i.w, i.cr), b = std::min(i.t + i.h, i.cb);
     if (i.kind == Item::Text) {
@@ -455,7 +455,7 @@ void DrawItem(Gfx& g, const Item& i, double pxPerUnit, ID2D1DeviceContext* dc) {
         rt->GetTransform(&old);
         rt->SetTransform(D2D1::Matrix3x2F::Rotation(-i.turn * 57.29578f, D2D1::Point2F(i.l + i.w / 2, i.t + i.h / 2)) * old);
     }
-    if (dc && i.add) dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+    if (i.add) gfx::SetBlend(rt, D2D1_PRIMITIVE_BLEND_ADD);
     const D2D1_RECT_F to = turned ? D2D1::RectF(i.l, i.t, i.l + i.w, i.t + i.h) : D2D1::RectF(l, t, r, b);
     if (i.kind == Item::Box) {
         Color c; c.r = i.r; c.g = i.g; c.b = i.b; c.a = i.a;
@@ -466,7 +466,7 @@ void DrawItem(Gfx& g, const Item& i, double pxPerUnit, ID2D1DeviceContext* dc) {
         const D2D1_RECT_F from = D2D1::RectF((to.left - i.l) * sx, (to.top - i.t) * sy, (to.right - i.l) * sx, (to.bottom - i.t) * sy);
         rt->DrawBitmap(art->bmp, to, std::clamp(i.a, 0.f, 1.f), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, from);
     }
-    if (dc && i.add) dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    if (i.add) gfx::SetBlend(rt, D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
     if (turned) { rt->SetTransform(old); g.PopClip(); }
 }
 
@@ -549,14 +549,12 @@ bool Draw(Gfx& g, double pxPerUnit, bool all) {
     st.until = all ? 0 : GetTickCount64() + 40;
     st.missing = false;
     ++st.turn;
-    ID2D1DeviceContext* dc = nullptr;
-    g.rt()->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
     D2D1_MATRIX_3X2_F at;
     g.rt()->GetTransform(&at);
     FLOAT dx = 96, dy = 96;
     g.rt()->GetDpi(&dx, &dy);
     const D2D1_SIZE_F size = g.rt()->GetSize();
-    if (at._12 != 0 || at._21 != 0) for (const Item& i : s->items) DrawItem(g, i, pxPerUnit, dc);
+    if (at._12 != 0 || at._21 != 0) for (const Item& i : s->items) DrawItem(g, i, pxPerUnit);
     else {
         Print v;
         v.Bytes(&at, sizeof at);
@@ -572,13 +570,12 @@ bool Draw(Gfx& g, double pxPerUnit, bool all) {
             const bool was = st.missing;
             st.missing = false;
             to.rt()->SetTransform(there);
-            DrawItem(to, s->items[n], pxPerUnit, to.rt() == g.rt() ? dc : nullptr);
+            DrawItem(to, s->items[n], pxPerUnit);
             const bool whole = !st.missing;
             st.missing = st.missing || was;
             return whole;
         });
     }
-    SafeRelease(dc);
     // Pictures nothing has shown for a while (other sizes, other colours) are let go.
     if (st.art.size() > 6000)
         for (auto it = st.art.begin(); it != st.art.end();) { if (st.turn - it->second.used > 100) { SafeRelease(it->second.bmp); it = st.art.erase(it); } else ++it; }

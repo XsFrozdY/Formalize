@@ -191,7 +191,14 @@ void AddExportSteps() {
         }
         Node* ui = app().doc.roots.size() == 1 ? app().doc.roots[0].get() : nullptr;
         const bool opened = ui && ui->name == "Slant Static" && app().filePath.empty();
-        Check(store >= 38 && ownHeader && opened, "Presets: lists the Store packages and your own; a pick opens as a new, unsaved project",
+        int shipped = 0;   // (as many as there are)
+        WIN32_FIND_DATAW f;
+        const HANDLE h = FindFirstFileW(paths::Support(L"Presets\\Store\\*").c_str(), &f);
+        if (h != INVALID_HANDLE_VALUE) {
+            do shipped += f.cFileName[0] != L'.' && paths::Exists(paths::Join(paths::Support(L"Presets\\Store"), std::wstring(f.cFileName) + L"\\design.fpf")); while (FindNextFileW(h, &f));
+            FindClose(h);
+        }
+        Check(store > 0 && store == shipped && ownHeader && opened, "Presets: lists the Store packages and your own; a pick opens as a new, unsaved project",
               std::to_string(store) + " in the Store" + (ownHeader ? "" : ", no Your own") + (opened ? "" : ", not opened"));
 
         const std::vector<std::wstring> wanted = { L"Downloaded from the store", L"Your own", L"Shipped with Formalize" };

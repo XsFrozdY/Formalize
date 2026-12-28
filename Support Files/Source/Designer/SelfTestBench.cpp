@@ -139,6 +139,7 @@ void Bench(MainWindow& win, const std::wstring& project, const std::wstring& fol
     FZ_TRACE();
     S.win = &win;
     S.folder = folder;
+    DisableProcessWindowsGhosting();   // (busy for seconds: Windows would show a stand-in, and nothing here be painted)
     paths::EnsureDir(folder);
     CanvasPanel& c = win.canvas;
     const std::wstring name = paths::FileName(paths::Parent(project));

@@ -15,6 +15,9 @@ ID2D1PathGeometry* BuildPolyline(const std::vector<Vec2>& pts, bool closed);
 
 // Fill (solid or gradient) and stroke, with the Component's effective opacity.
 void DrawShape(Gfx& g, const Shape& s, float opacity);
+// The part of a Shape that lies in `part`. A bar's fill rests but for its end, so its picture is kept (KeepRamps) and
+// only cut anew: a layer for every bar of every picture was the dearest thing the Preview drew.
+void DrawShapeIn(Gfx& g, const Shape& s, float opacity, ID2D1Geometry* part, const Rect& box);
 // Pointed line ends are drawn as a flat end plus a triangle (as SVG export does).
 void DrawPointedEnds(Gfx& g, const Shape& s, float opacity);
 // DrawShape with the Component's drop shadow, outer and inner glow (Doc/LookFx.h) round it.

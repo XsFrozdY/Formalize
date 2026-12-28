@@ -49,7 +49,9 @@ void AddStretchSteps() {
         Rect b1 = c.NodeBounds(app().doc.Find(bid));
         Vec2 end1 = app().doc.Find(bid)->shape->barPath.back();
         bool wider = std::fabs(b1.W() - (b0.W() + 100)) < 3 && std::fabs(b1.H() - b0.H()) < 0.5;
-        bool pathFollows = end1.x > end0.x + 80;
+        // (its end keeps its place in the box, wherever in it the path ends)
+        const Vec2 should{ b1.l + (end0.x - b0.l) / b0.W() * b1.W(), b1.t + (end0.y - b0.t) / b0.H() * b1.H() };
+        bool pathFollows = Dist(end1, should) < 5;
         app().Undo();
         Rect b2 = c.NodeBounds(app().doc.Find(bid));
         bool undone = std::fabs(b2.W() - b0.W()) < 0.01;

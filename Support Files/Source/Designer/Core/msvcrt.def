@@ -1,0 +1,157 @@
+; What the program takes from msvcrt.dll: only what Windows XP's has already. See OldRuntime.cpp.
+LIBRARY "msvcrt.dll"
+EXPORTS
+fzm_iob == _iob DATA
+fzm_argc == __argc DATA
+fzm_wargv == __wargv DATA
+fzm_wenviron == _wenviron DATA
+fzm_wcmdln == _wcmdln DATA
+fzm_fmode == _fmode DATA
+fzm_commode == _commode DATA
+fzm_nerr == _sys_nerr DATA
+fzm_pctype == _pctype DATA
+fzm_wgetmainargs == __wgetmainargs
+fzm_set_app_type == __set_app_type
+fzm_exit == exit
+fzm_cexit == _cexit
+fzm_onexit == _onexit
+fzm_errno == _errno
+fzm_strerror == strerror
+fzm_wfopen == _wfopen
+fzm_wfreopen == _wfreopen
+fzm_fgetpos == fgetpos
+fzm_fsetpos == fsetpos
+fzm_fileno == _fileno
+fzm_filelengthi64 == _filelengthi64
+fzm_fflush == fflush
+fzm_fwrite == fwrite
+fzm_fputws == fputws
+fzm_gmtime64 == _gmtime64
+fzm_strftime == strftime
+fzm_malloc == malloc
+fzm_free == free
+fzm_hypot == _hypot
+fzm_iswctype == iswctype
+fzm_towlower == towlower
+fzm_towupper == towupper
+__intrinsic_setjmpex == _setjmpex
+__C_specific_handler
+longjmp
+_wtoi
+atoi
+strtol
+strtoul
+wcstol
+wcstoul
+getenv
+_wstat64
+remove
+rename
+_aligned_free
+_aligned_malloc
+calloc
+free
+malloc
+realloc
+___lc_codepage_func
+___mb_cur_max_func
+setlocale
+__setusermatherr
+_fdopen
+_hypot
+acos
+acosf
+asin
+atan
+atan2
+atan2f
+cosh
+frexp
+modf
+pow
+sinh
+tanh
+memchr
+strchr
+strrchr
+strstr
+wcschr
+_beginthreadex
+_errno
+_exit
+_initterm
+abort
+signal
+strerror
+system
+_close
+_get_osfhandle
+_pclose
+_popen
+_wfopen
+_wopen
+clearerr
+fclose
+feof
+ferror
+fflush
+fgets
+fopen
+fputc
+fputs
+fputwc
+fread
+freopen
+fseek
+ftell
+fwrite
+getc
+setbuf
+setvbuf
+tmpfile
+tmpnam
+ungetc
+_strdup
+_stricmp
+_wcsicmp
+_wcsnicmp
+isalnum
+isalpha
+iscntrl
+islower
+ispunct
+isspace
+isupper
+iswalnum
+iswalpha
+iswctype
+iswdigit
+iswspace
+iswxdigit
+isxdigit
+strcat
+strcmp
+strcoll
+strcspn
+strlen
+strncat
+strncmp
+strncpy
+strpbrk
+tolower
+toupper
+towlower
+towupper
+wcscmp
+wcscpy
+wcslen
+wcsncmp
+_gmtime64
+_localtime64
+_mktime64
+_time64
+_utime64
+clock
+qsort
+rand
+srand

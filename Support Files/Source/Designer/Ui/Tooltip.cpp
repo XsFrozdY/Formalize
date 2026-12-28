@@ -46,7 +46,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (!g_pending.empty()) {
             g_shown = g_pending;
             // Size the bubble to its text.
-            ID2D1Factory1* f = gfx::Factory(); (void)f;
+            ID2D1Factory* f = gfx::Factory(); (void)f;
             IDWriteTextLayout* lay = nullptr;
             float width = 280;
             gfx::Write()->CreateTextLayout(g_text.c_str(), (UINT32)g_text.size(), TextFormat(12.f, false, Align::Left, true), width - 20, 1000, &lay);

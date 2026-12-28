@@ -18,7 +18,9 @@ template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr;
 namespace gfx {
 bool Init();
 void Shutdown();
-ID2D1Factory1* Factory();
+ID2D1Factory* Factory();
+// How colours meet what is below them (add, darken); the mode it was before. Without Direct2D 1.1 it stays as it is.
+D2D1_PRIMITIVE_BLEND SetBlend(ID2D1RenderTarget* rt, D2D1_PRIMITIVE_BLEND mode);
 IDWriteFactory* Write();
 // Height of wrapped text at `width` (DIPs), without a window or render target.
 float MeasureTextHeight(const std::wstring& s, float width, float size, bool bold = false);

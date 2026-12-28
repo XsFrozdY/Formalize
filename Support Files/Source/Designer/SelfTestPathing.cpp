@@ -379,9 +379,10 @@ void AddPathingSteps() {
         Drag(c, W(on.x, on.y), W(on.x + 60, on.y + 30));
         Vec2 f1 = B()->shape->barPath.front();
         bool dragged = Dist(f1 - f0, { 60, 30 }) < 2.5;
+        const std::string moved = app().Primary() && app().Primary() != B() ? app().Primary()->name : "";
         app().Undo();
         Check(bad.empty() && dragged, "Pathing: the path follows the shape after move, scale, rotate and a drag",
-              bad + (dragged ? "" : "drag " + std::to_string(f1.x - f0.x) + "," + std::to_string(f1.y - f0.y) + " from " + std::to_string(on.x) + "," + std::to_string(on.y)));
+              bad + (dragged ? "" : "drag " + std::to_string(f1.x - f0.x) + "," + std::to_string(f1.y - f0.y) + " from " + std::to_string(on.x) + "," + std::to_string(on.y) + (moved.empty() ? "" : ", moved " + moved)));
         *B()->shape = original;   // the project's own path back for the next steps
         app().opt = keep;
     });

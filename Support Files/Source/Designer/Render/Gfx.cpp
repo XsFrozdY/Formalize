@@ -1,6 +1,8 @@
 #include "Render/Gfx.h"
 #include "Core/Trace.h"
 #include "Render/FxRender.h"
+#include "Render/Old/Draw.h"
+#include "Render/Old/Words.h"
 #include "Render/SvgIcon.h"
 #include <algorithm>
 #include <cstring>
@@ -11,7 +13,7 @@
 namespace fz {
 
 namespace {
-ID2D1Factory1* g_d2d = nullptr;
+ID2D1Factory* g_d2d = nullptr;
 IDWriteFactory* g_dw = nullptr;
 IWICImagingFactory* g_wic = nullptr;
 ID2D1StrokeStyle* g_dashed = nullptr;
@@ -61,11 +63,43 @@ const LaidOut* LayOut(const std::wstring& s, IDWriteTextFormat* f, float w, floa
 }
 } // namespace
 
+namespace {
+// Direct2D and DirectWrite came with Windows 7 (and an update of Vista): asked for by name, so the program starts without.
+bool Begin() {
+    FZ_TRACE();
+    wchar_t old[4] = {};
+    if (GetEnvironmentVariableW(L"FZ_OLD_DRAWING", old, 4) && old[0] == L'1') return false;
+    const HMODULE d2 = LoadLibraryW(L"d2d1.dll"), dw = LoadLibraryW(L"dwrite.dll");
+    using D2 = HRESULT(WINAPI*)(D2D1_FACTORY_TYPE, REFIID, const D2D1_FACTORY_OPTIONS*, void**);
+    using Dw = HRESULT(WINAPI*)(DWRITE_FACTORY_TYPE, REFIID, IUnknown**);
+    const D2 make = d2 ? (D2)(void*)GetProcAddress(d2, "D2D1CreateFactory") : nullptr;
+    const Dw words = dw ? (Dw)(void*)GetProcAddress(dw, "DWriteCreateFactory") : nullptr;
+    if (!make || !words) return false;
+    const D2D1_FACTORY_OPTIONS opt{};
+    // 1.1 (Windows 8, 7 with its update) can add and darken; 1.0 does all the rest
+    if (FAILED(make(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &opt, (void**)&g_d2d))
+        && FAILED(make(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), &opt, (void**)&g_d2d))) g_d2d = nullptr;
+    if (g_d2d && SUCCEEDED(words(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&g_dw)) && g_dw) return true;
+    SafeRelease(g_d2d);
+    SafeRelease(g_dw);
+    return false;
+}
+} // namespace
+
+D2D1_PRIMITIVE_BLEND gfx::SetBlend(ID2D1RenderTarget* rt, D2D1_PRIMITIVE_BLEND mode) {
+    FZ_TRACE();
+    if (old::Mine(rt)) return old::Blend(rt, mode);
+    ID2D1DeviceContext* dc = nullptr;
+    if (FAILED(rt->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc)) || !dc) return D2D1_PRIMITIVE_BLEND_SOURCE_OVER;
+    const D2D1_PRIMITIVE_BLEND was = dc->GetPrimitiveBlend();
+    dc->SetPrimitiveBlend(mode);
+    dc->Release();
+    return was;
+}
+
 bool gfx::Init() {
     FZ_TRACE();
-    D2D1_FACTORY_OPTIONS opt{};
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), &opt, (void**)&g_d2d))) return false;
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&g_dw))) return false;
+    if (!Begin()) { g_d2d = old::NewDrawing(); g_dw = old::NewWords(); }
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
     float dashes[] = { 4.f, 3.f };
     g_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
@@ -91,7 +125,7 @@ void gfx::Shutdown() {
     SafeRelease(g_d2d);
 }
 
-ID2D1Factory1* gfx::Factory() { return g_d2d; }
+ID2D1Factory* gfx::Factory() { return g_d2d; }
 IDWriteFactory* gfx::Write() { return g_dw; }
 IWICImagingFactory* gfx::Wic() { return g_wic; }
 ID2D1StrokeStyle* Gfx::Dashed() { return g_dashed; }

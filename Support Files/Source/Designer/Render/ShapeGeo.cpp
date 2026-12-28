@@ -1,5 +1,6 @@
 #include "Render/ShapeGeo.h"
 #include "Core/Trace.h"
+#include "Doc/Print.h"
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -49,6 +50,13 @@ std::map<ID2D1RenderTarget*, Ramps> g_ramps;
 
 void Release(Ramps& r) { for (auto& e : r) e.second->Release(); r.clear(); }
 
+// Pictures of whole Shapes, as large as they are on the target.
+struct Picture { ID2D1BitmapRenderTarget* rt = nullptr; ID2D1Bitmap* bmp = nullptr; double pixels = 0; unsigned long long used = 0; };
+struct Pictures { std::unordered_map<uint64_t, Picture> of; double pixels = 0; unsigned long long turn = 0; };
+std::map<ID2D1RenderTarget*, Pictures> g_pictures;
+constexpr double kMostPixels = 6e6;   // 24 MB
+void Release(Pictures& p) { for (auto& e : p.of) { SafeRelease(e.second.bmp); SafeRelease(e.second.rt); } p.of.clear(); p.pixels = 0; }
+
 // (the caller releases it)
 ID2D1GradientStopCollection* Ramp(ID2D1RenderTarget* rt, const std::vector<D2D1_GRADIENT_STOP>& stops) {
     ID2D1GradientStopCollection* coll = nullptr;
@@ -72,6 +80,7 @@ void DropRamps(ID2D1RenderTarget* rt) {
     if (it == g_ramps.end()) return;
     Release(it->second);
     g_ramps.erase(it);
+    if (const auto p = g_pictures.find(rt); p != g_pictures.end()) { Release(p->second); g_pictures.erase(p); }
 }
 
 static ID2D1Brush* GradientBrush(ID2D1RenderTarget* rt, const Shape& s, float opacity) {
@@ -123,6 +132,78 @@ void DrawShape(Gfx& g, const Shape& s, float opacity) {
     geo->Release();
 }
 
+void DrawShapeIn(Gfx& g, const Shape& s, float opacity, ID2D1Geometry* part, const Rect& box) {
+    FZ_TRACE();
+    ID2D1RenderTarget* rt = g.rt();
+    const auto layered = [&] {
+        ID2D1Layer* layer = nullptr;
+        if (FAILED(rt->CreateLayer(&layer))) return;
+        rt->PushLayer(D2D1::LayerParameters(gfx::R(box.Inset(-8)), part), layer);   // (one without an end is as large as the whole canvas)
+        DrawShape(g, s, opacity);
+        rt->PopLayer();
+        layer->Release();
+    };
+    if (g_ramps.find(rt) == g_ramps.end()) { layered(); return; }
+    D2D1_MATRIX_3X2_F view;
+    rt->GetTransform(&view);
+    FLOAT dx = 96, dy = 96;
+    rt->GetDpi(&dx, &dy);
+    Print key;
+    key.Drawn(s);
+    key.Num(opacity); key.Num(dx); key.Num(dy);
+    key.Bytes(&view, sizeof view);
+    Pictures& all = g_pictures[rt];
+    ++all.turn;
+    Picture& kept = all.of[key.h];
+    const bool again = kept.used != 0;
+    kept.used = all.turn;
+    if (!kept.bmp && !again) {   // (a fill that fades or moves is never the same twice: nothing is kept of it)
+        if (all.of.size() > 600)
+            for (auto it = all.of.begin(); it != all.of.end();) { if (!it->second.bmp && it->second.used + 300 < all.turn) it = all.of.erase(it); else ++it; }
+        layered();
+        return;
+    }
+    // Where it is on the target, in whole pixels (what `part` cuts away needs no room).
+    const Rect b = s.Bounds();
+    Rect on{ 1e300, 1e300, -1e300, -1e300 };
+    for (const Vec2 q : { Vec2{ b.l, b.t }, Vec2{ b.r, b.t }, Vec2{ b.r, b.b }, Vec2{ b.l, b.b } }) {
+        const double x = q.x * view._11 + q.y * view._21 + view._31, y = q.x * view._12 + q.y * view._22 + view._32;
+        on = { std::min(on.l, x), std::min(on.t, y), std::max(on.r, x), std::max(on.b, y) };
+    }
+    const double l = std::floor(on.l * dx / 96) - 2, t = std::floor(on.t * dy / 96) - 2, w = std::ceil(on.r * dx / 96) + 2 - l, h = std::ceil(on.b * dy / 96) + 2 - t;
+    if (!(w > 0 && h > 0) || w * h > kMostPixels / 4 || std::fabs(view._11 * view._22 - view._12 * view._21) < 1e-9f) { layered(); return; }
+    const D2D1_POINT_2F at{ (float)(l * 96 / dx), (float)(t * 96 / dy) };
+    if (!kept.bmp) {
+        while (all.pixels + w * h > kMostPixels) {   // the one not asked for the longest makes room
+            auto old = all.of.end();
+            for (auto it = all.of.begin(); it != all.of.end(); ++it) if (it->second.bmp && (old == all.of.end() || it->second.used < old->second.used)) old = it;
+            if (old == all.of.end()) break;
+            all.pixels -= old->second.pixels;
+            SafeRelease(old->second.bmp);
+            SafeRelease(old->second.rt);
+            all.of.erase(old);
+        }
+        const D2D1_SIZE_U px{ (UINT32)w, (UINT32)h };
+        const D2D1_SIZE_F dips{ (float)(w * 96 / dx), (float)(h * 96 / dy) };
+        if (FAILED(rt->CreateCompatibleRenderTarget(&dips, &px, nullptr, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &kept.rt)) || !kept.rt) { layered(); return; }
+        kept.rt->BeginDraw();
+        kept.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+        kept.rt->SetTransform(D2D1::Matrix3x2F(view._11, view._12, view._21, view._22, view._31, view._32) * D2D1::Matrix3x2F::Translation(-at.x, -at.y));
+        { Gfx own(kept.rt); DrawShape(own, s, opacity); }
+        if (FAILED(kept.rt->EndDraw()) || FAILED(kept.rt->GetBitmap(&kept.bmp)) || !kept.bmp) { SafeRelease(kept.bmp); SafeRelease(kept.rt); layered(); return; }
+        kept.pixels = w * h;
+        all.pixels += kept.pixels;
+    }
+    // The picture lies on the target pixel by pixel, whatever the view does.
+    D2D1::Matrix3x2F back(view._11, view._12, view._21, view._22, view._31, view._32);
+    back.Invert();
+    ID2D1BitmapBrush* brush = nullptr;
+    if (FAILED(rt->CreateBitmapBrush(kept.bmp, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
+                                     D2D1::BrushProperties(1.f, D2D1::Matrix3x2F::Translation(at.x, at.y) * back), &brush))) { layered(); return; }
+    rt->FillGeometry(part, brush);
+    brush->Release();
+}
+
 void DrawPointedEnds(Gfx& g, const Shape& s, float opacity) {
     FZ_TRACE();
     auto flat = s.Flatten(0.5);
@@ -148,16 +229,10 @@ void DrawShapeWithLook(Gfx& g, const Shape& s0, float opacity, const look::Fx& f
     const Shape& s = fx.blend == "SCREEN" ? screened : s0;
     // Blend mode preview: Add draws additively, Opaque ignores opacity, Multiply shows as darken
     // (Direct2D has no multiply here; the game uses the real one).
-    ID2D1DeviceContext* dc = nullptr;
-    if (!fx.blend.empty()) g.rt()->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
-    D2D1_PRIMITIVE_BLEND oldBlend = D2D1_PRIMITIVE_BLEND_SOURCE_OVER;
-    if (dc) {
-        oldBlend = dc->GetPrimitiveBlend();
-        if (fx.blend == "ADD") dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
-        else if (fx.blend == "MOD") dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_MIN);
-    }
+    const bool mixes = fx.blend == "ADD" || fx.blend == "MOD";
+    struct Restore { ID2D1RenderTarget* rt; D2D1_PRIMITIVE_BLEND b; ~Restore() { if (rt) gfx::SetBlend(rt, b); } } restore{
+        mixes ? g.rt() : nullptr, mixes ? gfx::SetBlend(g.rt(), fx.blend == "ADD" ? D2D1_PRIMITIVE_BLEND_ADD : D2D1_PRIMITIVE_BLEND_MIN) : D2D1_PRIMITIVE_BLEND_SOURCE_OVER };
     if (fx.blend == "DISABLE") opacity = 1;
-    struct Restore { ID2D1DeviceContext* dc; D2D1_PRIMITIVE_BLEND b; ~Restore() { if (dc) { dc->SetPrimitiveBlend(b); dc->Release(); } } } restore{ dc, oldBlend };
     if (!fx.Any()) { DrawShape(g, s, opacity); return; }
     ID2D1PathGeometry* geo = BuildGeometry(s);
     if (!geo) { DrawShape(g, s, opacity); return; }

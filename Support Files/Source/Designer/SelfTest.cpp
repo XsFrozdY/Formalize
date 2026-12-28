@@ -96,19 +96,25 @@ Vec2 On(Node* n) {
     if (!n || !n->shape) return { -1, -1 };
     const Rect b = Bounds(n);
     const CanvasPanel& c = S.win->canvas;
-    // the widest free stretch of a row: a drag from its middle stays clear of what lies beside it
+    // the widest free stretch of a row: a drag from its middle stays clear of what lies beside it. Not where a handle
+    // is once the thing is picked (its points, path ends, corners, sides and middle), unless there is nowhere else.
+    std::vector<Vec2> handles = { b.Center() };
+    for (int i = 0; i < 9; ++i) if (i != 4) handles.push_back({ b.l + b.W() * (i % 3) / 2, b.t + b.H() * (i / 3) / 2 });
+    for (const auto& p : n->shape->points) handles.push_back(p.p);
+    if (!n->shape->barPath.empty()) { handles.push_back(n->shape->barPath.front()); handles.push_back(n->shape->barPath.back()); }
+    const auto onHandle = [&](Vec2 p) { for (const Vec2& h : handles) if (Dist(h, p) * c.zoom < 9) return true; return false; };
     Vec2 at = b.Center();
     double widest = 0;
-    for (int y = 1; y < 24; ++y) {
+    for (const bool clear : { true, false }) { if (widest > 0) break; for (int y = 1; y < 24; ++y) {
         const double wy = b.t + b.H() * y / 24;
         double from = -1;
         for (int x = 0; x <= 60; ++x) {
             const double wx = b.l + b.W() * x / 60;
             const bool on = x < 60 && c.ComponentAt({ wx, wy }) == n;
             if (on && from < 0) from = wx;
-            if (!on && from >= 0) { if (wx - from > widest) { widest = wx - from; at = { (from + wx) / 2 - b.W() / 120, wy }; } from = -1; }
+            if (!on && from >= 0) { const Vec2 mid{ (from + wx) / 2 - b.W() / 120, wy }; if (wx - from > widest && !(clear && onHandle(mid))) { widest = wx - from; at = mid; } from = -1; }
         }
-    }
+    } }
     return at;
 }
 

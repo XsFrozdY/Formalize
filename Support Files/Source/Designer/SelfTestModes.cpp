@@ -6,6 +6,7 @@
 #include "Core/Paths.h"
 #include "Core/Trace.h"
 #include "Lua/LiveGame.h"
+#include "Core/Text.h"
 #include "Tools/Modes.h"
 #include "Tools/Transform.h"
 #include "Ui/CanvasPanel.h"
@@ -81,7 +82,7 @@ void AddModeSteps() {
         Key(c, 'V');
         Draw(w.toolbar);
         for (auto& h : w.toolbar.ui.Hits()) {
-            if (h.id == "icon:draw" && (h.enabled || h.tip.find(L"Works in Edit.") == std::wstring::npos)) bad += "draw icon; ";
+            if (h.id == "icon:draw" && (h.enabled || h.tip.find(L"Works in Edit.") == std::wstring::npos)) bad += "draw icon (" + std::string(h.enabled ? "on, " : "") + Narrow(h.tip) + "); ";
             if (h.id == "icon:text" && (!h.enabled || h.tip.find(L"Works in Edit and Preview.") == std::wstring::npos)) bad += "text icon; ";
             if (h.id == "icon:navigate" && h.tip.find(L"Works in Edit, Preview and Live.") == std::wstring::npos) bad += "navigate icon; ";
         }

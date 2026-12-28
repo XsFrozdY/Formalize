@@ -2,7 +2,9 @@
 #include "Anim/Happening.h"
 #include <array>
 #include <list>
+#include <cstring>
 #include <map>
+#include <unordered_map>
 
 namespace fz::fxr {
 
@@ -170,6 +172,28 @@ bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& dra
     return ok;
 }
 
+// The same picture again: from what was kept of it.
+bool PaintKept(Img& out, uint64_t key, double s, Vec2 origin, const std::function<void(Gfx&)>& draw) {
+    struct Kept { std::vector<float> px; unsigned long long used = 0; };
+    static std::unordered_map<uint64_t, Kept> known;
+    static unsigned long long turn = 0;
+    static size_t all = 0;
+    constexpr size_t kMost = 12000000;   // floats: 48 MB
+    ++turn;
+    if (const auto it = known.find(key); it != known.end() && it->second.px.size() == out.px.size()) { it->second.used = turn; out.px = it->second.px; return true; }
+    if (!Paint(out, s, origin, draw)) return false;
+    if (out.px.size() > kMost / 4) return true;
+    while (all + out.px.size() > kMost && !known.empty()) {   // the one not asked for the longest makes room
+        auto old = known.begin();
+        for (auto it = known.begin(); it != known.end(); ++it) if (it->second.used < old->second.used) old = it;
+        all -= old->second.px.size();
+        known.erase(old);
+    }
+    all += out.px.size();
+    known[key] = { out.px, turn };
+    return true;
+}
+
 void FreeSheets() {
     FZ_TRACE();
     for (auto it = g_sheets.begin(); it != g_sheets.end();) {
@@ -183,8 +207,10 @@ void FreeSheets() {
 
 namespace {
 ID2D1Bitmap* ToBitmap(ID2D1RenderTarget* rt, const Img& i) {
-    std::vector<BYTE> raw((size_t)i.w * i.h * 4);
+    static std::vector<BYTE> raw;   // (the canvas draws on one thread; asked for again for every Effect of every picture)
+    raw.resize((size_t)i.w * i.h * 4);
     for (size_t k = 0; k + 3 < raw.size(); k += 4) {
+        if (i.px[k] == 0 && i.px[k + 1] == 0 && i.px[k + 2] == 0 && i.px[k + 3] == 0) { raw[k] = raw[k + 1] = raw[k + 2] = raw[k + 3] = 0; continue; }
         const float a = std::clamp(i.px[k + 3], 0.f, 1.f);
         auto b = [&](float v) { return (BYTE)(std::clamp(v, 0.f, a) * 255.f + 0.5f); };
         raw[k] = b(i.px[k + 2]); raw[k + 1] = b(i.px[k + 1]); raw[k + 2] = b(i.px[k]); raw[k + 3] = (BYTE)(a * 255.f + 0.5f);
@@ -433,10 +459,24 @@ void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
     Img total;
     for (Pass& p : passes) {
         Img img(iw, ih);
-        if (!Paint(img, s, origin, [&](Gfx& pg) { sc.draw(pg, p.part, ms); })) continue;
+        const auto paint = [&](Gfx& pg) { sc.draw(pg, p.part, ms); };
+        // A bar's background and whatever holds still are drawn once, not for every picture.
+        if (sc.looks && p.part != 2) {
+            struct { uint64_t looks; double x, y, s; int part, w, h; } const at{ sc.looks, origin.x, origin.y, s, p.part, iw, ih };
+            uint64_t key = 1469598103934665603ull;
+            const double all[] = { at.x, at.y, at.s, (double)at.part, (double)at.w, (double)at.h };
+            for (const double v : all) { uint64_t u; std::memcpy(&u, &v, 8); key = (key ^ u) * 0xff51afd7ed558ccdull; key ^= key >> 32; }
+            key = (key ^ at.looks) * 0xff51afd7ed558ccdull;
+            key ^= key >> 32;
+            if (!PaintKept(img, key, s, origin, paint)) continue;
+        } else if (!Paint(img, s, origin, paint)) continue;
         run(img, p.fx, passes.size() == 1);
         if (total.px.empty()) total = std::move(img);
-        else for (int y = 0; y < ih; ++y) for (int x = 0; x < iw; ++x) Blend(total.At(x, y), Get(img, x, y, false), "opaque");
+        else for (size_t k = 0; k + 3 < img.px.size(); k += 4) {   // laid over what is there; most of it is empty
+            const float* q = &img.px[k];
+            if (q[0] == 0 && q[1] == 0 && q[2] == 0 && q[3] == 0) continue;
+            Blend(&total.px[k], { q[0], q[1], q[2], q[3] }, "opaque");
+        }
     }
     if (total.px.empty()) return;
     if (!whole.empty()) run(total, whole, true);

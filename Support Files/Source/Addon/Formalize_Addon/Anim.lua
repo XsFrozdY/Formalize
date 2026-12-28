@@ -238,6 +238,23 @@ function A.Veil(e, fx, alpha, low)
     end)
 end
 
+-- Placing a frame makes the game lay out everything in it again: one that is there already is left alone. (The frame
+-- itself is asked, since others place layers too; what it answered right after placing is what it is compared with.)
+local function Place(e, f, scale, x, y)
+    if e.ps == scale and e.px == x and e.py == y and f.GetPoint and f:GetNumPoints() == 1 and f:GetScale() == e.gs then
+        local _, _, _, gx, gy = f:GetPoint(1)
+        if not (issecretvalue and (issecretvalue(gx) or issecretvalue(gy))) and gx == e.gx and gy == e.gy then return end
+    end
+    f:SetScale(scale)
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", x, y)
+    e.ps, e.px, e.py = scale, x, y
+    if f.GetPoint and f.GetScale and f.GetNumPoints then
+        local _, _, _, gx, gy = f:GetPoint(1)
+        e.gs, e.gx, e.gy = f:GetScale(), gx, gy
+    else e.ps = nil end
+end
+
 -- Places one animated layer frame for time ms (fxms: its Effects' own time, when its timeline waits).
 local function Apply(e, ms, fxms)
     fxms = fxms or ms
@@ -361,9 +378,7 @@ local function Apply(e, ms, fxms)
         f:SetSize(w, h)
     end
     scale = math.max(0.01, scale)
-    f:SetScale(scale)
-    f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", e.holder, "TOPLEFT", (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
+    Place(e, f, scale, (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
     f:SetAlpha(alpha)
     if veil then A.Veil(e, veil[1], alpha, veil[2]) end
     if rot ~= e.turned then

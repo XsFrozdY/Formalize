@@ -37,6 +37,10 @@ struct BarFront {
     std::vector<std::pair<size_t, Poly>> Cut(double a, double b, double grow, Box& box, double& area) const;
 
 private:
+    // What lies between each two neighbouring stations, cut out once: only the piece a fill ends in is ever another one.
+    struct Whole { std::vector<std::pair<size_t, Poly>> pieces; };
+    std::vector<Whole> whole;
+    void Piece(size_t j, double from, double to, double grow, std::vector<std::pair<size_t, Poly>>& pieces) const;
     void Make(const std::vector<const Shape*>& regions, const Shape& path);
 };
 

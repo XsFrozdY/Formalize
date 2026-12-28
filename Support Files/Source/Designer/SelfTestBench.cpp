@@ -163,7 +163,7 @@ void Bench(MainWindow& win, const std::wstring& project, const std::wstring& fol
         at = 0;
         out.Set("preview_first_ms", std::round(paint() * 100) / 100);
         for (int k = 0; k < kWarm; ++k) { at = k * kLength / kWarm; paint(); }
-        profile.on = true;
+        profile.on = !GetEnvironmentVariableW(L"FZ_PROFILE_LIVE", nullptr, 0);   // (or only Live's drawing)
         for (int run = 0; run < kRuns; ++run) {
             std::vector<double> ms;
             for (int k = 0; k < frames; ++k) { at = k * kLength / frames; ms.push_back(paint()); }
@@ -195,7 +195,13 @@ void Bench(MainWindow& win, const std::wstring& project, const std::wstring& fol
             for (int k = 0; k < 40 + kWarm; ++k) { step(); paint(); }
             for (int run = 0; run < kRuns; ++run) {
                 std::vector<double> d, l;
-                for (int k = 0; k < frames; ++k) { step(); if (const auto s = live::Latest()) l.push_back(s->ms); d.push_back(paint()); }
+                for (int k = 0; k < frames; ++k) {
+                    step();
+                    if (const auto s = live::Latest()) l.push_back(s->ms);
+                    profile.on = GetEnvironmentVariableW(L"FZ_PROFILE_LIVE", nullptr, 0) > 0;
+                    d.push_back(paint());
+                    profile.on = false;
+                }
                 draw.Add(d);
                 game.Add(l);
                 draw.memory = std::max(draw.memory, PrivateMb() - was);

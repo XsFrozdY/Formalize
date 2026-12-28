@@ -4,6 +4,8 @@
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Doc/Document.h"
+#include "Doc/Print.h"
+#include "Render/StillLayers.h"
 #include "Render/Gfx.h"
 #include <algorithm>
 #include <atomic>
@@ -26,7 +28,7 @@ namespace fz::live {
 
 namespace {
 
-constexpr int kStride = 16;            // fields per item in live_list (Data/live_game.lua)
+constexpr int kStride = 17;            // fields per item in live_list (Data/live_game.lua)
 constexpr double kStep = 1.0 / 25;     // seconds between two pictures
 
 // One run: the thread that owns it, and what it has shown. A new Start leaves the old one to end by itself.
@@ -108,11 +110,12 @@ bool CallLua(lua_State* L, const char* name, int args, int results, std::string&
     return false;
 }
 
-// What the addon shows now. The table is the script's own and is used again every time.
-bool ReadScreen(lua_State* L, Screen& out, std::string& err) {
-    if (!CallLua(L, "live_list", 0, 2, err)) return false;
-    const int n = (int)lua_tointeger(L, -1), t = lua_gettop(L) - 1;
-    out.items.reserve((size_t)std::max(0, n));
+// What every frame showed when it was last told (by the frame's number).
+using Told = std::unordered_map<int, std::vector<Item>>;
+
+void ReadItems(lua_State* L, int t, int n, std::vector<Item>& out) {
+    out.clear();
+    out.reserve((size_t)std::max(0, n));
     for (int k = 0; k < n; ++k) {
         const int o = k * kStride;
         Item i;
@@ -123,6 +126,7 @@ bool ReadScreen(lua_State* L, Screen& out, std::string& err) {
         i.turn = Num(L, t, o + 11);
         i.cl = Num(L, t, o + 12); i.ct = Num(L, t, o + 13); i.cr = Num(L, t, o + 14); i.cb = Num(L, t, o + 15);
         const std::string more = Str(L, t, o + 16);
+        lua_rawgeti(L, t, o + 17); i.id = lua_tonumber(L, -1); lua_pop(L, 1);
         if (kind == "text") {
             i.kind = Item::Text;
             const std::vector<std::string> p = Split(more, ';');
@@ -133,9 +137,29 @@ bool ReadScreen(lua_State* L, Screen& out, std::string& err) {
             const size_t at = more.find(';');
             if (at != std::string::npos) { i.add = more.compare(0, at, "add") == 0; i.mask = more.substr(at + 1); }
         }
-        out.items.push_back(std::move(i));
+        out.push_back(std::move(i));
     }
-    lua_pop(L, 2);
+}
+
+// What the addon shows now: the frames there are, and the things of those that changed (the others are kept in told).
+bool ReadScreen(lua_State* L, Told& told, Screen& out, std::string& err) {
+    if (!CallLua(L, "live_list", 0, 4, err)) return false;
+    const int top = lua_gettop(L);
+    const int shown = top - 3, frames = (int)lua_tointeger(L, top - 2), fresh = top - 1, news = (int)lua_tointeger(L, top);
+    const auto whole = [&](int t, int at) { lua_rawgeti(L, t, at); const int v = (int)lua_tointeger(L, -1); lua_pop(L, 1); return v; };
+    for (int k = 1; k + 2 <= news; k += 3) {
+        std::vector<Item>& into = told[whole(fresh, k)];
+        const int n = whole(fresh, k + 1);
+        lua_rawgeti(L, fresh, k + 2);
+        ReadItems(L, lua_gettop(L), n, into);
+        lua_pop(L, 1);
+    }
+    out.items.reserve(told.size() * 2);
+    for (int k = 1; k <= frames; ++k) {
+        const auto it = told.find(whole(shown, k));
+        if (it != told.end()) out.items.insert(out.items.end(), it->second.begin(), it->second.end());
+    }
+    lua_pop(L, 4);
     return true;
 }
 
@@ -211,6 +235,7 @@ void Work(std::shared_ptr<Run> r, std::string project, int w, int h) {
     } else {
         ULONGLONG last = GetTickCount64();
         double seconds = 0;
+        Told told;
         while (!r->stop) {
             if (g_manual) {
                 if (g_steps <= 0) { Sleep(1); continue; }
@@ -225,7 +250,7 @@ void Work(std::shared_ptr<Run> r, std::string project, int w, int h) {
             seconds += dt;
             lua_pushnumber(L, dt);
             auto shown = std::make_shared<Screen>();
-            if (!CallLua(L, "live_tick", 1, 0, err) || !ReadScreen(L, *shown, err)) { Say(*r, State::Failed, L"The live preview stopped: " + Widen(err)); break; }
+            if (!CallLua(L, "live_tick", 1, 0, err) || !ReadScreen(L, told, *shown, err)) { Say(*r, State::Failed, L"The live preview stopped: " + Widen(err)); break; }
             shown->seconds = seconds;
             QueryPerformanceCounter(&q1);
             shown->ms = (double)(q1.QuadPart - q0.QuadPart) * 1000 / (double)f.QuadPart;
@@ -333,7 +358,8 @@ struct Store {
     unsigned turn = 0;
     ULONGLONG until = 0;               // new pictures are made until then
     bool missing = false;
-    void Clear() { for (auto& a : art) SafeRelease(a.second.bmp); art.clear(); natural.clear(); latest.clear(); }
+    StillLayers layers;                // what doesn't change from one picture to the next
+    void Clear() { layers.Clear(); for (auto& a : art) SafeRelease(a.second.bmp); art.clear(); natural.clear(); latest.clear(); }
 } g_store;
 
 // The picture for an item at this scale; masks and colours are worked into it.
@@ -444,6 +470,27 @@ void DrawItem(Gfx& g, const Item& i, double pxPerUnit, ID2D1DeviceContext* dc) {
     if (turned) { rt->SetTransform(old); g.PopClip(); }
 }
 
+// Everything DrawItem looks at; 0: it shines on what lies below it, so it can't be drawn apart from that.
+uint64_t PrintOf(const Item& i) {
+    if (i.add) return 0;
+    Print p;
+    p.Num(i.id);
+    for (const float v : { i.l, i.t, i.w, i.h, i.a, i.r, i.g, i.b, i.turn, i.cl, i.ct, i.cr, i.cb, i.size }) p.Num(v);
+    p.Str(i.what); p.Str(i.mask);
+    p.Word((uint64_t)i.kind | (uint64_t)(unsigned char)i.h_ << 8 | (uint64_t)(unsigned char)i.v_ << 16 | (uint64_t)(unsigned char)i.outline << 24);
+    return p.h ? p.h : 1;
+}
+Rect Covers(const Item& i) {
+    Rect r{ i.l, i.t, i.l + i.w, i.t + i.h };
+    if (std::fabs(i.turn) > 1e-4f) {
+        const Vec2 m = r.Center();
+        const double far_ = std::hypot(i.w, i.h) / 2;
+        r = { m.x - far_, m.y - far_, m.x + far_, m.y + far_ };
+    }
+    if (i.kind == Item::Text) r = r.Inset(-(2 + i.size * 1.5));   // (it may stand over a box that is too small)
+    return { std::max<double>(r.l, i.cl) - 1, std::max<double>(r.t, i.ct) - 1, std::min<double>(r.r, i.cr) + 1, std::min<double>(r.b, i.cb) + 1 };
+}
+
 } // namespace
 
 void Stop() {
@@ -504,7 +551,33 @@ bool Draw(Gfx& g, double pxPerUnit, bool all) {
     ++st.turn;
     ID2D1DeviceContext* dc = nullptr;
     g.rt()->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
-    for (const Item& i : s->items) DrawItem(g, i, pxPerUnit, dc);
+    D2D1_MATRIX_3X2_F at;
+    g.rt()->GetTransform(&at);
+    FLOAT dx = 96, dy = 96;
+    g.rt()->GetDpi(&dx, &dy);
+    const D2D1_SIZE_F size = g.rt()->GetSize();
+    if (at._12 != 0 || at._21 != 0) for (const Item& i : s->items) DrawItem(g, i, pxPerUnit, dc);
+    else {
+        Print v;
+        v.Bytes(&at, sizeof at);
+        v.Num(size.width); v.Num(size.height); v.Num(pxPerUnit);
+        st.layers.Begin(v.h);
+        std::vector<StillLayers::Piece> pieces;
+        pieces.reserve(s->items.size());
+        for (const Item& i : s->items) pieces.push_back(st.layers.See((uint64_t)i.id, PrintOf(i), [&] {
+            const Rect r = Covers(i);
+            return Rect{ r.l * at._11 + at._31, r.t * at._22 + at._32, r.r * at._11 + at._31, r.b * at._22 + at._32 };
+        }));
+        st.layers.Draw(g, { 0, 0, size.width, size.height }, pieces, at, [&](Gfx& to, size_t n, const D2D1_MATRIX_3X2_F& there) {
+            const bool was = st.missing;
+            st.missing = false;
+            to.rt()->SetTransform(there);
+            DrawItem(to, s->items[n], pxPerUnit, to.rt() == g.rt() ? dc : nullptr);
+            const bool whole = !st.missing;
+            st.missing = st.missing || was;
+            return whole;
+        });
+    }
     SafeRelease(dc);
     // Pictures nothing has shown for a while (other sizes, other colours) are let go.
     if (st.art.size() > 6000)

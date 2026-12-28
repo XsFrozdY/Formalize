@@ -2,6 +2,9 @@
 #include "Core/Trace.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <unordered_map>
 
 namespace fz {
 
@@ -89,9 +92,24 @@ int Shape::IndexOf(int pointId) const {
 Rect Shape::Bounds() const {
     FZ_TRACE();
     if (points.empty()) return {};
+    bool bent = false;
+    for (const PathPoint& p : points) if (p.in.x != 0 || p.in.y != 0 || p.out.x != 0 || p.out.y != 0) { bent = true; break; }
+    if (!bent) {   // straight lines only: its points
+        Rect r = Rect::FromPoint(points[0].p);
+        for (auto& p : points) r.Add(p.p);
+        return r;
+    }
+    // Asked for over and over for every picture: kept by the points themselves, so it can't go stale.
+    uint64_t key = closed ? 0x9E3779B97F4A7C15ull : 0xC2B2AE3D27D4EB4Full;
+    for (const PathPoint& p : points)
+        for (const double v : { p.p.x, p.p.y, p.in.x, p.in.y, p.out.x, p.out.y }) { uint64_t u; std::memcpy(&u, &v, 8); key = (key ^ u) * 0xff51afd7ed558ccdull; key ^= key >> 32; }
+    thread_local std::unordered_map<uint64_t, Rect> known;
+    if (const auto it = known.find(key); it != known.end()) return it->second;
     std::vector<Vec2> f = Flatten(1.0);
     Rect r = Rect::FromPoint(f[0]);
     for (auto& p : f) r.Add(p);
+    if (known.size() > 20000) known.clear();
+    known[key] = r;
     return r;
 }
 

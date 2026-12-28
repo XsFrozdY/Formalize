@@ -62,8 +62,16 @@ function C.ProfileName()
     return p
 end
 
--- The table of stored values of this character's profile.
+-- The table of stored values of this character's profile. Settings are asked for many times in every frame, so the
+-- last answer is kept, and used as long as it is still the same character, profile and table.
+local kept = {}
 local function Values()
+    local db = FormalizeDB
+    local r = kept.values and type(db) == "table" and db.config
+    if r and r == kept.root and type(r.chars) == "table" and r.chars[kept.char] == kept.profile and type(r.profiles) == "table"
+        and r.profiles[kept.profile] == kept.values and next(early) == nil
+        and UnitName and UnitName("player") == kept.name and (GetRealmName and GetRealmName() or nil) == kept.realm then return kept.values end
+    kept.values = nil
     local r, pn = Root(), C.ProfileName()
     if not r or not pn then return early end
     local v = r.profiles[pn]
@@ -75,6 +83,8 @@ local function Values()
         for k, x in pairs(early) do if v[k] == nil then v[k] = x end end
         early = {}
     end
+    kept.root, kept.char, kept.profile, kept.values = r, CharKey(), pn, v
+    kept.name, kept.realm = UnitName and UnitName("player"), GetRealmName and GetRealmName() or nil
     return v
 end
 

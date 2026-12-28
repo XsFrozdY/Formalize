@@ -626,7 +626,9 @@ static void DrawFill(Gfx& g, const Shape& shape, float a, bool showBg, double fi
             }
             ID2D1Layer* layer = nullptr;
             if (SUCCEEDED(g.rt()->CreateLayer(&layer))) {
-                g.rt()->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
+                Rect in{ 1e300, 1e300, -1e300, -1e300 };   // (a layer without an end is as large as the whole canvas)
+                for (auto& poly : polys) for (auto& q : poly) in = { std::min(in.l, q.x), std::min(in.t, q.y), std::max(in.r, q.x), std::max(in.b, q.y) };
+                g.rt()->PushLayer(D2D1::LayerParameters(gfx::R(in.Inset(-8)), geo), layer);
                 DrawShape(g, fg, a);
                 g.rt()->PopLayer();
                 layer->Release();

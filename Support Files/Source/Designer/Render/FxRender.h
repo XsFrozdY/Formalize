@@ -32,6 +32,7 @@ struct Scene {
     std::function<Node*(const std::string& id)> find;         // Track matte
     std::function<void(Gfx&, const Node*)> drawOther;         // draws another Component (Track matte)
     bool acts = false;                                        // Preview: Effects play when their triggers say so (Anim/Happening.h)
+    uint64_t looks = 0;                                       // a number for how the Component (a bar: its background) looks; 0: it isn't known
     std::function<bool(const Node* fx)> only;                 // draws only these Effects (nothing set: all)
 };
 

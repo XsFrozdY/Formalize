@@ -25,6 +25,7 @@ struct Item {
     float size = 12;        // of the text
     char h_ = 'C', v_ = 'M', outline = 'O';
     bool add = false;
+    double id = 0;          // the same thing has the same number in every picture
 };
 struct Screen { std::vector<Item> items; double seconds = 0; bool combat = false, casting = false; double health = 1; int errors = 0; double ms = 0; };   // ms: how long the addon and its list took
 

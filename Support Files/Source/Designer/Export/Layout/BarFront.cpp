@@ -271,6 +271,8 @@ void BarFront::Make(const std::vector<const Shape*>& regions, const Shape& pathS
         i = j;
     }
     ok = true;
+    whole.resize(stations.empty() ? 0 : stations.size() - 1);
+    for (size_t k = 0; k < whole.size(); ++k) Piece(k, 0, 1e18, 0, whole[k].pieces);
 }
 
 std::shared_ptr<const BarFront> BarFront::Of(const std::vector<const Shape*>& regions, const Shape& path) {
@@ -335,10 +337,24 @@ bool BarFront::Across(double s, Pt& a, Pt& b) const {
 std::vector<std::pair<size_t, Poly>> BarFront::Cut(double from, double to, double grow, Box& box, double& sum) const {
     std::vector<std::pair<size_t, Poly>> pieces;
     sum = 0;
-    const double eps = 1e-7, edge = 0.25;
+    const double eps = 1e-7;
     for (size_t j = 0; j + 1 < stations.size(); ++j) {
         const Station &a = stations[j], &b = stations[j + 1];
         if (b.s <= from + eps || a.s >= to - eps) continue;
+        const size_t first = pieces.size();
+        if (j < whole.size() && from <= a.s && (b.s < to - eps || (b.s >= length - eps && b.s <= to))) pieces.insert(pieces.end(), whole[j].pieces.begin(), whole[j].pieces.end());
+        else Piece(j, from, to, grow, pieces);
+        for (size_t k = first; k < pieces.size(); ++k) {
+            sum += std::fabs(PolyArea(pieces[k].second));
+            for (const Pt& q : pieces[k].second) box.Add(q.x, q.y);
+        }
+    }
+    return pieces;
+}
+
+void BarFront::Piece(size_t j, double from, double to, double grow, std::vector<std::pair<size_t, Poly>>& pieces) const {
+    const double eps = 1e-7, edge = 0.25;
+        const Station &a = stations[j], &b = stations[j + 1];
         const Station x = At(std::max(from, a.s)), y = At(std::min(to, b.s));
         const Pt nx = Ahead(x.angle), ny = Ahead(y.angle);
         const double l = Dist(a.p, b.p);
@@ -360,12 +376,8 @@ std::vector<std::pair<size_t, Poly>> BarFront::Cut(double from, double to, doubl
             if (piece.size() < 3) continue;
             const double part = std::fabs(PolyArea(piece));
             if (part < 0.001) continue;
-            sum += part;
-            for (const Pt& q : piece) box.Add(q.x, q.y);
             pieces.push_back({r, std::move(piece)});
         }
-    }
-    return pieces;
 }
 
 }  // namespace sx

@@ -1130,7 +1130,7 @@
 +std::string Name();                // "libcurl/8.5.0 OpenSSL/3.2.0 ..."
 +
 +} // namespace fz::net::curl
-@file Designer/Core/OldRuntime.cpp|new|418|0
+@file Designer/Core/OldRuntime.cpp|new|420|0
 @@ 1|0
 +// The C library for every Windows from XP to 11. Today's one (ucrtbase.dll, api-ms-win-crt-*.dll) is only a part of
 +// Windows since 10; msvcrt.dll is on all of them. So the program uses that one (Core/msvcrt.def lists what even XP's
@@ -1349,7 +1349,9 @@
 +
 +FZ_RUN(Conv*, localeconv, ()) { return &g_conv; }
 +FZ_RUN(Locale, _create_locale, (int, const char* name)) {   // there is only the plain one
-+    static char plain;
++    // (the compiler's own _isdigit_l and the like look inside: the table of letters, and how many bytes one has at most)
++    static struct Inside { const unsigned short* letters; int most; unsigned page; char rest[400]; } inside{ fzm_pctype, 1, 0, {} };
++    static struct { Inside* in; void* multi; } plain{ &inside, nullptr };
 +    return name && ((name[0] == 'C' && !name[1]) || !name[0]) ? &plain : nullptr;
 +}
 +FZ_RUN(void, _free_locale, (Locale)) {}
@@ -4391,7 +4393,7 @@
  unsigned Count();                       // goes up with every new picture
  // The latest picture, with the canvas' transform in place. New pictures are made a few at a time, so the first
  // moments stay quick; `all` waits for every one of them. False while some are still missing.
-@file Designer/Main.cpp|changed|14|0
+@file Designer/Main.cpp|changed|18|2
 @@ 3|3
  // and the Designer restarts offering to restore).
  #include "App.h"
@@ -4400,7 +4402,27 @@
  #include "Core/Paths.h"
  #include "Core/Report.h"
  #include "Core/Settings.h"
-@@ 227|226
+@@ 47|46
+     static bool inside = false;
+     if (inside) return EXCEPTION_CONTINUE_SEARCH;
+     inside = true;
++    const bool test = std::wcsstr(GetCommandLineW(), L"--selftest") != nullptr;   // (nobody's work: no copy to restore, and no window in front of anybody)
+     // Recovery copy first (the most valuable thing), then the report.
+>    if (!test) try { paths::WriteFileAtomic(RecoveryPath(), app().doc.ToJson().Dump()); } catch (...) {}
+<    try { paths::WriteFileAtomic(RecoveryPath(), app().doc.ToJson().Dump()); } catch (...) {}
+>    if (!test) try { paths::WriteFileAtomic(paths::Support(L"Cache\\recovery.txt"), Narrow(app().filePath)); } catch (...) {}   // which file it was
+<    try { paths::WriteFileAtomic(paths::Support(L"Cache\\recovery.txt"), Narrow(app().filePath)); } catch (...) {}   // which file it was
+     try {
+         char code[32];
+         snprintf(code, sizeof code, "0x%08lX", ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0UL);
+         Report r = report::Make(std::string("The Designer stopped unexpectedly (code ") + code + ").");
+         report::Save(r);
+     } catch (...) {}
++    if (test) return EXCEPTION_EXECUTE_HANDLER;
+     // Restart, offering to restore.
+     std::wstring cmd = L"\"" + paths::ExePath() + L"\" --recover";
+     STARTUPINFOW si{ sizeof si };
+@@ 229|226
          paths::EnsureDir(paths::Support(L"Logs"));
          paths::WriteFileAtomic(paths::Support(L"Logs\\policy_gen.log"), out);
      }
@@ -4409,7 +4431,7 @@
      // --fx-check <folder> [kind]: every Effect as the game will show it, next to the Preview (pictures and report.txt).
      else if (args.size() >= 2 && args[0] == L"--fx-check") {
          std::string out;
-@@ 310|307
+@@ 312|307
              *nothing = 1;
          });
      }
@@ -7173,7 +7195,7 @@
 +};
 +
 +} // namespace fz
-@file Designer/SelfTest.cpp|changed|207|60
+@file Designer/SelfTest.cpp|changed|232|60
 @@ 1|1
  #include "SelfTest.h"
  #include "SelfTestKit.h"
@@ -7191,10 +7213,11 @@
  #include "Ui/GoToId.h"
  #include "Ui/Dialogs.h"
 +#include <fstream>
++#include <sstream>
  #include <cmath>
  #include <dwmapi.h>
  #include <cstring>
-@@ 82|79
+@@ 83|79
      return f;
  }
  
@@ -7239,11 +7262,11 @@
 +        }
 +    }
 +    std::stable_sort(rows.begin(), rows.end(), [](const Row& p, const Row& q) { return p.to - p.from > q.to - q.from; });
-+    for (const double clear : { 5.0, 1.5 }) for (const Row& r : rows) for (const double k : { 0.5, 0.35, 0.65, 0.2, 0.8 }) {
++    for (const double clear : { 5.0, 1.5, 0.0 }) for (const Row& r : rows) for (const double k : { 0.5, 0.35, 0.65, 0.2, 0.8 }) {
 +        const Vec2 p{ r.from + (r.to - r.from) * k, r.y };
 +        if (!onHandle(p) && sure(p, clear)) return p;
 +    }
-+    return rows.empty() ? b.Center() : Vec2{ (rows[0].from + rows[0].to) / 2, rows[0].y };
++    return rows.empty() ? b.Center() : Vec2{ rows[0].from, rows[0].y };
 +}
 +
 +// How many items a thing is, itself and all inside.
@@ -7267,7 +7290,7 @@
  // Mouse in a panel, at panel DIP coordinates.
  void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys) {
      FZ_TRACE();
-@@ 265|196
+@@ 266|196
      {
          // Go to ID (0.7): an element, a Designer function, an addon function and an unknown ID.
          Node* n = nullptr;
@@ -7276,7 +7299,7 @@
          std::wstring d = gotoid::Describe(std::string("1-") + FZ_FN_ID(), n);
          Node* none = nullptr;
          std::wstring u = gotoid::Describe("3-zzzzzzzz", none);
-@@ 277|208
+@@ 278|208
              if (idEnd != std::string::npos) ad = gotoid::Describe("3-" + fnids.substr(idEnd - 8, 8), none);
          }
          Node* el = nullptr;
@@ -7285,8 +7308,19 @@
          Check(el && el->name == "Health Bar" && d.find(L"SelfTest.cpp") != std::wstring::npos &&
                ad.find(L"Bindings.lua, lines") != std::wstring::npos && u.find(L"Nothing has the ID") == 0,
                "Go to ID: element, Designer function, addon function, unknown", Narrow(e + L" | " + d + L" | " + ad));
-@@ 285|216
+     }
  
++    // The own C library (Core/OldRuntime.cpp) through the text streams: it once crashed on any decimal number.
++    st.push_back([] {
++        std::ostringstream o;
++        o << 1.5 << " " << -2e30 << " " << std::hex << 255;
++        std::istringstream in("1.5 -2e30 3");
++        double a = 0, b = 0; int c = 0;
++        in >> a >> b >> c;
++        std::wostringstream w;
++        w << 0.25;
++        Check(o.str() == "1.5 -2e+30 ff" && a == 1.5 && b == -2e30 && c == 3 && w.str() == L"0.25", "Text streams write and read decimal numbers", o.str());
++    });
      st.push_back([&] {
          Shot("loaded");
 >        Check(CountNodes() > 100 && ByName("Player Frame") && Plate() && !S.barId.empty(), "the preset the tests run on is open: " + Narrow(paths::FileName(S.project)), std::to_string(CountNodes()) + " items");
@@ -7300,7 +7334,7 @@
          Node* p = app().Primary();
          Check(p && p->name == "Health Bar", "Select: click picks the Health Bar", p ? p->name : "nothing");
          Shot("select_health_bar");
-@@ 299|230
+@@ 311|230
      st.push_back([&] {
          Node* bar = ByName("Health Bar");
          Rect before = Bounds(bar);
@@ -7312,7 +7346,7 @@
          Rect after = Bounds(bar);
          Check(std::fabs((after.l - before.l) - 40) < 4.5, "Select: drag moves the selection",
                "dx=" + std::to_string(after.l - before.l));
-@@ 362|290
+@@ 374|290
          Check(!w.canvas.Editing(), "Undo closes the open text box");
          app().SetTool(ToolId::Select);
      });
@@ -7321,7 +7355,7 @@
      st.push_back([&] {
          app().opt.codeMode = true; app().Refresh();
      });
-@@ 370|298
+@@ 382|298
          Shot("code_mode");
          app().opt.codeMode = false; app().Refresh();
      });
@@ -7329,7 +7363,7 @@
      // Copy / paste below the original, with a unique name
      st.push_back([&] {
          app().Select(ByName("Health Bar"));
-@@ 378|305
+@@ 390|305
          int before = CountNodes();
          app().Paste(false);
          Node* p = app().Primary();
@@ -7338,7 +7372,7 @@
                p ? p->name : "nothing");
          Check(p && Bounds(p).t > Bounds(ByName("Health Bar")).t, "Paste button: pastes just below the original");
          app().Undo();
-@@ 387|314
+@@ 399|314
      // Resize by the bottom-right handle, then rotate just outside it
      st.push_back([&] {
          app().SetTool(ToolId::Select);
@@ -7367,7 +7401,7 @@
          Check(std::fabs(a.H() - b.H()) > 5 || std::fabs(a.W() - b.W()) > 5, "Select: dragging just outside a corner rotates",
                std::to_string(b.H()) + " -> " + std::to_string(a.H()));
          Shot("rotated");
-@@ 443|370
+@@ 455|370
      });
      // Paste at the pointer puts the top-left there
      st.push_back([&] {
@@ -7376,7 +7410,7 @@
          app().Copy();
          app().Paste(true, { 100, 100 });
          Rect a = Bounds(app().Primary());
-@@ 472|399
+@@ 484|399
          app().SelectNone(); app().SetTool(ToolId::Select);
          RedrawWindow(w.tree.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
          Vec2 mid, eye;
@@ -7401,7 +7435,7 @@
          float s = w.tree.Scale();
          SendMessageW(w.tree.hwnd(), WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM((int)(mid.x * s), (int)(mid.y * s)));
          HWND e = SelfTestAccess::EditBox(w.tree);
-@@ 496|422
+@@ 508|422
              SendMessageW(e, WM_CHAR, L'\r', 0);
          }
          Node* p = ByName("Health Bar 2");
@@ -7418,7 +7452,7 @@
          SetFocus(w.tree.hwnd());
          Key(w.tree, VK_F2);
          HWND e = SelfTestAccess::EditBox(w.tree);
-@@ 512|438
+@@ 524|438
              SendMessageW(e, WM_KEYDOWN, VK_ESCAPE, 0);
              SendMessageW(e, WM_CHAR, 27, 0);
          }
@@ -7454,7 +7488,7 @@
      });
      // Float the Structure panel, then dock it back
      st.push_back([&] {
-@@ 567|490
+@@ 579|490
          for (auto& p : plugins::List()) if (p.name == L"Self-test Plugin" && p.enabled && p.module) loaded = true;
          if (!loaded) { S.results += "SKIP plugin (no selftest.fdpi in Plugins\\Designer)\n"; return; }
          Check(loaded, "Plugin: a .fdpi DLL loads from Plugins\\Designer");
@@ -7468,7 +7502,7 @@
          // A plugin that crashes is switched off and reported with its ID; the Designer keeps running.
          int before = CountNodes();
          plugins::SendEvent("selftest.crash", "");
-@@ 582|505
+@@ 594|505
          for (auto& r : report::Recent()) if (r.find("A Designer plugin crashed") != std::string::npos && r.find("Plugin: Self-test Plugin (") != std::string::npos) reported = true;
          plugins::SendEvent("start", "");   // other events still go out
          // A failed action is rolled back to the last good state, reported, and work carries on.
@@ -7477,7 +7511,7 @@
          bool rolled = false, actionReported = false;
          if (back) {
              int nodes = CountNodes();
-@@ 591|514
+@@ 603|514
                  app().doc.Create(Level::Widget, nullptr, -1, "Half Made");
                  throw std::runtime_error("test failure (on purpose)");
              });
@@ -7486,7 +7520,7 @@
              for (auto& r : report::Recent()) if (r.find("\"Test action\" failed and was undone: test failure") != std::string::npos) actionReported = true;
          }
          Check(rolled && actionReported, "Failed action: rolled back through undo, reported, work carries on");
-@@ 605|528
+@@ 617|528
      // FZ_TEST_ONLY=shipped,live,canvas,timeline,effects: only those groups (for trying a change; the full run proves it).
      if (const char* only = std::getenv("FZ_TEST_ONLY")) {
          const std::string which = only;
@@ -7495,7 +7529,7 @@
          if (which.find("shipped") != std::string::npos) AddShippedSteps();
          if (which.find("live") != std::string::npos) AddLiveSteps();
          if (which.find("canvas") != std::string::npos) AddCanvasSteps();
-@@ 615|538
+@@ 627|538
          if (which.find("home") != std::string::npos) AddHomeSteps();
          if (which.find("store") != std::string::npos) AddStoreSteps();
          if (which.find("talk") != std::string::npos) AddTalkSteps();
@@ -7565,18 +7599,31 @@
 <    AddStoreSteps();     // SelfTestStore.cpp
 >            S.win->canvas.ResetView();
 <    AddTalkSteps();      // SelfTestTalk.cpp
->        });
+>            RECT cr{}; GetClientRect(S.win->canvas.hwnd(), &cr);
 <    AddAdditionSteps();  // SelfTestAddition.cpp
->    };
+>            const Options& o = app().opt;
 <    AddProofSteps();     // SelfTestProof.cpp
->    AddToolSteps(); left("Tool");      // SelfTestTools.cpp
+>            Node* at = S.win->canvas.ComponentAt(On(Plate()));
 <    AddLogicSteps();     // SelfTestLogic.cpp
->    AddWalkSteps(); left("Walk");      // SelfTestWalk.cpp
+>            std::ofstream(std::filesystem::path(paths::Join(S.folder, L"left_state.txt")), std::ios::app)
 <    AddShippedSteps();   // SelfTestShipped.cpp
->    AddPathingSteps(); left("Pathing");   // SelfTestPathing.cpp
+>                << group << ": canvas " << cr.right << "x" << cr.bottom << " zoom " << S.win->canvas.zoom << " playhead " << S.win->timeline.playhead << " playing " << S.win->timeline.playing
 <    AddFxGameSteps();    // SelfTestFxGame.cpp
->    AddStretchSteps(); left("Stretch");   // SelfTestStretch.cpp
+>                << " snap " << o.snapOn << o.snapW << "/" << o.snapTolerance << " solo " << o.solo << " code " << o.codeMode << " fit " << o.fitPage << " guides " << o.guides
 <    AddAddonCheckSteps(); // SelfTestLevels.cpp
++                << " options " << S.win->props.showOptions << " live " << S.win->canvas.Previewing() << " plate " << (at ? at->name : "nothing") << "\n";
++        });
++    };
++    if (const char* only = std::getenv("FZ_TEST_TO"); only && std::string(only) == "Tree") {   // (up to the Structure's own steps, in their usual order)
++        AddToolSteps(); left("Tool"); AddWalkSteps(); left("Walk"); AddPathingSteps(); left("Pathing"); AddStretchSteps(); left("Stretch"); AddLevelSteps(); left("Level");
++        AddProjectSteps(); left("Project"); AddOptionsSteps(); left("Options"); AddTreeSteps(); left("Tree"); AddModeSteps(); left("Mode");
++        st.push_back([&] { Finish(); });
++        return;
++    }
++    AddToolSteps(); left("Tool");      // SelfTestTools.cpp
++    AddWalkSteps(); left("Walk");      // SelfTestWalk.cpp
++    AddPathingSteps(); left("Pathing");   // SelfTestPathing.cpp
++    AddStretchSteps(); left("Stretch");   // SelfTestStretch.cpp
 +    AddLevelSteps(); left("Level");     // SelfTestLevels.cpp
 +    AddProjectSteps(); left("Project");   // SelfTestProject.cpp
 +    AddOptionsSteps(); left("Options");   // SelfTestOptions.cpp
@@ -7612,7 +7659,7 @@
      // Save and load back
      st.push_back([&] {
          std::wstring out = paths::Join(S.folder, L"saved.fpf");
-@@ 707|576
+@@ 732|576
          bool loaded = saved && app().Load(out);
          Check(saved && loaded && CountNodes() == before, "Save and Load give back the same project");
          Node* bar = ByName("Health Bar");
@@ -7621,7 +7668,7 @@
      });
      st.push_back([&] { Shot("end"); Finish(); });
  }
-@@ 719|588
+@@ 744|588
      FZ_TRACE();
      S.win = &win;
      S.folder = folder;
@@ -9697,7 +9744,7 @@
          if (Json::Parse(kept, j)) a.doc.FromJson(j, err);
          a.hist.Reset();
          a.Refresh();
-@file Designer/SelfTestModes.cpp|new|202|0
+@file Designer/SelfTestModes.cpp|new|203|0
 @@ 1|0
 +// The self-test's part for the three modes (FZ_TEST_ONLY=modes): the Options make room for what is picked;
 +// Preview edits the project itself, Live edits nothing, and no key or panel goes round that.
@@ -9804,10 +9851,11 @@
 +        const Rect was = Bounds(bar);
 +        app().EnterMode(modes::Mode::Preview);
 +        Draw(c);
-+        Click(c, W(g_bar.x + 30, g_bar.y));
-+        if (app().Primary() != bar) bad += "not picked where it is drawn; ";
++        const Vec2 spot = On(bar);   // (where it is drawn now, 30 px on, and nothing lies over it)
++        Click(c, W(spot.x, spot.y));
++        if (app().Primary() != bar) bad += "not picked where it is drawn but " + (app().Primary() ? app().Primary()->name : "nothing") + "; ";
 +        app().Select(bar);
-+        Drag(c, W(g_bar.x + 30, g_bar.y), W(g_bar.x + 90, g_bar.y - 40));
++        Drag(c, W(spot.x, spot.y), W(spot.x + 60, spot.y - 40));
 +        const Rect now = Bounds(bar);
 +        const double px = 1.5 / c.zoom;
 +        if (!Same(now.l, was.l + 60, px) || !Same(now.t, was.t - 40, px)) bad += "moved " + Num(now.l - was.l) + "," + Num(now.t - was.t) + "; ";
@@ -9901,7 +9949,7 @@
 +}
 +
 +} // namespace fz::selftest::kit
-@file Designer/SelfTestOptions.cpp|changed|9|5
+@file Designer/SelfTestOptions.cpp|changed|10|6
 @@ 110|110
      st.push_back([&] {
          Options keep = app().opt;
@@ -9920,8 +9968,9 @@
 <        (void)bb;
 >        for (auto& q : bar->parent->children) if (q.get() != bar && q.get() != back && q->visible) { q->visible = false; away.push_back(q.get()); }
 <        at = { 605, 758.5 };
-+        at = On(back, bar);   // a spot that nothing covers
-         if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+>        at = On(back, bar);   // a spot that nothing covers
+<        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
++        if (const Node* q = c.ComponentAt(at); q != back) Check(false, "the plate spot shows the Back", (q ? q->name : "nothing") + " at zoom " + std::to_string(c.zoom));
          app().SetSelection({ bar });
          app().opt.solo = false;
          COLORREF shown = PixelAt(c, W(at.x, at.y));
@@ -11001,7 +11050,7 @@
 +}
 +
 +} // namespace fz::selftest::kit
-@file Designer/SelfTestTree.cpp|changed|30|15
+@file Designer/SelfTestTree.cpp|changed|35|16
 @@ 106|106
      st.push_back([&] {
          int n0 = CountNodes();
@@ -11056,6 +11105,7 @@
 +        for (int i = 0; i < 20; ++i) SendMessageW(t.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-2400), MAKELPARAM(sp.x, sp.y));
 +        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 +        Shot("tree_end");
++        L = SelfTestAccess::TreeList(t);
          double below = L.b - 6;
          DragRow(t, "Drop Target", { L.l + 60, below });
          Node* dt = ByName("Drop Target");
@@ -11067,7 +11117,7 @@
          Check(stackKept, "Structure: moving never changes the Stack level");
          Check(cancelled, "Structure: Esc cancels a drag");
          Check(notInside, "Structure: nothing can go inside itself");
-@@ 174|157
+@@ 175|157
          c.ResetView();
          app().SetTool(ToolId::Select);
          int n0 = CountNodes();
@@ -11076,7 +11126,7 @@
          const std::string fname = frame->name;
          int inside = frame->CountDescendants();
  
-@@ 192|175
+@@ 193|175
          bool selCovers = std::fabs(sb.l - all.l) < 0.5 && std::fabs(sb.r - all.r) < 0.5 && std::fabs(sb.t - all.t) < 0.5 && std::fabs(sb.b - all.b) < 0.5;
  
          // Hiding and opacity cover everything inside: read the Back pixel.
@@ -11084,14 +11134,19 @@
 <        Node* back = ByName("Back");
          Rect bb = Bounds(back);
          Vec2 at{ bb.l + 4, bb.t + 4 };
->        at = On(back);   // a spot that nothing covers
+>        c.CenterOn(bb);   // (close up: from afar the 4 px around every text and bar leave no gap in a full frame)
 <        // a spot on Circle Straight's plate that nothing covers: below the name, left of where the plate curves down
--        (void)bb;
--        at = { 605, 758.5 };
-         if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+>        c.ZoomAt(c.ToScreen(bb.Center()), 2 / c.zoom);
+<        (void)bb;
+>        at = On(back);   // a spot that nothing covers
+<        at = { 605, 758.5 };
+>        if (const Node* q = c.ComponentAt(at); q != back) Check(false, "the plate spot shows the Back", (q ? q->name : "nothing") + " at zoom " + std::to_string(c.zoom) + ", " + back->name + " " + FormatNumber(bb.W(), 1) + "x" + FormatNumber(bb.H(), 1) + ", spot " + FormatNumber(at.x - bb.l, 1) + "," + FormatNumber(at.y - bb.t, 1) +
+<        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
++            (back->visible ? "" : ", hidden"));
          app().SelectNone();
          COLORREF full = Pixel(c, W(at.x, at.y));
-@@ 224|209
+         frame->PutProp("opacity", "40");
+@@ 228|209
          app().SetSelection({ ByName(fname) });
          dialogs::g_testConfirm = 1;
          Click(t, { (rb.l + rb.r) / 2, (rb.t + rb.b) / 2 });

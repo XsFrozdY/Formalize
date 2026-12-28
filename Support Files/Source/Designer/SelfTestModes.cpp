@@ -103,10 +103,11 @@ void AddModeSteps() {
         const Rect was = Bounds(bar);
         app().EnterMode(modes::Mode::Preview);
         Draw(c);
-        Click(c, W(g_bar.x + 30, g_bar.y));
-        if (app().Primary() != bar) bad += "not picked where it is drawn; ";
+        const Vec2 spot = On(bar);   // (where it is drawn now, 30 px on, and nothing lies over it)
+        Click(c, W(spot.x, spot.y));
+        if (app().Primary() != bar) bad += "not picked where it is drawn but " + (app().Primary() ? app().Primary()->name : "nothing") + "; ";
         app().Select(bar);
-        Drag(c, W(g_bar.x + 30, g_bar.y), W(g_bar.x + 90, g_bar.y - 40));
+        Drag(c, W(spot.x, spot.y), W(spot.x + 60, spot.y - 40));
         const Rect now = Bounds(bar);
         const double px = 1.5 / c.zoom;
         if (!Same(now.l, was.l + 60, px) || !Same(now.t, was.t - 40, px)) bad += "moved " + Num(now.l - was.l) + "," + Num(now.t - was.t) + "; ";

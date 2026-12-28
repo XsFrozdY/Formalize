@@ -215,7 +215,9 @@ FZ_RUN(int, wcrtomb_s, (size_t* n, char* to, size_t size, wchar_t c, int*)) {
 
 FZ_RUN(Conv*, localeconv, ()) { return &g_conv; }
 FZ_RUN(Locale, _create_locale, (int, const char* name)) {   // there is only the plain one
-    static char plain;
+    // (the compiler's own _isdigit_l and the like look inside: the table of letters, and how many bytes one has at most)
+    static struct Inside { const unsigned short* letters; int most; unsigned page; char rest[400]; } inside{ fzm_pctype, 1, 0, {} };
+    static struct { Inside* in; void* multi; } plain{ &inside, nullptr };
     return name && ((name[0] == 'C' && !name[1]) || !name[0]) ? &plain : nullptr;
 }
 FZ_RUN(void, _free_locale, (Locale)) {}

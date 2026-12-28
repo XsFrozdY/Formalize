@@ -155,6 +155,7 @@ void AddTreeSteps() {
         for (int i = 0; i < 20; ++i) SendMessageW(t.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-2400), MAKELPARAM(sp.x, sp.y));
         RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         Shot("tree_end");
+        L = SelfTestAccess::TreeList(t);
         double below = L.b - 6;
         DragRow(t, "Drop Target", { L.l + 60, below });
         Node* dt = ByName("Drop Target");
@@ -195,8 +196,11 @@ void AddTreeSteps() {
         Node* back = Plate();
         Rect bb = Bounds(back);
         Vec2 at{ bb.l + 4, bb.t + 4 };
+        c.CenterOn(bb);   // (close up: from afar the 4 px around every text and bar leave no gap in a full frame)
+        c.ZoomAt(c.ToScreen(bb.Center()), 2 / c.zoom);
         at = On(back);   // a spot that nothing covers
-        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+        if (const Node* q = c.ComponentAt(at); q != back) Check(false, "the plate spot shows the Back", (q ? q->name : "nothing") + " at zoom " + std::to_string(c.zoom) + ", " + back->name + " " + FormatNumber(bb.W(), 1) + "x" + FormatNumber(bb.H(), 1) + ", spot " + FormatNumber(at.x - bb.l, 1) + "," + FormatNumber(at.y - bb.t, 1) +
+            (back->visible ? "" : ", hidden"));
         app().SelectNone();
         COLORREF full = Pixel(c, W(at.x, at.y));
         frame->PutProp("opacity", "40");

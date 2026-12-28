@@ -47,15 +47,17 @@ LONG WINAPI CrashGuard(EXCEPTION_POINTERS* ep) {
     static bool inside = false;
     if (inside) return EXCEPTION_CONTINUE_SEARCH;
     inside = true;
+    const bool test = std::wcsstr(GetCommandLineW(), L"--selftest") != nullptr;   // (nobody's work: no copy to restore, and no window in front of anybody)
     // Recovery copy first (the most valuable thing), then the report.
-    try { paths::WriteFileAtomic(RecoveryPath(), app().doc.ToJson().Dump()); } catch (...) {}
-    try { paths::WriteFileAtomic(paths::Support(L"Cache\\recovery.txt"), Narrow(app().filePath)); } catch (...) {}   // which file it was
+    if (!test) try { paths::WriteFileAtomic(RecoveryPath(), app().doc.ToJson().Dump()); } catch (...) {}
+    if (!test) try { paths::WriteFileAtomic(paths::Support(L"Cache\\recovery.txt"), Narrow(app().filePath)); } catch (...) {}   // which file it was
     try {
         char code[32];
         snprintf(code, sizeof code, "0x%08lX", ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0UL);
         Report r = report::Make(std::string("The Designer stopped unexpectedly (code ") + code + ").");
         report::Save(r);
     } catch (...) {}
+    if (test) return EXCEPTION_EXECUTE_HANDLER;
     // Restart, offering to restore.
     std::wstring cmd = L"\"" + paths::ExePath() + L"\" --recover";
     STARTUPINFOW si{ sizeof si };

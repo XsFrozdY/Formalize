@@ -14,6 +14,7 @@
 #include "Ui/GoToId.h"
 #include "Ui/Dialogs.h"
 #include <fstream>
+#include <sstream>
 #include <cmath>
 #include <dwmapi.h>
 #include <cstring>
@@ -123,11 +124,11 @@ Vec2 On(Node* n, Node* picked) {
         }
     }
     std::stable_sort(rows.begin(), rows.end(), [](const Row& p, const Row& q) { return p.to - p.from > q.to - q.from; });
-    for (const double clear : { 5.0, 1.5 }) for (const Row& r : rows) for (const double k : { 0.5, 0.35, 0.65, 0.2, 0.8 }) {
+    for (const double clear : { 5.0, 1.5, 0.0 }) for (const Row& r : rows) for (const double k : { 0.5, 0.35, 0.65, 0.2, 0.8 }) {
         const Vec2 p{ r.from + (r.to - r.from) * k, r.y };
         if (!onHandle(p) && sure(p, clear)) return p;
     }
-    return rows.empty() ? b.Center() : Vec2{ (rows[0].from + rows[0].to) / 2, rows[0].y };
+    return rows.empty() ? b.Center() : Vec2{ rows[0].from, rows[0].y };
 }
 
 // How many items a thing is, itself and all inside.
@@ -283,6 +284,17 @@ void Build() {
               "Go to ID: element, Designer function, addon function, unknown", Narrow(e + L" | " + d + L" | " + ad));
     }
 
+    // The own C library (Core/OldRuntime.cpp) through the text streams: it once crashed on any decimal number.
+    st.push_back([] {
+        std::ostringstream o;
+        o << 1.5 << " " << -2e30 << " " << std::hex << 255;
+        std::istringstream in("1.5 -2e30 3");
+        double a = 0, b = 0; int c = 0;
+        in >> a >> b >> c;
+        std::wostringstream w;
+        w << 0.25;
+        Check(o.str() == "1.5 -2e+30 ff" && a == 1.5 && b == -2e30 && c == 3 && w.str() == L"0.25", "Text streams write and read decimal numbers", o.str());
+    });
     st.push_back([&] {
         Shot("loaded");
         Check(CountNodes() > 100 && ByName("Player Frame") && Plate() && !S.barId.empty(), "the preset the tests run on is open: " + Narrow(paths::FileName(S.project)), std::to_string(CountNodes()) + " items");
@@ -661,8 +673,21 @@ void Build() {
             app().hist.Reset();
             app().SetTool(ToolId::Select);
             S.win->canvas.ResetView();
+            RECT cr{}; GetClientRect(S.win->canvas.hwnd(), &cr);
+            const Options& o = app().opt;
+            Node* at = S.win->canvas.ComponentAt(On(Plate()));
+            std::ofstream(std::filesystem::path(paths::Join(S.folder, L"left_state.txt")), std::ios::app)
+                << group << ": canvas " << cr.right << "x" << cr.bottom << " zoom " << S.win->canvas.zoom << " playhead " << S.win->timeline.playhead << " playing " << S.win->timeline.playing
+                << " snap " << o.snapOn << o.snapW << "/" << o.snapTolerance << " solo " << o.solo << " code " << o.codeMode << " fit " << o.fitPage << " guides " << o.guides
+                << " options " << S.win->props.showOptions << " live " << S.win->canvas.Previewing() << " plate " << (at ? at->name : "nothing") << "\n";
         });
     };
+    if (const char* only = std::getenv("FZ_TEST_TO"); only && std::string(only) == "Tree") {   // (up to the Structure's own steps, in their usual order)
+        AddToolSteps(); left("Tool"); AddWalkSteps(); left("Walk"); AddPathingSteps(); left("Pathing"); AddStretchSteps(); left("Stretch"); AddLevelSteps(); left("Level");
+        AddProjectSteps(); left("Project"); AddOptionsSteps(); left("Options"); AddTreeSteps(); left("Tree"); AddModeSteps(); left("Mode");
+        st.push_back([&] { Finish(); });
+        return;
+    }
     AddToolSteps(); left("Tool");      // SelfTestTools.cpp
     AddWalkSteps(); left("Walk");      // SelfTestWalk.cpp
     AddPathingSteps(); left("Pathing");   // SelfTestPathing.cpp

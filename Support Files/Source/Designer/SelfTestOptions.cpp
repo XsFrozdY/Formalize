@@ -121,7 +121,7 @@ void AddOptionsSteps() {
         std::vector<Node*> away;
         for (auto& q : bar->parent->children) if (q.get() != bar && q.get() != back && q->visible) { q->visible = false; away.push_back(q.get()); }
         at = On(back, bar);   // a spot that nothing covers
-        if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
+        if (const Node* q = c.ComponentAt(at); q != back) Check(false, "the plate spot shows the Back", (q ? q->name : "nothing") + " at zoom " + std::to_string(c.zoom));
         app().SetSelection({ bar });
         app().opt.solo = false;
         COLORREF shown = PixelAt(c, W(at.x, at.y));

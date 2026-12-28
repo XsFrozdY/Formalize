@@ -27,9 +27,9 @@ public:
     // The moment the canvas shows: the timeline's playhead; in Preview mode with the timeline resting
     // at its start, a clock of its own, so Effects and animations simply play as they do in game.
     double ShownMs() const;
-    bool Previewing() const;                        // Preview mode: no guides, outlines or editing
+    bool Previewing() const;                        // Preview or Live: no guides or outlines
     void RestartPreview();
-    // Live: the real addon plays the design (Lua/LiveGame.h). It is a kind of Preview; Code and Preview end it.
+    // Live: the real addon plays the design (Lua/LiveGame.h). It is a kind of Preview; Edit and Preview end it.
     void SetLive(bool on);
     void WatchLive();                               // after an edit: exports again once the edits have settled
     bool Animates() const;                          // something on the canvas moves by itself now
@@ -98,6 +98,10 @@ private:
     ULONGLONG liveSince_ = 0;                       // since when that one hasn't changed
     void DrawSelection(Gfx& g);
     void DrawPathGuides(Gfx& g);
+    const Node* Absent() const;                     // boss or arena frames that Preview leaves out
+    double held_ = -1;                              // the moment Preview stands still at while something is dragged
+    ULONGLONG heldSince_ = 0;
+    void Hold(bool on);
     bool panning_ = false;
     bool spacePan_ = false;
     Vec2 panStart_{}, panOffset_{};

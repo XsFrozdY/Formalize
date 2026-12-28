@@ -74,6 +74,7 @@ protected:
     virtual HCURSOR Cursor(Vec2) { return nullptr; }
     virtual void HeaderExtras(Gfx&, Rect&) {}     // controls in the title row (shrinks the rect)
     virtual void Resized() {}
+    virtual bool Locked() const { return false; }   // looks only: its content takes no clicks or keys (Live)
     virtual LRESULT Message(UINT, WPARAM, LPARAM, bool& handled) { handled = false; return 0; }
     bool showHeader_ = true;
     bool readable_ = true;                    // its text can be selected (off where dragging means something else)

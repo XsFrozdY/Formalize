@@ -272,6 +272,7 @@ public:
             }
             if (in.button != 0) return;
             snap_.Take({ t });
+            if (h >= 0 || p >= 0) app().ShowSelected();
             if (h >= 0) {
                 dragIdx_ = h;
                 dragOut_ = out;
@@ -359,6 +360,7 @@ public:
         comp->shape->EnsureIds();
         drawingId_ = comp->id;
         app().selected = { comp->id };
+        app().ShowSelected();
         app().selPoints.clear();
         dragIdx_ = 0;
         mode_ = Mode::Placing;

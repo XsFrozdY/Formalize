@@ -12,6 +12,7 @@
 #include "Render/RolePreview.h"
 #include "Data/TextTokens.h"
 #include "Tools/Layouts.h"
+#include "Tools/Modes.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include <algorithm>
@@ -135,10 +136,12 @@ Node* CanvasPanel::ComponentAt(Vec2 w, bool includeHidden) const {
     const double ms = ShownMs();
     auto boundsOf = [this](const Node* q) { return NodeBounds(q); };
     const Vec2 at = w;
+    const Node* absent = Previewing() ? Absent() : nullptr;
     for (size_t i = order.size(); i-- > 0;) {
         Node* n = order[i];
         if (n->level != Level::Component || !n->shape) continue;
         if (!includeHidden && !EffectivelyVisible(n)) continue;
+        if (Previewing() && (rolepreview::Hidden(n) || (absent && n->parent == absent))) continue;   // Preview doesn't show it
         // What can't be seen doesn't catch the click meant for the empty canvas (it is picked in the Structure).
         if (n->Prop("role") != "text" && !n->shape->strokeOn && n->shape->gradient.type == GradientType::None && n->shape->fill.a * EffectiveOpacity(n) < 0.05 && !app().IsSelected(n)) continue;
         w = at;
@@ -214,11 +217,24 @@ void CanvasPanel::MouseDown(Vec2 p, int b, int mods) {
         panOffset_ = offset;
         return;
     }
-    if (Previewing()) { if (b == 0) app().SelectNone(); app().SetStatus(L"This is Preview, as in game. Click Code (or pick a tool) to edit."); return; }
+    if (!modes::May(modes::IdOf(app().tool))) {   // Live (or a tool that isn't for this mode): only looking round
+        if (b == 0 && modes::Now() == modes::Mode::Live) { panning_ = true; panStart_ = p; panOffset_ = offset; }
+        return;
+    }
     blocked_ = !tutorial::Allows(Input(p, b, mods));
     if (blocked_) { tutorial::Point(); return; }
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Down(*this, Input(p, b, mods)); });
+    if (Previewing() && t->Busy()) Hold(true);
+}
+
+// While something is dragged in Preview its animation stands still, so it stays under the pointer.
+void CanvasPanel::Hold(bool on) {
+    FZ_TRACE();
+    if (on == (held_ >= 0)) return;
+    if (on) { held_ = ShownMs(); heldSince_ = GetTickCount64(); return; }
+    held_ = -1;
+    if (previewFrom_ >= 0) previewFrom_ += (double)(GetTickCount64() - heldSince_);
 }
 
 void CanvasPanel::MouseMove(Vec2 p, int mods) {
@@ -229,7 +245,7 @@ void CanvasPanel::MouseMove(Vec2 p, int mods) {
         Invalidate();
         return;
     }
-    if (Previewing() || blocked_ || (tutorial::Locked() && !app().ActiveTool()->Busy())) { pointerLabel.clear(); return; }
+    if (!modes::Allowed(app().tool, modes::Now()) || blocked_ || (tutorial::Locked() && !app().ActiveTool()->Busy())) { pointerLabel.clear(); return; }
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Move(*this, Input(p, 0, mods)); });
     pointerLabel = t->PointerLabel();
@@ -241,14 +257,15 @@ void CanvasPanel::MouseUp(Vec2 p, int b, int mods) {
     FZ_TRACE();
     if (panning_) { panning_ = false; return; }
     if (blocked_) { blocked_ = false; return; }
-    if (Previewing()) return;
+    if (!modes::Allowed(app().tool, modes::Now())) return;
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->Up(*this, Input(p, b, mods)); });
+    Hold(false);
 }
 
 void CanvasPanel::DoubleClick(Vec2 p, int mods) {
     FZ_TRACE();
-    if (Previewing() || !tutorial::Allows(Input(p, 0, mods))) return;
+    if (!modes::Allowed(app().tool, modes::Now()) || !tutorial::Allows(Input(p, 0, mods))) return;
     Tool* t = app().ActiveTool();
     app().Guard(ToolName(app().tool), [&] { t->DoubleClick(*this, Input(p, 0, mods)); });
 }
@@ -262,7 +279,7 @@ void CanvasPanel::MouseWheel(Vec2 p, int delta, int mods) {
 bool CanvasPanel::Key(UINT vk, int mods, bool down) {
     FZ_TRACE();
     if (vk == VK_SPACE && !app().ActiveTool()->Busy()) { spacePan_ = down; return true; }
-    if (Previewing() || (tutorial::Locked() && !app().ActiveTool()->Busy())) return false;
+    if (!modes::Allowed(app().tool, modes::Now()) || (tutorial::Locked() && !app().ActiveTool()->Busy())) return false;
     Tool* t = app().ActiveTool();
     bool used = false;
     app().Guard(ToolName(app().tool), [&] { used = t->Key(*this, vk, mods, down); });
@@ -272,7 +289,7 @@ bool CanvasPanel::Key(UINT vk, int mods, bool down) {
 HCURSOR CanvasPanel::Cursor(Vec2 p) {
     FZ_TRACE();
     if (panning_) return cursors::Get(CursorKind::PanGrab);
-    if (spacePan_ || app().tool == ToolId::Navigate || Previewing()) return cursors::Get(CursorKind::Pan);
+    if (spacePan_ || app().tool == ToolId::Navigate || !modes::Allowed(app().tool, modes::Now())) return cursors::Get(CursorKind::Pan);
     if (tutorial::Locked() && !app().ActiveTool()->Busy()) return LoadCursorW(nullptr, IDC_NO);
     return cursors::Get(app().ActiveTool()->Cursor(*this, Input(p, 0, CurrentMods())));
 }
@@ -286,6 +303,7 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
     // Aspect
     Rect asp{ r.r - 130, 4, r.r, 26 };
     ui.Dropdown(g, asp, L"Aspect", Widen(AspectLabel(d.screen.aspect)), [this](const Rect& sr) {
+        if (!modes::May("screen")) return;
         std::vector<MenuItem> items;
         for (auto a : kAspects) { MenuItem m; m.label = Widen(a); m.value = a; m.checked = AspectValue(a) == app().doc.screen.aspect; items.push_back(m); }
         std::string pick;
@@ -300,6 +318,7 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
     std::wstring rl = L"1080p";
     for (int i = 0; i < (int)std::size(kResolutions); ++i) if (kResolutions[i] == d.screen.res) rl = Widen(kResLabels[i]);
     ui.Dropdown(g, res, L"", rl, [this](const Rect& sr) {
+        if (!modes::May("screen")) return;
         std::vector<MenuItem> items;
         for (int i = 0; i < (int)std::size(kResolutions); ++i) { MenuItem m; m.label = Widen(kResLabels[i]); m.value = std::to_string(kResolutions[i]); m.checked = kResolutions[i] == app().doc.screen.res; items.push_back(m); }
         std::string pick;
@@ -324,7 +343,7 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
             }
         }
     }, L"The in-game resolution. Changing it scales the whole design.");
-    // Code / Preview
+    // Edit / Preview
     Rect play{ res.l - 54, 4, res.l - 8, 26 }, prev{ play.l - 66, 4, play.l, 26 }, code{ prev.l - 54, 4, prev.l, 26 };
     const bool isCode = app().opt.codeMode, isLive = !isCode && live::On();
     auto seg = [&](const Rect& sr, const wchar_t* label, bool on, bool val) {
@@ -332,12 +351,12 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
         g.DrawRect(sr, on ? t.accent : t.border);
         g.Text(label, sr, 12.f, on ? Color::Rgb(0xFFFFFF) : t.text, Align::Center);
         Hit& h = ui.Add(sr, std::string("mode:") + (val ? "code" : "preview"));
-        h.click = [this, val] { SetLive(false); app().opt.codeMode = val; app().opt.Save(); RestartPreview(); app().Refresh(); };
+        h.click = [this, val] { app().EnterMode(val ? modes::Mode::Edit : modes::Mode::Preview); app().opt.Save(); RestartPreview(); app().Refresh(); };
         h.tip = val ? L"For editing: outlines, paths and handles show, and texts show their tokens, for example [Player Name]."
                     : L"As in game: no paths or outlines on the page; texts show sample values, and animations and Effects play. Click it again to start them over.";
         h.tipTitle = label;
     };
-    seg(code, L"Code", isCode, true);
+    seg(code, L"Edit", isCode, true);
     seg(prev, L"Preview", !isCode && !isLive, false);
     g.FillRect(play, isLive ? t.accent : (ui.Hot(play) ? t.panel2.Mix(t.accent, 0.2f) : t.panel2));
     g.DrawRect(play, isLive ? t.accent : t.border);
@@ -378,7 +397,7 @@ void CanvasPanel::HeaderExtras(Gfx& g, Rect& r) {
             for (auto& e : layouts::Of(n)) { MenuItem m; m.label = Widen(e.name); m.value = e.id; m.checked = e.id == layouts::Active(n); items.push_back(m); }
             std::string pick;
             if (ShowMenu(hwnd(), sr, items, pick, sr.W()) && !pick.empty())
-                app().Guard("Switch layout", [&] { if (Node* t = app().doc.Find(id)) { layouts::Switch(app().doc, t, pick); app().Changed("Switch layout"); } });
+                app().Guard("Switch layout", [&] { if (Node* t = app().doc.Find(id)) { layouts::Switch(app().doc, t, pick); app().Changed("Switch layout", true); } });
         }, L"The arrangement of the UI's Widgets shown here. Moving, scaling or hiding a Widget changes it in this layout only. Players switch layouts in game.");
         r.r = lr.l - 6;
     }
@@ -513,7 +532,7 @@ void CanvasPanel::RestartPreview() {
 void CanvasPanel::SetLive(bool on) {
     FZ_TRACE();
     if (!on) { if (live::On()) { live::Stop(); Invalidate(); } return; }
-    app().opt.codeMode = false;
+    app().EnterMode(modes::Mode::Live);
     app().opt.Save();
     RestartPreview();
     liveOf_ = liveSeen_ = app().hist.Current();
@@ -556,6 +575,7 @@ Vec2 CanvasPanel::Unpose(const Node* n, Vec2 v) const {
 }
 
 double CanvasPanel::ShownMs() const {
+    if (held_ >= 0) return held_;
     double ms = 0;
     const bool used = previewTime && previewTime(ms);
     if (!used && live::On() && !drawEverything) return 0;
@@ -597,6 +617,18 @@ static void DrawMarks(Gfx& g, const Node* n, double ms, float a) {
     for (const auto& m : marks) g.Line({ m.a.x, m.a.y }, { m.b.x, m.b.y }, (m.fifth ? fifth : line).WithAlpha(a), (float)(m.fifth ? sx::kMarkFifth : sx::kMarkLine));
 }
 
+const Node* CanvasPanel::Absent() const {
+    FZ_TRACE();
+    const Node *boss = nullptr, *arena = nullptr;
+    app().doc.Walk([&](Node* n) {
+        if (n->level != Level::Widget || !EffectivelyVisible(n)) return;
+        if (n->frameType == "Boss Frames") boss = n; else if (n->frameType == "Arena Frames") arena = n;
+    });
+    if (!boss || !arena) return nullptr;
+    const Rect b = NodeBounds(boss), r = NodeBounds(arena);
+    return !b.Intersects(r) ? nullptr : r.W() > b.W() + 1 ? boss : arena;
+}
+
 void CanvasPanel::DrawDesign(Gfx& g) {
     FZ_TRACE();
     Document& d = app().doc;
@@ -619,18 +651,7 @@ void CanvasPanel::DrawDesign(Gfx& g) {
     const Rect page{ 0, 0, (double)d.screen.width, (double)d.screen.height };
     std::map<const Node*, bool> onPage;   // (Live plays what is on the page itself)
     // Bosses and arena enemies are never there together: where their frames share a place, Preview shows the larger.
-    const Node* absent = nullptr;
-    if (Previewing()) {
-        const Node *boss = nullptr, *arena = nullptr;
-        d.Walk([&](Node* n) {
-            if (n->level != Level::Widget || !EffectivelyVisible(n)) return;
-            if (n->frameType == "Boss Frames") boss = n; else if (n->frameType == "Arena Frames") arena = n;
-        });
-        if (boss && arena) {
-            const Rect b = NodeBounds(boss), r = NodeBounds(arena);
-            if (b.Intersects(r)) absent = r.W() > b.W() + 1 ? boss : arena;
-        }
-    }
+    const Node* absent = Previewing() ? Absent() : nullptr;
     for (Node* n : d.DrawOrder()) {
         if (n->level != Level::Component || !EffectivelyVisible(n)) continue;
         if (absent && n->parent == absent) continue;
@@ -734,7 +755,7 @@ void CanvasPanel::DrawPart(Gfx& g, const Node* n, int part, double ms, float a) 
     if (n->shape && n->shape->points.size() >= 2) {
         const Shape shape = anim::ShapeAt(n, ms);   // every point where its keyframes put it
         if (isText) {
-            // A text's region is its box: only outlined while it (or its Widget) is selected, in Code mode.
+            // A text's region is its box: only outlined while it (or its Widget) is selected, in Edit mode.
             const bool editing = part == 0 && !drawEverything && !Previewing() && (app().IsSelected(n) || (n->parent && app().IsSelected(n->parent)));
             if (editing) {
                 ID2D1PathGeometry* geo = BuildGeometry(shape);
@@ -835,7 +856,7 @@ void CanvasPanel::Paint(Gfx& g, const Rect& c) {
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&a0);
     struct Timed { LARGE_INTEGER &f, &a, &b; double& out; ~Timed() { QueryPerformanceCounter(&b); out = (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart; } } timed{ f, a0, a1, lastPaintMs };
-    if (!Previewing() && live::On()) live::Stop();   // (a tool was picked: editing is in Code)
+    if (!Previewing() && live::On()) live::Stop();   // (a tool was picked: editing is in Edit)
     DrawBackground(g, c);
     if (Previewing()) {   // as in game: no outlines, paths or handles; the windows beside the page show as well
         if (live::On() && live::Latest()) {
@@ -860,7 +881,9 @@ void CanvasPanel::Paint(Gfx& g, const Rect& c) {
             if (live::On()) { liveShown_ = live::Count(); liveWhole_ = true; }   // (until the addon has started)
             DrawDesign(g);
         }
-        if (live::On()) {
+        if (!live::On()) {   // editing here: only what the tool itself shows (the selection's box, a dragged one)
+            if (modes::Allowed(app().tool, modes::Mode::Preview)) app().ActiveTool()->DrawOverlay(*this, g);
+        } else {
             // what it is doing, on a strip of its own below the picture
             const Rect bar{ c.l, c.b - 24, c.r, c.b };
             const bool bad = live::Now() == live::State::Failed;

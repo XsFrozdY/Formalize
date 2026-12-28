@@ -291,7 +291,7 @@ void Build() {
         Check(!w.canvas.Editing(), "Undo closes the open text box");
         app().SetTool(ToolId::Select);
     });
-    // Code / Preview
+    // Edit / Preview
     st.push_back([&] {
         app().opt.codeMode = true; app().Refresh();
     });
@@ -299,6 +299,7 @@ void Build() {
         Shot("code_mode");
         app().opt.codeMode = false; app().Refresh();
     });
+    st.push_back([&] { app().opt.codeMode = true; app().Refresh(); });   // (the tools below stretch and path)
     // Copy / paste below the original, with a unique name
     st.push_back([&] {
         app().Select(ByName("Health Bar"));
@@ -540,6 +541,7 @@ void Build() {
         if (which.find("store") != std::string::npos) AddStoreSteps();
         if (which.find("talk") != std::string::npos) AddTalkSteps();
         if (which.find("clock") != std::string::npos) AddClockSteps();
+        if (which.find("modes") != std::string::npos) AddModeSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
         st.push_back([&] { Finish(); });
         return;
@@ -565,6 +567,7 @@ void Build() {
     AddStoreSteps();     // SelfTestStore.cpp
     AddTalkSteps();      // SelfTestTalk.cpp
     AddClockSteps();     // SelfTestClock.cpp
+    AddModeSteps();      // SelfTestModes.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp
     AddProofSteps();     // SelfTestProof.cpp
     AddLogicSteps();     // SelfTestLogic.cpp

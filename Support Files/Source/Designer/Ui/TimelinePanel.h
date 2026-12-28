@@ -46,6 +46,7 @@ public:
 
 protected:
     void Paint(Gfx& g, const Rect& content) override;
+    bool Locked() const override;
     void HeaderExtras(Gfx& g, Rect& r) override;
     void MouseDown(Vec2 p, int b, int mods) override;
     void MouseUp(Vec2 p, int b, int mods) override;

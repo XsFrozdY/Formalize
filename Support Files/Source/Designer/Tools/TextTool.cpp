@@ -18,6 +18,8 @@ class TextTool : public Tool {
 
     void EditText(CanvasPanel& c, Node* n) {
         Rect b = n->shape->Bounds();
+        const Vec2 by = c.PoseShift(n);
+        b = { b.l + by.x, b.t + by.y, b.r + by.x, b.b + by.y };
         Vec2 a = c.ToScreen({ b.l, b.t }), z = c.ToScreen({ b.r, b.b });
         std::string id = n->id;
         c.BeginEdit({ a.x, a.y, std::max(z.x, a.x + 120), std::max(z.y, a.y + 24) }, Widen(n->Prop("text.value")),
@@ -76,7 +78,7 @@ public:
         Vec2 d = c.Snap(tl + (in.raw - down_), in.mods) - tl;
         if (d.Len() > 0.01) moved_ = true;
         *n->shape = *s;
-        n->shape->Translate(d);
+        n->shape->Translate(n->parent ? c.Unpose(n->parent, d) : d);
         c.Invalidate();
     }
 

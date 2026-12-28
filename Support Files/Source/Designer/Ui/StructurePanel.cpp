@@ -1,4 +1,5 @@
 #include "Ui/StructurePanel.h"
+#include "Tools/Modes.h"
 #include "App.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
@@ -65,6 +66,8 @@ void StructurePanel::ScrollTo(int row) {
     if (top < scroll_) scroll_ = top;
     else if (top + rowH_ > scroll_ + L.H()) scroll_ = top + rowH_ - L.H();
 }
+
+bool StructurePanel::Locked() const { return !modes::Allowed("panels", modes::Now()); }
 
 void StructurePanel::Paint(Gfx& g, const Rect& content) {
     FZ_TRACE();
@@ -243,6 +246,7 @@ void StructurePanel::MouseDown(Vec2 p, int b, int mods) {
             app().SetSelection(keep);
         } else app().Select(n, true);
     } else if (!app().IsSelected(n)) app().Select(n);
+    else app().ShowSelected();
     app().doc.Touch(n);
     pressing_ = true;
     dragging_ = false;

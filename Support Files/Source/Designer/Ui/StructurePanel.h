@@ -17,6 +17,7 @@ public:
 
 protected:
     void Paint(Gfx& g, const Rect& content) override;
+    bool Locked() const override;
     void MouseDown(Vec2 p, int b, int mods) override;
     void MouseUp(Vec2 p, int b, int mods) override;
     void MouseMove(Vec2 p, int mods) override;

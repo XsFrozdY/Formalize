@@ -6,6 +6,7 @@
 #include "Core/Settings.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
+#include "Tools/Modes.h"
 #include "Tools/Tool.h"
 #include "Ui/Dialogs.h"
 #include "Ui/Theme.h"
@@ -95,6 +96,7 @@ void App::Select(Node* n, bool add) {
         doc.Touch(n);
         // Unfold everything above so its row is in view.
         for (Node* p = n->parent; p; p = p->parent) p->folded = false;
+        ShowSelected();
     }
     Refresh();
 }
@@ -106,6 +108,7 @@ void App::SetSelection(const std::vector<Node*>& nodes) {
     selected.clear();
     selPoints.clear();
     for (Node* n : nodes) if (n) selected.push_back(n->id);
+    if (!selected.empty()) ShowSelected();
     Refresh();
 }
 
@@ -115,7 +118,7 @@ Tool* App::ActiveTool() { return tools_[(size_t)tool].get(); }
 
 void App::SetTool(ToolId t) {
     FZ_TRACE();
-    if (t != ToolId::Navigate) { opt.codeMode = true; live::Stop(); }   // nothing is edited in Preview or Live
+    if (!modes::May(modes::IdOf(t))) return;
     if (t == tool) { ActiveTool()->Activate(); Refresh(); return; }
     ActiveTool()->Deactivate();
     tool = t;
@@ -126,8 +129,23 @@ void App::SetTool(ToolId t) {
 
 // ----------------------------------------------------------------- changes
 
-void App::Changed(const std::string& label) {
+void App::EnterMode(modes::Mode m) {
     FZ_TRACE();
+    if (onEndEdits) onEndEdits(true);
+    opt.codeMode = m == modes::Mode::Edit;
+    if (m != modes::Mode::Live) live::Stop();
+    if (!modes::Allowed(tool, m) && tool != ToolId::Select) {
+        ActiveTool()->Deactivate();
+        tool = ToolId::Select;
+        ActiveTool()->Activate();
+        hint = ActiveTool()->Hint();
+    }
+    Refresh();
+}
+
+void App::Changed(const std::string& label, bool viewOnly) {
+    FZ_TRACE();
+    if (!viewOnly && !label.empty() && !modes::May("panels")) hist.RollBack();
     // New points get their number; keyframes of points that are gone go with them.
     doc.Walk([](Node* n) {
         if (!n->shape) return;
@@ -290,6 +308,7 @@ std::string App::Autosave() {
 
 void App::Undo() {
     FZ_TRACE();
+    if (!modes::May("undo")) return;
     if (onEndEdits) onEndEdits(false);   // an open edit box must not outlive its item
     Tool* t = ActiveTool();
     if (t && t->Undo()) { Refresh(); return; }    // e.g. take back the last point while drawing
@@ -303,6 +322,7 @@ void App::Undo() {
 
 void App::Redo() {
     FZ_TRACE();
+    if (!modes::May("redo")) return;
     if (onEndEdits) onEndEdits(false);
     if (hist.Redo()) status = L"Redone: " + Widen(hist.UndoLabel());
     else status = L"Nothing to redo";
@@ -326,6 +346,7 @@ void App::Copy() {
 
 void App::Paste(bool atPointer, Vec2 pointer) {
     FZ_TRACE();
+    if (!modes::May("paste")) return;
     if (clipboard_.empty()) return;
     Guard("Paste", [&] {
         std::vector<Node*> made;
@@ -369,6 +390,7 @@ void App::Paste(bool atPointer, Vec2 pointer) {
 
 void App::DeleteSelection() {
     FZ_TRACE();
+    if (!modes::May("delete")) return;
     auto sel = Selection();
     if (sel.empty()) return;
     std::wstring what = sel.size() == 1 ? Widen(sel[0]->name) : std::to_wstring(sel.size()) + L" items";

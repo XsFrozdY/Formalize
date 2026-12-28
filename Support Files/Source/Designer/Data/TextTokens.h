@@ -1,4 +1,4 @@
-// Text templates with {id} tokens (checklist 1.8): in Code mode a token shows as
+// Text templates with {id} tokens (checklist 1.8): in Edit mode a token shows as
 // [Label] ("[Player Name]"), in Preview mode as its sample ("Aileena Falanaar").
 #pragma once
 #include <string>

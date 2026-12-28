@@ -126,7 +126,7 @@ public:
         if (hit) {
             // Inside a selected Window: keep the Window selected so it all stretches together.
             bool inside = p && p->IsAncestorOf(hit);
-            if (!inside) app().Select(hit);
+            if (!inside) app().Select(hit); else app().ShowSelected();
         }
     }
 

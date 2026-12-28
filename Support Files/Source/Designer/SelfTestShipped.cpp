@@ -1,5 +1,5 @@
 // Self-test steps (--selftest) for what a complete UI has to be, and for how the canvas, Structure and the
-// timeline show one: every window replaced and drawn beside the page (Code, Preview and Live), nothing round
+// timeline show one: every window replaced and drawn beside the page (Edit, Preview and Live), nothing round
 // the middle of the screen, only the player's health bar ever flashing, frames of a sensible size, segments
 // and keyframes in the timeline, a click on empty space deselecting everywhere.
 #include "SelfTestKit.h"
@@ -122,16 +122,16 @@ void AddShippedSteps() {
         Check(seen == 38 && bad.empty(), "Complete UIs: every window replaced, the middle of the screen free in every layout, only your own health flashes, small unit frames, keyframes in the animated ones",
               std::to_string(seen) + " UIs\n" + bad.substr(0, 1500));
     });
-    // The Designer starts in Code, whatever was on when it was closed.
+    // The Designer starts in Edit, whatever was on when it was closed.
     S.steps.push_back([] {
         const bool was = settings::Bool("mode.code", true);
         settings::Set("mode.code", Json(false));
         Options o;
         o.Load();
         settings::Set("mode.code", Json(was));
-        Check(o.codeMode, "Canvas: the Designer always opens in Code");
+        Check(o.codeMode, "Canvas: the Designer always opens in Edit");
     });
-    // Grid, page colour and label on an empty project, in Code and in Preview.
+    // Grid, page colour and label on an empty project, in Edit and in Preview.
     S.steps.push_back([] {
         Keep();
         CanvasPanel& c = S.win->canvas;
@@ -169,7 +169,7 @@ void AddShippedSteps() {
         Check(bad.empty() && diff > 0.12, "Canvas: grid, a page of its own colour and its label, in Code and in Preview", bad);
         Back();
     });
-    // The windows beside the page: there in Code, Preview and Live, however often the UI is changed.
+    // The windows beside the page: there in Edit, Preview and Live, however often the UI is changed.
     S.steps.push_back([] {
         Keep();
         CanvasPanel& c = S.win->canvas;
@@ -186,14 +186,14 @@ void AddShippedSteps() {
             const Vec2 at = W(b.l + 30, b.t + b.H() * 0.5);
             const Vec2 page = W(app().doc.screen.width, 0);
             if (!win || b.l < app().doc.screen.width || at.x < page.x || at.x > c.Content().r) bad += Narrow(name) + ": its windows are out of view; ";
-            else if (Near(PixelAt(c, at), T().canvasBg, 6)) bad += Narrow(name) + (mode == 0 ? " (Code)" : mode == 1 ? " (Preview)" : " (Live)") + ": no window; ";
+            else if (Near(PixelAt(c, at), T().canvasBg, 6)) bad += Narrow(name) + (mode == 0 ? " (Edit)" : mode == 1 ? " (Preview)" : " (Live)") + ": no window; ";
             if (name[0] == L'H') Shot("windows_beside_" + std::to_string(mode), c.hwnd());
             c.SetLive(false);
         }
-        Check(bad.empty(), "Canvas: a UI's windows stand beside the page in Code, Preview and Live, also after changing UIs", bad);
+        Check(bad.empty(), "Canvas: a UI's windows stand beside the page in Edit, Preview and Live, also after changing UIs", bad);
         Back();
     });
-    // A click on nothing deselects: canvas (Code and Preview), Structure, toolbar, title bar.
+    // A click on nothing deselects: canvas (Edit and Preview), Structure, toolbar, title bar.
     S.steps.push_back([] {
         Keep();
         MainWindow& w = *S.win;
@@ -206,7 +206,7 @@ void AddShippedSteps() {
             app().opt.codeMode = code;
             if (!pick()) bad += "no Health Bar; ";
             Click(w.canvas, { page.l - 14, page.b + 8 });
-            if (!app().selected.empty()) bad += code ? "canvas (Code); " : "canvas (Preview); ";
+            if (!app().selected.empty()) bad += code ? "canvas (Edit); " : "canvas (Preview); ";
         }
         app().opt.codeMode = true;
         app().SetTool(ToolId::Select);

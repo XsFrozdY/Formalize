@@ -1,4 +1,4 @@
-// Plays a Component's Effects on the canvas (Preview and Code mode): the Component is drawn into a
+// Plays a Component's Effects on the canvas (Preview and Edit mode): the Component is drawn into a
 // picture of its own at the canvas' zoom, every Effect works on that picture in order (the lowest
 // Stack level first), and the result is placed on the canvas. Only the Designer's preview does
 // this; nothing here is exported.

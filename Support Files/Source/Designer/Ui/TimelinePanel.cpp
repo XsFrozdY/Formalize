@@ -1,4 +1,5 @@
 #include "Ui/TimelinePanel.h"
+#include "Tools/Modes.h"
 #include "App.h"
 #include "Ui/Theme.h"
 #include "Ui/PopupMenu.h"
@@ -283,6 +284,8 @@ void TimelinePanel::DrawSegment(Gfx& g, const Row& r, double y) {
     if (const double l = std::max(bar.l, tr.l) + 10; bar.r - l > 40) g.Text(s.label, { l, bar.t, bar.r - 6, bar.b }, 10.5f, t.text);
 }
 
+bool TimelinePanel::Locked() const { return !modes::Allowed("panels", modes::Now()); }
+
 void TimelinePanel::Paint(Gfx& g, const Rect& c) {
     FZ_TRACE();
     const Theme& t = T();
@@ -478,6 +481,7 @@ void TimelinePanel::ClickRow(const Row& r, int mods) {
         // An Effect that isn't selected yet is; everything else folds or unfolds.
         const Node* p = app().Primary();
         if (!r.nodeId.empty() && !(p && p->id == r.nodeId)) { if (Node* n = app().doc.Find(r.nodeId)) app().Select(n); app().Refresh(); return; }
+        if (!r.nodeId.empty()) app().ShowSelected();
         if (!folded_.erase(r.id)) folded_.insert(r.id);
         Invalidate();
         return;
@@ -489,6 +493,7 @@ void TimelinePanel::ClickRow(const Row& r, int mods) {
         const int i = n && n->shape ? n->shape->IndexOf(r.point) : -1;
         if (i < 0) return;
         if (!(app().Primary() == n)) app().Select(n);
+        else app().ShowSelected();
         auto& sel = app().selPoints;
         auto at = std::find(sel.begin(), sel.end(), i);
         if (HasMod(mods, Mods::Shift) || HasMod(mods, Mods::Ctrl)) { if (at != sel.end()) sel.erase(at); else sel.push_back(i); }
@@ -607,7 +612,7 @@ void TimelinePanel::MouseUp(Vec2, int, int) {
         Node* n = app().doc.Find(segDrag_);
         const bool moved = n && dragged_ && n->props != segWas_;
         if (moved) app().Changed("Move segment");
-        else if (n && !dragged_ && app().Primary() != n) { app().Select(n); app().Refresh(); }
+        else if (n && !dragged_) { if (app().Primary() != n) app().Select(n); else app().ShowSelected(); app().Refresh(); }
         segDrag_.clear();
     }
     dragRow_.clear();

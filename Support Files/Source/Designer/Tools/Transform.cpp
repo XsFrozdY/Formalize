@@ -33,12 +33,12 @@ static void Put(Node* n, const char* key, double v, double def) {
 
 static double Wrap(double d) { d = std::fmod(d, 360); return d > 180 ? d - 360 : d <= -180 ? d + 360 : d; }
 
-double Get(const Node* n, const std::string& ch, double ms) {
+double Get(const Node* n, const std::string& ch, double ms, bool base) {
     FZ_TRACE();
     const Rect b = Box(n);
     if (ch == "w") return b.W();
     if (ch == "h") return b.H();
-    const auto keys = anim::Read(n, ch);
+    const auto keys = base ? std::vector<anim::Key>{} : anim::Read(n, ch);
     const double t = anim::LocalTime(n, ms);
     if (ch == "x") return b.l + anim::Evaluate(keys, t, 0);
     if (ch == "y") return b.t + anim::Evaluate(keys, t, 0);
@@ -48,10 +48,10 @@ double Get(const Node* n, const std::string& ch, double ms) {
     return anim::Evaluate(keys, t, n->PropNum(ch == "anchorx" ? "xf.anchorx" : "xf.anchory", 50));
 }
 
-void Set(Node* n, const std::string& ch, double v, double ms) {
+void Set(Node* n, const std::string& ch, double v, double ms, bool base) {
     FZ_TRACE();
     const Rect b = Box(n);
-    const bool keyed = !anim::Read(n, ch).empty();
+    const bool keyed = !base && !anim::Read(n, ch).empty();
     const std::vector<Node*> shapes = ShapeNodes({ n });
     if (ch == "x" || ch == "y") {
         const double now = ch == "x" ? b.l : b.t;
@@ -153,6 +153,8 @@ void SetValue(Node* n, const std::string& ch, double v, double ms) {
 }
 
 void Turned(Node* n, double deg) { Put(n, "xf.rotation", Wrap(n->PropNum("xf.rotation", 0) + deg), 0); }
+
+void Scaled(Node* n, double k) { Put(n, "xf.scale", n->PropNum("xf.scale", 100) * k, 100); }
 
 void Fresh(Node* n) { n->props.erase("xf.rotation"); n->props.erase("xf.scale"); }
 

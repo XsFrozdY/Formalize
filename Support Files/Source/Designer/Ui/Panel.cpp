@@ -1,4 +1,5 @@
 #include "Ui/Panel.h"
+#include "Tools/Modes.h"
 #include "Ui/Theme.h"
 #include "Ui/Cursors.h"
 #include "Ui/PopupMenu.h"
@@ -334,6 +335,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         tooltip::Hide();
         Vec2 p = dip();
         if (Words(msg, wp, p)) return 0;
+        if (Locked() && Content().Contains(p)) { modes::May("panels"); return 0; }
         if (!ui.Down(p, b)) MouseDown(p, b, CurrentMods());
         Invalidate();
         return 0;
@@ -343,6 +345,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (GetCapture() == hwnd_ && !(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) ReleaseCapture();
         Vec2 p = dip();
         if (Words(msg, wp, p)) return 0;
+        if (Locked() && Content().Contains(p)) { ui.Cancel(); return 0; }
         if (!ui.Up(p, b)) MouseUp(p, b, CurrentMods());
         Invalidate();
         return 0;
@@ -350,6 +353,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDBLCLK: {
         Vec2 p = dip();
         if (Words(msg, wp, p)) return 0;
+        if (Locked() && Content().Contains(p)) return 0;
         if (!ui.Dbl(p)) DoubleClick(p, CurrentMods());
         Invalidate();
         return 0;
@@ -365,7 +369,7 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_KEYDOWN: case WM_SYSKEYDOWN:
         if (Words(msg, wp, {})) return 0;
-        if (Key((UINT)wp, CurrentMods(), true)) { Invalidate(); return 0; }
+        if (!Locked() && Key((UINT)wp, CurrentMods(), true)) { Invalidate(); return 0; }
         if (onUnhandledKey && onUnhandledKey((UINT)wp, CurrentMods())) return 0;
         break;
     case WM_KEYUP: case WM_SYSKEYUP:

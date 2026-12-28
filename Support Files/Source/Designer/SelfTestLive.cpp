@@ -1,6 +1,7 @@
 // Self-test (--selftest, and by itself --live-check <project.fpf> <folder>): the live preview (checklist 1.15,
 // Lua/LiveGame.h) runs the real addon on a design; and the UI builder from uploads (1.12, Store/UiBuilder.h).
 #include "SelfTestKit.h"
+#include "Tools/Modes.h"
 #include "Core/Paths.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
@@ -108,12 +109,14 @@ void AddLiveSteps() {
         c.SetLive(true);
         const bool on = live::On() && !a.opt.codeMode;
         a.SetTool(ToolId::Draw);
+        const bool refused = a.tool == ToolId::Select && live::On();
+        a.EnterMode(modes::Mode::Edit);
         RedrawWindow(c.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
-        const bool off = !live::On() && a.opt.codeMode;
+        const bool off = refused && !live::On() && a.opt.codeMode;
         a.SetTool(ToolId::Select);
         bool button = false;
         for (auto& h : c.ui.Hits()) button |= h.id == "mode:live";
-        Check(on && off && button, "Live: a button beside Code and Preview; picking a tool goes back to Code", std::string(on ? "" : "not on; ") + (off ? "" : "not off again; ") + (button ? "" : "no button"));
+        Check(on && off && button, "Live: a button beside Edit and Preview; tools that edit are refused in it, Edit ends it", std::string(on ? "" : "not on; ") + (off ? "" : "not off again; ") + (button ? "" : "no button"));
         if (Json::Parse(kept, j)) a.doc.FromJson(j, err);
         a.hist.Reset();
         a.Refresh();

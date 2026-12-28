@@ -3,10 +3,13 @@
 #include "Tools/Tool.h"
 #include "Core/Trace.h"
 #include "Tools/ToolHelpers.h"
+#include "Tools/Modes.h"
 #include "Tools/Transform.h"
 #include "Anim/Keyframes.h"
 #include "Ui/CanvasPanel.h"
 #include "Ui/Theme.h"
+#include "Core/Text.h"
+#include <map>
 #include <algorithm>
 #include <cmath>
 
@@ -21,6 +24,40 @@ class SelectTool : public Tool {
     ShapeSnapshot snap_;
     std::vector<Node*> moving_;
     bool movedEnough_ = false;
+    Vec2 turnAt_{};             // what it is turned about, where it is drawn
+    double k_ = 1;              // Preview: how far it was scaled
+    std::map<std::string, double> sizes_;   // the texts' sizes at the start
+
+    // Preview moves, turns and scales (in proportion); stretching is for Edit. It changes the item itself,
+    // never the keyframes at the moment that happens to show.
+    static bool InPreview() { return modes::Now() == modes::Mode::Preview; }
+
+    // From the start's shapes: everything picked, moved by d as it is seen (a holder's animation may have turned it).
+    void MoveBy(CanvasPanel& c, Vec2 d) {
+        for (Node* top : app().Selection()) {
+            const Vec2 own = top->parent ? c.Unpose(top->parent, d) : d;
+            for (Node* n : ShapeNodes({ top })) if (auto s = snap_.Of(n)) { *n->shape = *s; n->shape->Translate(own); }
+        }
+    }
+
+    void ScaleBy(double k) {
+        const Vec2 o = HandlePos(startBox_, (handle_ + 4) % 8);
+        const Rect from{ o.x, o.y, o.x + 1, o.y + 1 }, to{ o.x, o.y, o.x + k, o.y + k };
+        for (Node* n : moving_) if (auto s = snap_.Of(n)) {
+            *n->shape = *s;
+            n->shape->Transform(from, to);
+            n->shape->strokeWidth *= k;
+            if (auto t = sizes_.find(n->id); t != sizes_.end()) n->PutProp("text.size", FormatNumber(t->second * k, 2));
+            RebuildBarPath(n);
+        }
+        k_ = k;
+    }
+
+    void Remember() {
+        sizes_.clear();
+        k_ = 1;
+        for (Node* n : moving_) if (n->props.count("text.size")) sizes_[n->id] = n->PropNum("text.size", 14);
+    }
 
     static Vec2 HandlePos(const Rect& b, int i) {
         switch (i) {
@@ -46,7 +83,7 @@ class SelectTool : public Tool {
         if (app().Selection().empty() || (b.W() <= 0 && b.H() <= 0)) return -1;
         // The nearest handle wins (on a small or thin box they sit close together).
         int best = -1; double bestD = 6.0001;
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 8; i += InPreview() ? 2 : 1) {
             double d = Dist(c.ToScreen(HandlePos(b, i)), screen);
             if (d < bestD) { bestD = d; best = i; }
         }
@@ -65,7 +102,7 @@ class SelectTool : public Tool {
 public:
     std::wstring Hint() override {
     FZ_TRACE();
-        return L"Select: click a shape, drag empty space for a box, drag to move, drag a handle to resize, drag just outside a corner to rotate. Shift adds to the selection.";
+        return L"Select: click a shape, drag empty space for a box, drag to move, drag a handle to resize (in Preview a corner, in proportion), drag just outside a corner to rotate. Shift adds to the selection.";
     }
 
     bool Busy() const override { return mode_ != Mode::None; }
@@ -79,12 +116,15 @@ public:
             moving_ = ShapeNodes(app().Selection());
             snap_.Take(moving_);
             startBox_ = c.SelectionBounds();
-            handle_ = h;
+            turnAt_ = Shown(c).Center();
+            handle_ = h % 8;
+            Remember();
             mode_ = h >= 8 ? Mode::Rotate : Mode::Resize;
             return;
         }
         Node* hit = c.ComponentAt(in.raw);
         if (hit) {
+            app().ShowSelected();
             if (HasMod(in.mods, Mods::Shift)) {
                 if (app().IsSelected(hit)) {
                     auto sel = app().Selection();
@@ -119,7 +159,12 @@ public:
             Vec2 tl{ startBox_.l, startBox_.t };
             Vec2 target = c.Snap(tl + (cur_ - start_), in.mods);
             Vec2 d = target - tl;
-            for (Node* n : moving_) if (auto s = snap_.Of(n)) { *n->shape = *s; n->shape->Translate(d); }
+            MoveBy(c, d);
+        } else if (mode_ == Mode::Resize && InPreview()) {
+            const Vec2 o = HandlePos(startBox_, (handle_ + 4) % 8), was = HandlePos(startBox_, handle_) - o;
+            const Vec2 p = c.Snap(cur_, in.mods) - c.PoseShift(app().Primary()) - o;
+            const double least = 1 / std::max(1.0, std::max(startBox_.W(), startBox_.H()));
+            ScaleBy(std::max(least, (p.x * was.x + p.y * was.y) / std::max(1e-9, was.x * was.x + was.y * was.y)));
         } else if (mode_ == Mode::Resize) {
             Rect to = startBox_;
             Vec2 p = c.Snap(cur_, in.mods) - c.PoseShift(app().Primary());
@@ -133,7 +178,7 @@ public:
             for (Node* n : moving_) if (auto s = snap_.Of(n)) { *n->shape = *s; n->shape->Transform(startBox_, to); RebuildBarPath(n); }
         } else if (mode_ == Mode::Rotate) {
             Vec2 ctr = startBox_.Center();
-            double a0 = std::atan2(start_.y - ctr.y, start_.x - ctr.x), a1 = std::atan2(cur_.y - ctr.y, cur_.x - ctr.x);
+            double a0 = std::atan2(start_.y - turnAt_.y, start_.x - turnAt_.x), a1 = std::atan2(cur_.y - turnAt_.y, cur_.x - turnAt_.x);
             double ang = a1 - a0;
             if (HasMod(in.mods, Mods::Shift)) ang = std::round(ang / (kPi / 12)) * (kPi / 12);   // 15° steps
             for (Node* n : moving_) if (auto s = snap_.Of(n)) { *n->shape = *s; n->shape->RotateAround(ctr, ang); RebuildBarPath(n); }
@@ -150,7 +195,8 @@ public:
             if (HasMod(in.mods, Mods::Shift)) for (Node* n : app().Selection()) found.push_back(n);
             app().SetSelection(found);
         } else if (movedEnough_) {
-            if (m == Mode::Move && !moving_.empty()) {
+            if (m == Mode::Resize && InPreview()) for (Node* n : app().Selection()) transform::Scaled(n, k_);
+            if (m == Mode::Move && !moving_.empty() && !InPreview()) {
                 const Shape* was = snap_.Of(moving_[0]);
                 const Vec2 d = was && !was->points.empty() ? moving_[0]->shape->points[0].p - was->points[0].p : Vec2{};
                 for (Node* n : app().Selection())
@@ -163,7 +209,7 @@ public:
                     }
             }
             if (m == Mode::Rotate) {   // Properties shows how far it is turned
-                const Vec2 ctr = startBox_.Center();
+                const Vec2 ctr = turnAt_;
                 double a = std::atan2(cur_.y - ctr.y, cur_.x - ctr.x) - std::atan2(start_.y - ctr.y, start_.x - ctr.x);
                 if (HasMod(in.mods, Mods::Shift)) a = std::round(a / (kPi / 12)) * (kPi / 12);
                 for (Node* n : app().Selection()) transform::Turned(n, a * 180 / kPi);
@@ -181,6 +227,7 @@ public:
         if (vk == VK_ESCAPE) {
             if (mode_ != Mode::None) {
                 for (Node* n : moving_) if (auto s = snap_.Of(n)) *n->shape = *s;
+                if (k_ != 1) for (Node* n : moving_) if (auto t = sizes_.find(n->id); t != sizes_.end()) n->PutProp("text.size", FormatNumber(t->second, 2));
                 mode_ = Mode::None;
                 moving_.clear();
             } else app().SelectNone();
@@ -211,7 +258,7 @@ public:
         if (b.W() <= 0 && b.H() <= 0) return;
         Vec2 a = c.ToScreen({ b.l, b.t }), z = c.ToScreen({ b.r, b.b });
         g.rt()->DrawRectangle(gfx::R({ a.x, a.y, z.x, z.y }), g.Brush(t.selection.WithAlpha(0.7f)), 1.f, Gfx::Dashed());
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 8; i += InPreview() ? 2 : 1) {
             Vec2 p = c.ToScreen(HandlePos(b, i));
             Rect hr{ p.x - 4, p.y - 4, p.x + 4, p.y + 4 };
             g.FillRect(hr, t.panel);

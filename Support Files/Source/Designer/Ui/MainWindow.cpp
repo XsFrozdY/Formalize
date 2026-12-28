@@ -97,6 +97,7 @@ bool MainWindow::Create(int nCmdShow) {
     top.onStore = [this] { Store().Open(hwnd_); };
     top.optionsShown = [this] { return props.showOptions; };
     app().onRefresh = [this] { RefreshAll(); };
+    app().onPicked = [this] { props.ShowSelected(); };
     app().onTitle = [this] { UpdateTitle(); };
     app().onEndEdits = [this](bool keep) {
         for (Panel* p : { (Panel*)&canvas, (Panel*)&tree, (Panel*)&props, (Panel*)&timeline })

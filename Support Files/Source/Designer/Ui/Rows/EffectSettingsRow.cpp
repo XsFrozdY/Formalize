@@ -1,5 +1,6 @@
 // A settings row: an Effect's own settings.
 #include "Ui/Rows/Rows.h"
+#include "Tools/Modes.h"
 
 namespace fz {
 
@@ -10,6 +11,7 @@ double PropertiesPanel::EffectSettingsRow(Gfx& g, const PropRow&, Node* n, doubl
     double used = 0;
     const std::string id = n->id;
     const double ms = app().PlayMs();
+    const bool base = modes::Now() == modes::Mode::Preview;   // (not the moment's animated value)
     for (const fxp::Param& p : fxp::For(n->Prop("effect.kind", "glow"))) {
         if (!fxp::Shown(n, p)) continue;
         const Rect row{ r.l, y + used, r.r, y + used + 28 };
@@ -17,8 +19,8 @@ double PropertiesPanel::EffectSettingsRow(Gfx& g, const PropRow&, Node* n, doubl
         switch (p.kind) {
         case fxp::Kind::Number: case fxp::Kind::Angle: {
             const std::string ch = anim::ChannelOf(key);
-            ChannelField(g, row, p.label, id, ch, fxp::Num(n, key, ms), p.lo, p.hi, p.step, p.unit, [key, ch](Node* t2, double v) {
-                if (anim::Read(t2, ch).empty()) t2->PutProp(key, FormatNumber(v, 3)); else anim::SetKey(t2, ch, app().PlayMs(), v);
+            ChannelField(g, row, p.label, id, ch, base ? std::clamp(n->PropNum(key, p.def), p.lo, p.hi) : fxp::Num(n, key, ms), p.lo, p.hi, p.step, p.unit, [key, ch, base](Node* t2, double v) {
+                if (base || anim::Read(t2, ch).empty()) t2->PutProp(key, FormatNumber(v, 3)); else anim::SetKey(t2, ch, app().PlayMs(), v);
             }, L"", p.kind == fxp::Kind::Angle);
             used += 30;
             break;
@@ -95,13 +97,13 @@ double PropertiesPanel::EffectSettingsRow(Gfx& g, const PropRow&, Node* n, doubl
             Hit& h = ui.Add(pic, "centre:" + key);
             h.tipTitle = p.label;
             h.tip = L"Click or drag to place the centre in the Component's box.";
-            h.drag = [id, pic](Vec2 m, bool done) {
+            h.drag = [id, pic, base](Vec2 m, bool done) {
                 Node* t2 = app().doc.Find(id);
                 if (!t2) return;
                 const double v[2] = { std::clamp((m.x - pic.l) / pic.W() * 100, 0.0, 100.0), std::clamp((m.y - pic.t) / pic.H() * 100, 0.0, 100.0) };
                 const char* k2[2] = { "fx.cx", "fx.cy" };
                 for (int q = 0; q < 2; ++q)
-                    if (anim::Read(t2, k2[q]).empty()) t2->PutProp(k2[q], FormatNumber(v[q], 1)); else anim::SetKey(t2, k2[q], app().PlayMs(), v[q]);
+                    if (base || anim::Read(t2, k2[q]).empty()) t2->PutProp(k2[q], FormatNumber(v[q], 1)); else anim::SetKey(t2, k2[q], app().PlayMs(), v[q]);
                 if (done) app().Changed("Effect centre"); else app().Refresh();
             };
             used += 20 + pic.H() + 6;

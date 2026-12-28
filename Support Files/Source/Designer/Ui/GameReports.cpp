@@ -1,5 +1,6 @@
 // "Import from game" (see GameReports.h).
 #include "Ui/GameReports.h"
+#include "Tools/Modes.h"
 #include "App.h"
 #include "Core/Paths.h"
 #include "Core/Settings.h"
@@ -309,7 +310,7 @@ bool Show(const GameReport& r) {
     if (!n) { a.canvas->problemId.clear(); a.canvas->Invalidate(); return false; }
     a.Select(n);
     a.canvas->CenterOn(a.canvas->NodeBounds(n));
-    a.opt.codeMode = true;   // the red outline is an editing aid: Preview shows none
+    a.EnterMode(modes::Mode::Edit);   // the red outline is an editing aid: Preview shows none
     a.canvas->problemId = r.elementId;
     a.canvas->problemLabel = Widen(r.title.size() > 90 ? r.title.substr(0, 90) + "..." : r.title);
     a.canvas->Invalidate();

@@ -16,6 +16,7 @@ const char* ToolName(ToolId t);
 
 class Tool;
 class CanvasPanel;
+namespace modes { enum class Mode; }
 
 struct Options {
     std::string theme = "dark";
@@ -24,7 +25,7 @@ struct Options {
     bool snapLink = true;
     int snapTolerance = 3;      // screen px
     bool solo = false;          // hide others while editing
-    bool codeMode = true;      // Code (tokens) vs Preview (sample values)
+    bool codeMode = true;      // Edit (tokens) vs Preview (sample values)
     bool help = true;           // help bubbles
     bool profiling = false;
     void Load();
@@ -51,10 +52,13 @@ public:
     void Select(Node* n, bool add = false);
     void SelectNone();
     void SetSelection(const std::vector<Node*>& nodes);
+    void ShowSelected() { if (onPicked) onPicked(); }   // something was picked: its settings are what is wanted now
+    std::function<void()> onPicked;
 
     // Tools
     ToolId tool = ToolId::Select;
-    void SetTool(ToolId t);
+    void SetTool(ToolId t);                     // refused when the tool doesn't work in this mode (Tools/Modes.h)
+    void EnterMode(modes::Mode m);              // Edit, Preview or Live (CanvasPanel::SetLive starts the addon)
     Tool* ActiveTool();
 
     // Status bar
@@ -63,7 +67,8 @@ public:
     void SetStatus(const std::wstring& s) { status = s; Refresh(); }
 
     // After every change: commit an undo step (if anything changed) and repaint.
-    void Changed(const std::string& label);
+    // In Live nothing is changed: it goes back to how it was, unless only another view of it was chosen.
+    void Changed(const std::string& label, bool viewOnly = false);
     void Refresh();                             // repaint every panel
     std::function<double()> playMs;             // the timeline's playhead
     double PlayMs() const { return playMs ? playMs() : 0; }

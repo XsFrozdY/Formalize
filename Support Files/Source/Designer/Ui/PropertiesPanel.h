@@ -20,6 +20,7 @@ class PropertiesPanel : public Panel {
 public:
     PropertiesPanel();
     bool showOptions = false;
+    void ShowSelected();                            // the Options make room (what was being typed there is kept)
     // Where a setting's row stands now (false: it isn't shown), and scrolling to it: for the tutorial.
     bool RowRect(const std::string& key, Rect& r) const;
     void Reveal(const std::string& key) { reveal_ = key; Invalidate(); }
@@ -36,6 +37,7 @@ public:
 
 protected:
     void Paint(Gfx& g, const Rect& content) override;
+    bool Locked() const override;
     void MouseWheel(Vec2 p, int delta, int mods) override;
     void HeaderExtras(Gfx& g, Rect& r) override;
     bool Key(UINT vk, int mods, bool down) override;

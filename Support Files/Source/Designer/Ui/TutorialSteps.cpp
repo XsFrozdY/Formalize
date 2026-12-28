@@ -1,5 +1,6 @@
 // What Tutorial Mode says and asks for, step by step (Ui/Tutorial.h).
 #include "Ui/Tutorial.h"
+#include "Tools/Modes.h"
 #include "Anim/Keyframes.h"
 #include "App.h"
 #include "Core/Shortcuts.h"
@@ -26,7 +27,7 @@ Node* Made() {
 }
 int Count(const std::function<bool(const Node&)>& f) { FZ_TRACE(); int c = 0; app().doc.Walk([&](Node* n) { if (f(*n)) ++c; }); return c; }
 std::string Now(const Node* n) { FZ_TRACE(); return n ? n->ToJson().Dump(false) : ""; }
-void Pick(ToolId t) { FZ_TRACE(); if (app().tool != t) app().SetTool(t); }
+void Pick(ToolId t) { FZ_TRACE(); if (!modes::Allowed(t, modes::Now())) app().EnterMode(modes::Mode::Edit); if (app().tool != t) app().SetTool(t); }
 void ShowSettings() { FZ_TRACE(); Window()->props.showOptions = false; }
 
 // A Component drawn by the tutorial when a task was skipped: open (2 points), or closed.
@@ -271,12 +272,12 @@ std::vector<Step> Steps() {
 
     s.push_back({ L"Preview and Live", {
         { L"Above the canvas are the screen's shape and size, and three ways of looking. Switch to Preview now.", "panel:canvas", [] { return !app().opt.codeMode; },
-          L"Good. Preview shows sample values and no outlines, close to how it looks in game. The list beside it plays a fight, a quiet moment or everything at once.", [] { ShowSettings(); app().opt.codeMode = true; } },
+          L"Good. Preview shows sample values and no outlines, close to how it looks in game. You can still move, turn, scale and write here; the letters under each tool say where it works. The list beside it plays a fight, a quiet moment or everything at once.", [] { ShowSettings(); app().EnterMode(modes::Mode::Edit); } },
         { L"Live goes one further: it exports your design in the background and runs the real addon on it, so you see what players will see.", "panel:canvas", nullptr, L"" },
     } });
 
     s.push_back({ L"Project", {
-        { L"New, Save, Save As and Load. A project is one .fpf file. Undo and Redo go back and forth, and Copy and Paste work between projects too.", "icon:save", nullptr, L"", [] { app().opt.codeMode = true; } },
+        { L"New, Save, Save As and Load. A project is one .fpf file. Undo and Redo go back and forth, and Copy and Paste work between projects too.", "icon:save", nullptr, L"", [] { app().EnterMode(modes::Mode::Edit); } },
         { L"Check design looks for what won't work: bars without a path, overlapping parts, names used twice. Then it tests the addon as it was last exported.", "icon:check", nullptr, L"" },
         { L"Export writes your design into WoW Forever, and installs or updates the addon with it. In game type /reload, then /flz for the settings. The folder is found or asked for once.", "icon:export", nullptr, L"" },
         { L"If something goes wrong in game, Import from game brings the addon's report here and outlines the part it is about.", "icon:import_game", nullptr, L"" },

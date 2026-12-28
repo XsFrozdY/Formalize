@@ -1,6 +1,7 @@
 // The panel itself; its rows are in Ui/Rows, one file each.
 #include "Ui/Rows/Rows.h"
 #include "Core/Shortcuts.h"
+#include "Tools/Modes.h"
 
 namespace fz {
 
@@ -13,6 +14,18 @@ void PropertiesPanel::HeaderExtras(Gfx& g, Rect& r) {
     ui.Button(g, b, showOptions ? L"Properties" : L"Options", [this] { showOptions = !showOptions; scroll_ = 0; Invalidate(); },
               false, true, showOptions ? L"Shows the settings of what is selected." : L"Shows the program options.");
     r.r = b.l - 4;
+}
+
+bool PropertiesPanel::Locked() const { return !showOptions && !modes::Allowed("panels", modes::Now()); }
+
+void PropertiesPanel::ShowSelected() {
+    FZ_TRACE();
+    if (!showOptions) return;
+    if (Editing()) EndEdit(true);
+    keyFor_.clear();
+    showOptions = false;
+    scroll_ = 0;
+    Invalidate();
 }
 
 void PropertiesPanel::MouseWheel(Vec2, int delta, int) {

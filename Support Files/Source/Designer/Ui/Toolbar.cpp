@@ -8,6 +8,7 @@
 #include "Ui/Dialogs.h"
 #include "Ui/CanvasPanel.h"
 #include "Ui/Presets.h"
+#include "Tools/Modes.h"
 #include "Tools/Tool.h"
 #include "Data/Elements.h"
 #include "Data/CheckDesign.h"
@@ -57,7 +58,7 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     const Theme& t = T();
     g.FillRect(c, t.toolbar);
     double x = c.l + 6;
-    double y = c.t + (c.H() - kBtn) / 2;
+    double y = c.t + (c.H() - kBtn) / 2 - 4;   // (room for the modes' letters below)
     auto button = [&](const char* icon, const wchar_t* name, const std::wstring& tip, std::function<void()> fn, bool active = false, bool enabled = true) {
         Rect r{ x, y, x + kBtn, y + kBtn };
         ui.IconButton(g, r, icon, name, std::move(fn), active, enabled, tip);
@@ -70,6 +71,19 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
         x += kDivider / 2 + kGap / 2;
     };
     App& a = app();
+    // In which modes each works (Tools/Modes.h): letters under its icon, and greyed out with the reason where it doesn't.
+    const modes::Mode mode = modes::Now();
+    auto can = [&](const char* id) { return modes::Allowed(id, mode); };
+    auto tipOf = [&](const char* id, const std::wstring& tip) {
+        const std::wstring why = modes::Why(id, mode);
+        return (why.empty() ? tip : why) + L"\n" + modes::WorksIn(id);
+    };
+    auto marks = [&](const char* id) {
+        const double l = x - kBtn - kGap;
+        g.pick = false;
+        g.Text(modes::Letters(id), { l - 2, y + kBtn - 1, l + kBtn + 2, y + kBtn + 10 }, 8.5f, can(id) ? t.accentHot : t.muted, Align::Center, true);
+        g.pick = true;
+    };
     // Tools
     struct T2 { ToolId id; const char* icon; const wchar_t* name; const wchar_t* tip; };
     const T2 tools[] = {
@@ -82,12 +96,15 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     };
     for (auto& tl : tools) {
         ToolId id = tl.id;
-        button(tl.icon, tl.name, tl.tip + shortcuts::Hint(tl.icon), [id] { app().SetTool(id); }, a.tool == id);
+        button(tl.icon, tl.name, tipOf(tl.icon, tl.tip + shortcuts::Hint(tl.icon)), [id] { app().SetTool(id); }, a.tool == id && can(tl.icon), can(tl.icon));
+        marks(tl.icon);
     }
     Rect er{ x, y, x + kBtn, y + kBtn };
-    button("element", L"Element", L"Ready-made parts from Support Files\\Presets\\Elements.", [this, er] { elements::ShowElementMenu(hwnd(), ToScreen(er)); });
+    button("element", L"Element", tipOf("element", L"Ready-made parts from Support Files\\Presets\\Elements."), [this, er] { elements::ShowElementMenu(hwnd(), ToScreen(er)); }, false, can("element"));
+    marks("element");
     Rect vr{ x, y, x + kBtn, y + kBtn };
-    button("vfx", L"VFX", L"Adds an effect to the selected Component.", [this, vr] { elements::ShowVfxMenu(hwnd(), ToScreen(vr)); });
+    button("vfx", L"VFX", tipOf("vfx", L"Adds an effect to the selected Component."), [this, vr] { elements::ShowVfxMenu(hwnd(), ToScreen(vr)); }, false, can("vfx"));
+    marks("vfx");
     divider();
     // Project
     button("new", L"New", L"Starts a new project (asks first when there are unsaved changes).", [] { app().New(); });
@@ -105,12 +122,12 @@ void ToolbarPanel::Paint(Gfx& g, const Rect& c) {
     Rect pr{ x, y, x + kBtn, y + kBtn };
     button("presets", L"Presets", L"Downloaded presets and your own shared packages.", [this, pr] { presets::ShowPresetsMenu(hwnd(), ToScreen(pr)); });
     button("share", L"Share", L"Packs the project to share. Every UI needs a Pack first.", [this] { presets::Share(hwnd()); });
-    button("undo", L"Undo", L"Undo" + shortcuts::Hint("undo") + L".", [] { app().Undo(); }, false, a.hist.CanUndo());
-    button("redo", L"Redo", L"Redo" + shortcuts::Hint("redo") + L".", [] { app().Redo(); }, false, a.hist.CanRedo());
+    button("undo", L"Undo", L"Undo" + shortcuts::Hint("undo") + L".", [] { app().Undo(); }, false, a.hist.CanUndo() && can("undo"));
+    button("redo", L"Redo", L"Redo" + shortcuts::Hint("redo") + L".", [] { app().Redo(); }, false, a.hist.CanRedo() && can("redo"));
     divider();
     // Utilities
     button("copy", L"Copy", L"Copies the selection" + shortcuts::Hint("copy") + L".", [] { app().Copy(); }, false, !a.selected.empty());
-    button("paste", L"Paste", L"Pastes below the original; its key" + shortcuts::Hint("paste") + L" pastes at the pointer.", [] { app().Paste(false); }, false, a.CanPaste());
+    button("paste", L"Paste", L"Pastes below the original; its key" + shortcuts::Hint("paste") + L" pastes at the pointer.", [] { app().Paste(false); }, false, a.CanPaste() && can("paste"));
     button("import_game", L"Import from game", L"Brings the addon's reports from WoW Forever's saved settings and outlines the failing element on the canvas.",
            [this] { gamereports::Run(hwnd()); });
     button("check", L"Check design", L"Runs the layout checks (bars, overlaps, texts, names, style parts, setting keys, packs), then tests the addon as last exported to WoW.", [this] {

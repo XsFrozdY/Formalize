@@ -375,6 +375,8 @@ void AddPathingSteps() {
         app().SetTool(ToolId::Select);
         app().SelectNone();   // (its handles may lie on that spot)
         Vec2 f0 = B()->shape->barPath.front();
+        // (what else is in its frame may cover all of it: out of the way until the undo below)
+        for (auto& q : B()->parent->children) if (q.get() != B()) q->visible = false;
         const Vec2 on = On(B());   // where nothing lies over it
         Drag(c, W(on.x, on.y), W(on.x + 60, on.y + 30));
         Vec2 f1 = B()->shape->barPath.front();

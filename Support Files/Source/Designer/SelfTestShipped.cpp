@@ -12,6 +12,7 @@
 #include "Tools/Layouts.h"
 #include "Tools/Transform.h"
 #include "Ui/Theme.h"
+#include <sstream>
 #include <cmath>
 #include <filesystem>
 #include <set>
@@ -119,7 +120,12 @@ void AddShippedSteps() {
             ++seen;
             if (const std::string s = CheckUi(d, name.find("Animated") != std::string::npos); !s.empty()) bad += name + ": " + s + "\n";
         }
-        Check(seen == 38 && bad.empty(), "Complete UIs: every window replaced, the middle of the screen free in every layout, only your own health flashes, small unit frames, keyframes in the animated ones",
+        std::string list;
+        paths::ReadFile(paths::Support(L"Presets\\Store\\shipped_by_formalize.txt"), list);
+        std::istringstream lines(list);
+        int shipped = 0;   // (as many as the list says)
+        for (std::string l; std::getline(lines, l);) shipped += l.size() > 1;
+        Check(shipped > 0 && seen == shipped && bad.empty(), "Complete UIs: every window replaced, the middle of the screen free in every layout, only your own health flashes, small unit frames, keyframes in the animated ones",
               std::to_string(seen) + " UIs\n" + bad.substr(0, 1500));
     });
     // The Designer starts in Edit, whatever was on when it was closed.

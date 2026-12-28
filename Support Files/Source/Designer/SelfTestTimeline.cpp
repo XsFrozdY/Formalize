@@ -51,8 +51,11 @@ void AddTimelineSteps() {
     st.push_back([] {
         Node* bar = ByName("Health Bar");
         if (!bar || !bar->parent) { Check(false, "Timeline: Health Bar in the test project"); return; }
-        Node* widget = bar->parent;
-        std::map<std::string, std::string> keepW = widget->props, keepB = bar->props;
+        // (a Widget of its own: the preset's may hold longer animations)
+        Node* widget = app().doc.Create(Level::Widget, app().doc.roots[0].get(), -1, "Timeline Test");
+        const std::string madeId = widget->id;
+        bar = app().doc.Create(Level::Component, widget, -1, "Timeline Bar");
+        bar->shape = std::make_unique<Shape>(*ByName("Health Bar")->shape);
         widget->PutProp("anim.x", "0:0:0;3000:40:0");
         double own = anim::Length(widget);
         bar->PutProp("anim.y", "0:0:0;5000:10:0");
@@ -65,8 +68,7 @@ void AddTimelineSteps() {
         double endless = anim::LocalTime(widget, 3700);
         widget->PutProp("anim.mode", "once");
         double once = anim::LocalTime(widget, 2500);
-        widget->props = keepW;
-        bar->props = keepB;
+        app().doc.Remove(app().doc.Find(madeId));
         Check(own == 3000 && withChild == 5000 && loop == 1500 && endless == 1700 && once == 2500,
               "Timeline: no fixed end; Loop and Endless repeat between start and end",
               FormatNumber(own, 0) + " " + FormatNumber(withChild, 0) + " " + FormatNumber(loop, 0) + " " + FormatNumber(endless, 0));

@@ -1,6 +1,7 @@
 // The store window (see StorePanel.h).
 
 #include "Core/Clock.h"
+#include "Render/ImageOut.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -128,20 +129,10 @@ ID2D1Bitmap* StorePanel::Preview(Gfx& g, const std::string& id) {
         png = p->second;
     }
     ID2D1Bitmap* out = nullptr;
-    IWICImagingFactory* f = gfx::Wic();
-    IWICStream* st = nullptr;
-    IWICBitmapDecoder* dec = nullptr;
-    IWICBitmapFrameDecode* fr = nullptr;
-    IWICFormatConverter* cv = nullptr;
-    if (f && SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromMemory((BYTE*)png.data(), (DWORD)png.size())) &&
-        SUCCEEDED(f->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && SUCCEEDED(dec->GetFrame(0, &fr)) &&
-        SUCCEEDED(f->CreateFormatConverter(&cv)) &&
-        SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
-        g.rt()->CreateBitmapFromWicBitmap(cv, nullptr, &out);
-    if (cv) cv->Release();
-    if (fr) fr->Release();
-    if (dec) dec->Release();
-    if (st) st->Release();
+    int w = 0, h = 0;
+    std::vector<BYTE> px;
+    if (imageout::Decode(png, w, h, px))
+        g.rt()->CreateBitmap(D2D1::SizeU((UINT32)w, (UINT32)h), px.data(), (UINT32)w * 4, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &out);
     bmp_[id] = out;
     return out;
 }

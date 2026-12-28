@@ -107,8 +107,8 @@ void AddCanvasSteps() {
         int total = 0, placeless = 0;   // (what has no drawing of its own is never left out)
         app().doc.Walk([&](Node* n) { if (n->level == Level::Component && c.NodeBounds(n).Empty()) ++placeless; });
         app().doc.Walk([&](Node* n) { if (n->level == Level::Component && n->shape) ++total; });
-        Check(there <= 1 + placeless && Reddish(px) && atHome > there * 10 && atHome < total, "Unlimited canvas, only drawing what's near the view",
-              "home " + std::to_string(atHome) + " of " + std::to_string(total) + ", far " + std::to_string(there));
+        Check(there <= 1 + placeless && Reddish(px) && atHome - placeless > (there - placeless) * 10 && atHome < total, "Unlimited canvas, only drawing what's near the view",
+              "nothing of their own " + std::to_string(placeless) + ", home " + std::to_string(atHome) + " of " + std::to_string(total) + ", far " + std::to_string(there));
         while (CountNodes() > n0 && app().hist.CanUndo()) app().Undo();
         c.ResetView();
     });
@@ -118,8 +118,16 @@ void AddCanvasSteps() {
         Node* hb = ByName("Health Bar");
         if (!hb || hb->shape->barPath.size() < 2) { Check(false, "Path guides", "no bar path"); return; }
         Vec2 a = hb->shape->barPath.front(), b = hb->shape->barPath.back();
-        (void)a; (void)b;
-        Vec2 mid = hb->shape->barPath[hb->shape->barPath.size() * 3 / 4];   // on the line itself (a ring bar's box middle is the hole)
+        // on the line itself, and as far as can be from the handles that show once it is picked
+        const Rect box = hb->shape->Bounds();
+        Vec2 mid = a;
+        double clear = -1;
+        for (const Vec2& p : hb->shape->barPath) {
+            double d = std::min(Dist(p, a), Dist(p, b));
+            for (int i = 0; i < 9; ++i) d = std::min(d, Dist(p, { box.l + box.W() * (i % 3) / 2, box.t + box.H() * (i / 3) / 2 }));
+            for (const auto& q : hb->shape->points) d = std::min(d, Dist(p, q.p));
+            if (d > clear) { clear = d; mid = p; }
+        }
         ToolId keep = app().tool;
         app().tool = ToolId::Select;
         app().SelectNone();
@@ -135,6 +143,7 @@ void AddCanvasSteps() {
         COLORREF faint = yellowest();
         app().SetSelection({ ByName("Health Bar") });
         COLORREF bright = yellowest();
+        Shot("path_guide", c.hwnd());
         app().SelectNone();
         app().tool = keep;
         auto yellow = [](COLORREF k) { return (GetRValue(k) + GetGValue(k)) / 2 - GetBValue(k); };

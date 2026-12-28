@@ -45,7 +45,9 @@ void StructurePanel::BuildRows() {
     };
     for (auto& r : app().doc.roots) add(r.get(), 0);
     Rect L = ListRect();
-    double maxScroll = std::max(0.0, rows_.size() * rowH_ - L.H());
+    // (a free row at the end of a long list: dropping there = top level)
+    double maxScroll = std::max(0.0, (rows_.size() + 1) * rowH_ - L.H());
+    if (rows_.size() * rowH_ <= L.H()) maxScroll = 0;
     scroll_ = std::clamp(scroll_, 0.0, maxScroll);
     for (size_t i = 0; i < rows_.size(); ++i) {
         double y = L.t + i * rowH_ - scroll_;
@@ -145,6 +147,7 @@ void StructurePanel::Paint(Gfx& g, const Rect& content) {
     // Scroll bar
     double total = rows_.size() * rowH_;
     if (total > L.H()) {
+        total += rowH_;   // (the free one)
         double h = std::max(24.0, L.H() * L.H() / total);
         double y = L.t + (L.H() - h) * (scroll_ / (total - L.H()));
         g.FillRound({ L.r - 6, y, L.r - 2, y + h }, 2, t.border);
@@ -229,6 +232,7 @@ void StructurePanel::MouseDown(Vec2 p, int b, int mods) {
     BuildRows();
     Rect L = ListRect();
     double total = rows_.size() * rowH_;
+    if (total > L.H()) total += rowH_;
     if (b == 0 && total > L.H() && p.x >= L.r - 8 && L.Contains(p)) { scrollDrag_ = true; mouse_ = p; return; }
     int i = RowAt(p);
     if (i < 0) { if (b == 0) app().SelectNone(); return; }   // any empty spot of the panel
@@ -267,6 +271,7 @@ void StructurePanel::MouseMove(Vec2 p, int) {
     if (scrollDrag_) {
         Rect L = ListRect();
         double total = rows_.size() * rowH_;
+        if (total > L.H()) total += rowH_;
         scroll_ += (p.y - mouse_.y) * total / std::max(1.0, L.H());
         mouse_ = p;
         Invalidate();

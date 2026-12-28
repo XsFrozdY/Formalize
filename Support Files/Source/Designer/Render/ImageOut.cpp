@@ -1,6 +1,7 @@
 #include "Render/ImageOut.h"
 #include "Core/Trace.h"
 #include "Render/Gfx.h"
+#include "Render/Old/Pictures.h"
 #include "Render/SvgIcon.h"
 #include "Core/Paths.h"
 #include <cstring>
@@ -9,9 +10,8 @@ namespace fz::imageout {
 
 bool Render(int w, int h, const DrawFn& draw, std::vector<BYTE>& out) {
     FZ_TRACE();
-    if (!gfx::Wic() || w <= 0 || h <= 0) return false;
-    IWICBitmap* bmp = nullptr;
-    if (FAILED(gfx::Wic()->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp)) || !bmp) return false;
+    IWICBitmap* bmp = gfx::NewSheet(w, h);
+    if (!bmp) return false;
     ID2D1RenderTarget* rt = nullptr;
     gfx::Factory()->CreateWicBitmapRenderTarget(bmp, D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE), &rt);
     if (!rt) { bmp->Release(); return false; }
@@ -29,7 +29,13 @@ bool Render(int w, int h, const DrawFn& draw, std::vector<BYTE>& out) {
 bool EncodePng(int w, int h, const std::vector<BYTE>& bgra, std::vector<BYTE>& png) {
     FZ_TRACE();
     IWICImagingFactory* f = gfx::Wic();
-    if (!f) return false;
+    // PNG wants straight alpha: un-premultiply.
+    std::vector<BYTE> straight = bgra;
+    for (size_t i = 0; i + 3 < straight.size(); i += 4) {
+        BYTE a = straight[i + 3];
+        if (a && a < 255) for (int c = 0; c < 3; ++c) straight[i + c] = (BYTE)std::min(255, straight[i + c] * 255 / a);
+    }
+    if (!f) return old::WritePng(w, h, straight, png);
     IStream* st = nullptr;
     if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &st))) return false;
     IWICBitmapEncoder* enc = nullptr;
@@ -38,12 +44,6 @@ bool EncodePng(int w, int h, const std::vector<BYTE>& bgra, std::vector<BYTE>& p
     if (SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) && SUCCEEDED(enc->Initialize(st, WICBitmapEncoderNoCache)) &&
         SUCCEEDED(enc->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr))) {
         frame->SetSize(w, h);
-        // PNG wants straight alpha: un-premultiply.
-        std::vector<BYTE> straight = bgra;
-        for (size_t i = 0; i + 3 < straight.size(); i += 4) {
-            BYTE a = straight[i + 3];
-            if (a && a < 255) for (int c = 0; c < 3; ++c) straight[i + c] = (BYTE)std::min(255, straight[i + c] * 255 / a);
-        }
         WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
         frame->SetPixelFormat(&fmt);
         if (SUCCEEDED(frame->WritePixels(h, w * 4, (UINT)straight.size(), straight.data())) && SUCCEEDED(frame->Commit()) && SUCCEEDED(enc->Commit())) {
@@ -59,6 +59,32 @@ bool EncodePng(int w, int h, const std::vector<BYTE>& bgra, std::vector<BYTE>& p
     SafeRelease(frame);
     SafeRelease(enc);
     st->Release();
+    return ok;
+}
+
+bool Decode(const std::string& file, int& w, int& h, std::vector<BYTE>& bgra) {
+    FZ_TRACE();
+    IWICImagingFactory* f = gfx::Wic();
+    if (!f) return old::ReadPicture(file, w, h, bgra);
+    IWICStream* st = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* fr = nullptr;
+    IWICFormatConverter* cv = nullptr;
+    UINT x = 0, y = 0;
+    bool ok = SUCCEEDED(f->CreateStream(&st)) && SUCCEEDED(st->InitializeFromMemory((BYTE*)const_cast<char*>(file.data()), (DWORD)file.size())) &&
+        SUCCEEDED(f->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && SUCCEEDED(dec->GetFrame(0, &fr)) &&
+        SUCCEEDED(f->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+        SUCCEEDED(cv->GetSize(&x, &y)) && x && y;
+    if (ok) {
+        w = (int)x; h = (int)y;
+        bgra.resize((size_t)x * y * 4);
+        ok = SUCCEEDED(cv->CopyPixels(nullptr, x * 4, (UINT)bgra.size(), bgra.data()));
+    }
+    SafeRelease(cv);
+    SafeRelease(fr);
+    SafeRelease(dec);
+    SafeRelease(st);
     return ok;
 }
 

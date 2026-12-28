@@ -21,6 +21,29 @@ std::string Response::Header(const std::string& lowerName) const {
 }
 
 namespace {
+// Windows 7 and 8 know TLS 1.2 but don't use it unless told to; from 8.1 on Windows picks the best itself.
+int WindowsVersion() {   // 502: XP (64-bit), 600: Vista, 601: 7, 602: 8, 603: 8.1, 1000: 10 and 11
+    FZ_TRACE();
+    using Get = LONG(WINAPI*)(OSVERSIONINFOW*);
+    const Get get = (Get)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    OSVERSIONINFOW v{};
+    v.dwOSVersionInfoSize = sizeof v;
+    return !get || get(&v) ? 1000 : (int)(v.dwMajorVersion * 100 + v.dwMinorVersion);
+}
+void Newest(HINTERNET session) {
+    FZ_TRACE();
+    if (WindowsVersion() >= 603) return;
+    DWORD use = 0x80 | 0x200 | 0x800;   // (1.0, 1.1, 1.2)
+    WinHttpSetOption(session, WINHTTP_OPTION_SECURE_PROTOCOLS, &use, sizeof use);
+}
+HINTERNET Session() {
+    FZ_TRACE();
+    HINTERNET s = WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!s) s = WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);   // (before 8.1)
+    if (s) Newest(s);
+    return s;
+}
+
 
 struct Handle {
     HINTERNET h = nullptr;
@@ -42,6 +65,8 @@ std::string LastError(const char* what) {
     case ERROR_WINHTTP_OPERATION_CANCELLED: why = "cancelled"; break;
     default: why = "error " + std::to_string(e); break;
     }
+    if ((e == ERROR_WINHTTP_SECURE_FAILURE || e == ERROR_WINHTTP_CONNECTION_ERROR) && WindowsVersion() < 601)
+        why += " - Windows XP and Vista don't have the encryption (TLS 1.2) that GitHub and the store ask for; everything on this PC works without it";
     return std::string(what) + ": " + why;
 }
 
@@ -120,8 +145,7 @@ Response Once(const Request& r, bool byRealTime = false) {
         out.error = "not a web address: " + r.url;
         return out;
     }
-    Handle session(WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
-    if (!session.h) session.h = WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    Handle session(Session());
     if (!session.h) { out.error = LastError("network"); return out; }
     WinHttpSetTimeouts(session.h, 10000, 10000, 15000, 30000);
     Handle conn(WinHttpConnect(session.h, host, uc.nPort, 0));
@@ -228,7 +252,7 @@ Response Once(const Request& r, bool byRealTime = false) {
 
 bool CertificateGood(const std::string& host, long long utc) {
     FZ_TRACE();
-    Handle session(WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    Handle session(Session());
     if (!session.h) return false;
     WinHttpSetTimeouts(session.h, 10000, 10000, 15000, 15000);
     Handle conn(WinHttpConnect(session.h, Widen(host).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));

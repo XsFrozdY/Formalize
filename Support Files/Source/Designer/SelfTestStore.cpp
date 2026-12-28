@@ -3,6 +3,7 @@
 #include "SelfTestKit.h"
 #include "Data/UploadRules.h"
 #include "App.h"
+#include "Core/Clock.h"
 #include "Core/Net.h"
 #include "Core/Paths.h"
 #include "Store/Meta.h"
@@ -717,8 +718,10 @@ void AddStoreSteps() {
         sp.search_ = L"'); DROP TABLE entries;-- <script>"; wait();
         bool inert = cards().empty() && sp.index_.size() == 3;
         sp.search_.clear();
+        clock::SetForTest(1798027200);   // (2026-12-23, the days of the entries above)
         sp.sort_ = "Top Week"; wait();
         bool week = cards().size() == 2;   // e2 was last updated in 2025
+        clock::SetForTest((long long)std::time(nullptr));
         sp.sort_ = "Recent";
         sp.OpenEntry("e3");
         wait();

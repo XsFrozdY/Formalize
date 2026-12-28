@@ -24,7 +24,8 @@ D2D1_PRIMITIVE_BLEND SetBlend(ID2D1RenderTarget* rt, D2D1_PRIMITIVE_BLEND mode);
 IDWriteFactory* Write();
 // Height of wrapped text at `width` (DIPs), without a window or render target.
 float MeasureTextHeight(const std::wstring& s, float width, float size, bool bold = false);
-IWICImagingFactory* Wic();
+IWICImagingFactory* Wic();       // (none on a Windows XP without it: see NewSheet, imageout::Decode)
+IWICBitmap* NewSheet(int w, int h);   // a picture to draw on (CreateWicBitmapRenderTarget)
 inline D2D1_COLOR_F C(Color c, float alphaMul = 1.f) { return D2D1::ColorF(c.r, c.g, c.b, c.a * alphaMul); }
 inline D2D1_RECT_F R(const Rect& r) { return D2D1::RectF((float)r.l, (float)r.t, (float)r.r, (float)r.b); }
 inline D2D1_POINT_2F P(Vec2 p) { return D2D1::Point2F((float)p.x, (float)p.y); }

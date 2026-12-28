@@ -521,7 +521,7 @@ public:
         UINT x = 0, y = 0;
         if (FAILED(w->GetSize(&x, &y)) || !x || !y) return E_FAIL;
         std::vector<BYTE> raw((size_t)x * y * 4);
-        const HRESULT r = w->CopyPixels(nullptr, x * 4, (UINT)raw.size(), raw.data());   // (everyone converts to 32 bit, colours times opacity, first)
+        const HRESULT r = w->CopyPixels(nullptr, x * 4, (UINT)raw.size(), raw.data());   // (everyone converts to four bytes a pixel, colours times opacity, first)
         return FAILED(r) ? r : CreateBitmap({ x, y }, raw.data(), x * 4, p, out);
     }
     HRESULT STDMETHODCALLTYPE CreateSharedBitmap(REFIID, void*, const D2D1_BITMAP_PROPERTIES*, ID2D1Bitmap**) override { return E_NOTIMPL; }

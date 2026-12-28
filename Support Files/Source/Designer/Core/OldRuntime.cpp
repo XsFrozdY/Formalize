@@ -4,19 +4,15 @@
 // matter what the computer speaks.
 //
 // As in OldWindows.cpp: nothing here may use what it stands in for, and no trace (it runs before the program does).
+#ifdef __MINGW32__   // (Visual C++ links its own C library in, for Windows 10 on)
 #include <windows.h>
 #include <cstdarg>
 #include <cstdint>
 
-#ifdef _WIN64
-#define FZ_C(name) #name
-#else
-#define FZ_C(name) "_" #name
-#endif
 // FZ_RUN(answer, name, (arguments)) { … }: the function and the entry a DLL's one would have
 #define FZ_RUN(ret, name, args)                                              \
-    extern "C" ret __cdecl fzc_##name args __asm__(FZ_C(name));              \
-    extern "C" void* const fzci_##name __asm__("__imp_" FZ_C(name));         \
+    extern "C" ret __cdecl fzc_##name args __asm__(#name);              \
+    extern "C" void* const fzci_##name __asm__("__imp_" #name);         \
     __attribute__((used)) void* const fzci_##name = (void*)&fzc_##name;      \
     extern "C" ret __cdecl fzc_##name args
 
@@ -109,7 +105,7 @@ template <class C> C* Said(const C* f, bool wideText, C* room, size_t size) {
         if (*f++ != '%') continue;
         if (*f == '%') { *o++ = *f++; continue; }
         while (*f == '-' || *f == '+' || *f == ' ' || *f == '#' || *f == '.' || *f == '*' || (*f >= '0' && *f <= '9')) *o++ = *f++;
-        if (*f == 'p') { add(sizeof(void*) == 8 ? "016I64X" : "08X"); ++f; continue; }
+        if (*f == 'p') { add("016I64X"); ++f; continue; }
         if (wideText && (*f == 's' || *f == 'c')) { add(*f == 's' ? "ls" : "lc"); ++f; continue; }
         if (wideText && (*f == 'S' || *f == 'C')) { add(*f == 'S' ? "hs" : "hc"); ++f; continue; }
         if (*f) *o++ = *f++;
@@ -327,7 +323,7 @@ FZ_RUN(int, __stdio_common_vsscanf, (unsigned long long, const char* s, size_t n
 }
 FZ_RUN(int, __stdio_common_vfscanf, (unsigned long long, File* from, const char* f, Locale, va_list a)) { return __mingw_vfscanf(from, f, a); }
 
-FZ_RUN(File*, __acrt_iob_func, (unsigned i)) { return fzm_iob + i * (sizeof(void*) == 8 ? 48u : 32u); }
+FZ_RUN(File*, __acrt_iob_func, (unsigned i)) { return fzm_iob + i * 48u; }
 FZ_RUN(int*, __p__fmode, ()) { return &fzm_fmode; }
 FZ_RUN(int*, __p__commode, ()) { return &fzm_commode; }
 FZ_RUN(int, _wfopen_s, (File** to, const wchar_t* name, const wchar_t* how)) { *to = fzm_wfopen(name, how); return *to ? 0 : *fzm_errno(); }
@@ -402,8 +398,8 @@ FZ_RUN(void, _set_app_type, (int t)) { fzm_set_app_type(t); }
 FZ_RUN(void*, _set_invalid_parameter_handler, (void*)) { return nullptr; }
 FZ_RUN(int, _crt_atexit, (void(__cdecl* f)())) { return fzm_onexit((int(__cdecl*)())(void*)f) ? 0 : -1; }
 FZ_RUN(void, _register_thread_local_exe_atexit_callback, (ThreadEnd e)) { g_end = e; }
-extern "C" __attribute__((noreturn)) void __cdecl fzc_exit(int) __asm__(FZ_C(exit));
-extern "C" void* const fzci_exit __asm__("__imp_" FZ_C(exit));
+extern "C" __attribute__((noreturn)) void __cdecl fzc_exit(int) __asm__("exit");
+extern "C" void* const fzci_exit __asm__("__imp_" "exit");
 __attribute__((used)) void* const fzci_exit = (void*)&fzc_exit;
 extern "C" void __cdecl fzc_exit(int code) { End(); fzm_exit(code); }
 FZ_RUN(void, _cexit, ()) { End(); fzm_cexit(); }
@@ -419,3 +415,4 @@ FZ_RUN(int, strerror_s, (char* to, size_t size, int e)) {
     to[i] = 0;
     return 0;
 }
+#endif

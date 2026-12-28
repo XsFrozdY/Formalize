@@ -124,7 +124,7 @@ Sheet* SheetOf(int w, int h) {
     }
     Sheet s;
     s.w = w; s.h = h;
-    if (!gfx::Wic() || FAILED(gfx::Wic()->CreateBitmap((UINT)w, (UINT)h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &s.bmp))) return nullptr;
+    if (!(s.bmp = gfx::NewSheet(w, h))) return nullptr;
     const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
     if (FAILED(gfx::Factory()->CreateWicBitmapRenderTarget(s.bmp, props, &s.rt))) { SafeRelease(s.bmp); return nullptr; }
     KeepRamps(s.rt);

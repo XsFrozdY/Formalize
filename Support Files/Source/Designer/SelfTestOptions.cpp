@@ -117,17 +117,23 @@ void AddOptionsSteps() {
         Rect bb = Bounds(back);
         // A point inside Back but away from the Health Bar.
         Vec2 at{ bb.l + 4, bb.t + 4 };
-        at = On(back);   // a spot that nothing covers
+        // (a full frame hardly shows its plate: its other parts are away for as long as this takes)
+        std::vector<Node*> away;
+        for (auto& q : bar->parent->children) if (q.get() != bar && q.get() != back && q->visible) { q->visible = false; away.push_back(q.get()); }
+        at = On(back, bar);   // a spot that nothing covers
         if (c.ComponentAt(at) != back) { Check(false, "the plate spot shows the Back"); }
         app().SetSelection({ bar });
         app().opt.solo = false;
         COLORREF shown = PixelAt(c, W(at.x, at.y));
+        const Vec2 seen = W(at.x, at.y);
+        Shot("solo_off");
         app().opt.solo = true;
         COLORREF hidden = PixelAt(c, W(at.x, at.y));
         app().opt.solo = false;
         COLORREF again = PixelAt(c, W(at.x, at.y));
+        for (Node* q : away) q->visible = true;
         char d[96];
-        snprintf(d, sizeof d, "%06lX / %06lX / %06lX", (unsigned long)shown, (unsigned long)hidden, (unsigned long)again);
+        snprintf(d, sizeof d, "at %d,%d (on the canvas %d,%d): %06lX / %06lX / %06lX", (int)at.x, (int)at.y, (int)seen.x, (int)seen.y, (unsigned long)shown, (unsigned long)hidden, (unsigned long)again);
         Check(shown != hidden && shown == again, "Hide others while editing: the rest of the Widget isn't drawn", d);
         app().opt = keep;
     });

@@ -86,7 +86,7 @@ Node* ByName(const std::string& name);
 // The design the tests run on is a preset (Build/quick.sh: the heaviest one measured). In every preset the player's own
 // frame comes first, so ByName("Health Bar") is that frame's.
 Node* Plate();                     // the picture behind the player's frame
-Vec2 On(Node* n);                  // a spot of it that nothing covers (world)
+Vec2 On(Node* n, Node* picked = nullptr);   // a spot of it that nothing covers (world), nor the handles of what is picked
 bool Free(double w, double h, Vec2& at);   // a place of this size with nothing on it, the nearest to the middle of the page (its top left)
 inline Vec2 OnBar() { return On(ByName("Health Bar")); }
 void Mouse(Panel& p, UINT msg, Vec2 dip, WPARAM keys = 0);

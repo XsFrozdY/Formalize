@@ -91,31 +91,41 @@ Node* Plate() {
     return best;
 }
 
-Vec2 On(Node* n) {
+Vec2 On(Node* n, Node* picked) {
     FZ_TRACE();
     if (!n || !n->shape) return { -1, -1 };
     const Rect b = Bounds(n);
     const CanvasPanel& c = S.win->canvas;
     // the widest free stretch of a row: a drag from its middle stays clear of what lies beside it. Not where a handle
     // is once the thing is picked (its points, path ends, corners, sides and middle), unless there is nowhere else.
-    std::vector<Vec2> handles = { b.Center() };
-    for (int i = 0; i < 9; ++i) if (i != 4) handles.push_back({ b.l + b.W() * (i % 3) / 2, b.t + b.H() * (i / 3) / 2 });
+    std::vector<Vec2> handles;
+    for (const Node* q : { n, picked }) if (q) { const Rect k = Bounds(const_cast<Node*>(q)); for (int i = 0; i < 9; ++i) handles.push_back({ k.l + k.W() * (i % 3) / 2, k.t + k.H() * (i / 3) / 2 }); }
     for (const auto& p : n->shape->points) handles.push_back(p.p);
     if (!n->shape->barPath.empty()) { handles.push_back(n->shape->barPath.front()); handles.push_back(n->shape->barPath.back()); }
+    // sure: really inside its shape (a click also takes what is 4 px away), and a pixel to any side still is
+    const auto sure = [&](Vec2 p, double px) {
+        for (int i = 0; i < 8; ++i) if (c.ComponentAt({ p.x + px / c.zoom * std::cos(i * 0.7853981634), p.y + px / c.zoom * std::sin(i * 0.7853981634) }) != n) return false;
+        return true;
+    };
     const auto onHandle = [&](Vec2 p) { for (const Vec2& h : handles) if (Dist(h, p) * c.zoom < 9) return true; return false; };
-    Vec2 at = b.Center();
-    double widest = 0;
-    for (const bool clear : { true, false }) { if (widest > 0) break; for (int y = 1; y < 24; ++y) {
+    struct Row { double from, to, y; };
+    std::vector<Row> rows;
+    for (int y = 1; y < 24; ++y) {
         const double wy = b.t + b.H() * y / 24;
         double from = -1;
         for (int x = 0; x <= 60; ++x) {
             const double wx = b.l + b.W() * x / 60;
             const bool on = x < 60 && c.ComponentAt({ wx, wy }) == n;
             if (on && from < 0) from = wx;
-            if (!on && from >= 0) { const Vec2 mid{ (from + wx) / 2 - b.W() / 120, wy }; if (wx - from > widest && !(clear && onHandle(mid))) { widest = wx - from; at = mid; } from = -1; }
+            if (!on && from >= 0) { rows.push_back({ from, wx - b.W() / 60, wy }); from = -1; }
         }
-    } }
-    return at;
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& p, const Row& q) { return p.to - p.from > q.to - q.from; });
+    for (const double clear : { 5.0, 1.5 }) for (const Row& r : rows) for (const double k : { 0.5, 0.35, 0.65, 0.2, 0.8 }) {
+        const Vec2 p{ r.from + (r.to - r.from) * k, r.y };
+        if (!onHandle(p) && sure(p, clear)) return p;
+    }
+    return rows.empty() ? b.Center() : Vec2{ (rows[0].from + rows[0].to) / 2, rows[0].y };
 }
 
 // Room where the preset has nothing.
@@ -670,6 +680,7 @@ void Start(MainWindow& win, const std::wstring& folder) {
     FZ_TRACE();
     S.win = &win;
     S.folder = folder;
+    DisableProcessWindowsGhosting();   // (some steps are busy for seconds: Windows would put a stand-in in the window's place)
     S.project = app().filePath;
     if (Node* bar = ByName("Health Bar")) S.barId = bar->id;
     S.items = CountNodes();

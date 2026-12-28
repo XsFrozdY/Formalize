@@ -8,7 +8,9 @@
 #include <cmath>
 #include <commctrl.h>
 #include <shobjidl.h>
+#include <commdlg.h>
 #include <dwmapi.h>
+#include <shlobj.h>
 #include <vector>
 
 namespace fz::dialogs {
@@ -240,13 +242,47 @@ std::wstring AskText(HWND owner, const std::wstring& title, const std::wstring& 
 
 // -------------------------------------------------------------- file dialogs
 
+// Windows XP's own ones: it hasn't got the newer
+static std::wstring OldFileDialog(HWND owner, bool save, const std::wstring& folder, const std::wstring& name,
+                                  const wchar_t* filterName, const wchar_t* filterSpec, bool pickFolder, const std::wstring& title) {
+    FZ_TRACE();
+    wchar_t path[MAX_PATH * 4] = {};
+    if (pickFolder) {
+        BROWSEINFOW b{};
+        b.hwndOwner = owner;
+        b.pszDisplayName = path;
+        b.lpszTitle = title.c_str();
+        b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        b.lParam = (LPARAM)folder.c_str();
+        b.lpfn = [](HWND w, UINT msg, LPARAM, LPARAM start) -> int { if (msg == BFFM_INITIALIZED && *(const wchar_t*)start) SendMessageW(w, BFFM_SETSELECTIONW, TRUE, start); return 0; };
+        const LPITEMIDLIST id = SHBrowseForFolderW(&b);
+        path[0] = 0;
+        const bool ok = id && SHGetPathFromIDListW(id, path);
+        if (id) CoTaskMemFree(id);
+        return ok ? path : L"";
+    }
+    std::wstring filter = std::wstring(filterName) + L'\0' + filterSpec + L'\0' + L"All files" + L'\0' + L"*.*" + L'\0';
+    lstrcpynW(path, name.c_str(), MAX_PATH);
+    OPENFILENAMEW o{};
+    o.lStructSize = sizeof o;
+    o.hwndOwner = owner;
+    o.lpstrFilter = filter.c_str();
+    o.lpstrFile = path;
+    o.nMaxFile = MAX_PATH * 4;
+    o.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
+    o.lpstrTitle = title.empty() ? nullptr : title.c_str();
+    o.lpstrDefExt = L"fpf";
+    o.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    return (save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o)) ? path : L"";
+}
+
 static std::wstring RunFileDialog(HWND owner, bool save, const std::wstring& folder, const std::wstring& name,
                                   const wchar_t* filterName, const wchar_t* filterSpec, bool pickFolder, const std::wstring& title) {
     FZ_TRACE();
     IFileDialog* d = nullptr;
     if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                 save ? IID_IFileSaveDialog : IID_IFileOpenDialog, (void**)&d)))
-        return L"";
+        return OldFileDialog(owner, save, folder, name, filterName, filterSpec, pickFolder, title);
     DWORD opts = 0;
     d->GetOptions(&opts);
     opts |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;

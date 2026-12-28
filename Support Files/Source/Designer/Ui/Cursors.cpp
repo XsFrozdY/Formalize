@@ -158,9 +158,7 @@ HCURSOR Build(CursorKind k) {
     float s = GetDeviceCaps(screen, LOGPIXELSX) / 96.f;
     ReleaseDC(nullptr, screen);
     int size = (int)(24 * s + 0.5f);
-    if (!gfx::Wic()) return LoadCursorW(nullptr, IDC_ARROW);
-    IWICBitmap* bmp = nullptr;
-    gfx::Wic()->CreateBitmap(size, size, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp);
+    IWICBitmap* bmp = gfx::NewSheet(size, size);
     if (!bmp) return LoadCursorW(nullptr, IDC_ARROW);
     ID2D1RenderTarget* rt = nullptr;
     gfx::Factory()->CreateWicBitmapRenderTarget(bmp, D2D1::RenderTargetProperties(), &rt);

@@ -109,16 +109,25 @@ void AddTreeSteps() {
         const std::string frameName = frame->name, homeName = frame->parent->name;   // undo rebuilds the nodes: never read `frame` after one
         // a preset has far more rows than fit: only the player's frame stays unfolded, the target goes to the top
         app().doc.Walk([&](Node* n) { n->folded = !n->children.empty() && n != frame && !n->IsAncestorOf(frame); });
-        app().doc.Create(Level::Widget, app().doc.roots[0].get(), 0, "Drop Target");
+        // (right above the frame, so both show at once)
+        int place = 0;
+        for (size_t i = 0; i < frame->parent->children.size(); ++i) if (frame->parent->children[i].get() == frame) place = (int)i;
+        app().doc.Create(Level::Widget, frame->parent, place, "Drop Target");
+        // (its row may be so far down that both don't show at once: to the top of its frame)
+        for (size_t i = 0; i < frame->children.size(); ++i)
+            if (frame->children[i]->name == "Health Bar") { std::rotate(frame->children.begin(), frame->children.begin() + (ptrdiff_t)i, frame->children.begin() + (ptrdiff_t)i + 1); break; }
         app().Changed("Drop test");
         Node* bar = ByName("Health Bar");
         bar->stack = 2;
         app().Changed("Stack");
+        app().Select(ByName("Health Bar"));   // (scrolls to it)
+        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         // Lower part of a row = inside it.
         DragRow(t, "Health Bar", RowPoint(t, "Drop Target", 0.75));
         Node* hb = ByName("Health Bar");
         bool inside = hb && hb->parent && hb->parent->name == "Drop Target";
         bool stackKept = hb && hb->stack == 2;
+        const std::string where = hb && hb->parent ? hb->parent->name : "nothing";
         std::string undoLabel = app().hist.UndoLabel();
         app().Undo();
         hb = ByName("Health Bar");
@@ -135,17 +144,23 @@ void AddTreeSteps() {
         bool notInside = f2 && f2->parent && f2->parent->name == homeName;
         // Below the last row = top level (a container).
         app().doc.Walk([&](Node* n) { n->folded = n->level != Level::UI && !n->children.empty(); });
+        // (more rows than fit: the target becomes the last of its container, and the list is scrolled to its end)
+        if (Node* d = ByName("Drop Target"); d && d->parent)
+            for (size_t i = 0; i < d->parent->children.size(); ++i)
+                if (d->parent->children[i].get() == d) { std::rotate(d->parent->children.begin() + (ptrdiff_t)i, d->parent->children.begin() + (ptrdiff_t)i + 1, d->parent->children.end()); break; }
         Rect L = SelfTestAccess::TreeList(t);
-        Rect lastRow; int ld = 0;
-        size_t rows = SelfTestAccess::RowCount(t);
-        (void)rows;
+        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        POINT sp{ (LONG)((L.l + 40) * t.Scale()), (LONG)((L.t + 40) * t.Scale()) };
+        ClientToScreen(t.hwnd(), &sp);
+        for (int i = 0; i < 20; ++i) SendMessageW(t.hwnd(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)-2400), MAKELPARAM(sp.x, sp.y));
+        RedrawWindow(t.hwnd(), nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        Shot("tree_end");
         double below = L.b - 6;
         DragRow(t, "Drop Target", { L.l + 60, below });
         Node* dt = ByName("Drop Target");
         bool top = dt && dt->parent == nullptr;
-        (void)lastRow; (void)ld;
         Check(inside && undone, "Structure: drag a row onto the lower part of another = inside it; one undo step",
-              std::string(inside ? "" : "not inside ") + (undone ? "" : "not undone") + " [undo: " + undoLabel + ", then in " + afterUndo + "]");
+              std::string(inside ? "" : "not inside but in " + where + ", target at " + std::to_string((int)RowPoint(t, "Drop Target", 0.75).y) + ", bar at " + std::to_string((int)RowPoint(t, "Health Bar", 0.5).y) + " ") + (undone ? "" : "not undone") + " [undo: " + undoLabel + ", then in " + afterUndo + "]");
         Check(stackKept, "Structure: moving never changes the Stack level");
         Check(cancelled, "Structure: Esc cancels a drag");
         Check(notInside, "Structure: nothing can go inside itself");

@@ -2,6 +2,7 @@
 #include "Core/Trace.h"
 #include "Render/FxRender.h"
 #include "Render/Old/Draw.h"
+#include "Render/Old/Pictures.h"
 #include "Render/Old/Words.h"
 #include "Render/SvgIcon.h"
 #include <algorithm>
@@ -99,8 +100,8 @@ D2D1_PRIMITIVE_BLEND gfx::SetBlend(ID2D1RenderTarget* rt, D2D1_PRIMITIVE_BLEND m
 
 bool gfx::Init() {
     FZ_TRACE();
-    if (!Begin()) { g_d2d = old::NewDrawing(); g_dw = old::NewWords(); }
-    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
+    if (Begin()) CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
+    else { g_d2d = old::NewDrawing(); g_dw = old::NewWords(); }
     float dashes[] = { 4.f, 3.f };
     g_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
                                                          D2D1_LINE_JOIN_MITER, 10.f, D2D1_DASH_STYLE_CUSTOM, 0.f),
@@ -128,6 +129,11 @@ void gfx::Shutdown() {
 ID2D1Factory* gfx::Factory() { return g_d2d; }
 IDWriteFactory* gfx::Write() { return g_dw; }
 IWICImagingFactory* gfx::Wic() { return g_wic; }
+IWICBitmap* gfx::NewSheet(int w, int h) {
+    if (!g_wic) return old::NewSheet(w, h);
+    IWICBitmap* b = nullptr;
+    return w > 0 && h > 0 && SUCCEEDED(g_wic->CreateBitmap((UINT)w, (UINT)h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &b)) ? b : nullptr;
+}
 ID2D1StrokeStyle* Gfx::Dashed() { return g_dashed; }
 ID2D1StrokeStyle* Gfx::RoundCaps() { return g_round; }
 

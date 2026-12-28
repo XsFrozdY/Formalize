@@ -127,6 +127,7 @@ void AddTimelineSteps();  // SelfTestTimeline.cpp
 void AddLiveSteps();      // SelfTestLive.cpp
 void AddStoreSteps();     // SelfTestStore.cpp
 void AddTalkSteps();      // SelfTestTalk.cpp
+void AddClockSteps();     // SelfTestClock.cpp
 void AddAdditionSteps();  // SelfTestAddition.cpp
 void AddProofSteps();     // SelfTestProof.cpp
 void AddFxGameSteps();    // SelfTestFxGame.cpp

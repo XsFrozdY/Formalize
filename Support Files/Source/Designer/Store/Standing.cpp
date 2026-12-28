@@ -58,6 +58,8 @@ std::string RightOf(const std::string& kind, const std::map<std::string, std::st
     return type == "request" || type == "cant" ? "requesting" : type == "message" ? "messaging" : "reporting";
 }
 
+bool InForce(const Json& ban, const std::string& now) { FZ_TRACE(); return Running(ban, Seconds(now)); }
+
 std::vector<std::string> Restricted(const Json& bans, const std::string& login, const std::string& now) {
     FZ_TRACE();
     std::vector<std::string> out;

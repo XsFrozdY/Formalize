@@ -21,6 +21,8 @@ std::string RightName(const std::string& id);
 // The right an action needs, "" when everybody may.
 std::string RightOf(const std::string& kind, const std::map<std::string, std::string>& fields);
 // What is taken from somebody right now (bans: Admin/bans.json, or the public store/bans.json).
+// `now` always from GitHub (Core/Clock.h; the store's own runs: the issue's time). "" = not known: nothing has ended then.
+bool InForce(const Json& ban, const std::string& now);   // ends at the very second of "until"
 std::vector<std::string> Restricted(const Json& bans, const std::string& login, const std::string& nowUtc);
 
 long long Seconds(const std::string& utc);               // "YYYY-MM-DDTHH:MM:SSZ"; -1 when it isn't one

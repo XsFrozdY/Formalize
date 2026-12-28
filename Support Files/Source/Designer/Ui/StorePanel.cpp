@@ -1,5 +1,6 @@
 // The store window (see StorePanel.h).
 
+#include "Core/Clock.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -36,6 +37,7 @@ void StorePanel::Open(HWND owner) {
     }
     ShowWindow(hwnd(), SW_SHOW);
     SetForegroundWindow(hwnd());
+    clock::Keep();
     if (posts_.empty()) posts_ = store::pages::ShippedPosts();
     if (index_.empty()) Reload();
     if (!store::SignedInAs().empty()) LoadAccount();   // (what may be done, the badge, the Inbox's star)
@@ -43,6 +45,7 @@ void StorePanel::Open(HWND owner) {
         Visited({}, NowIso().substr(0, 10));
     }
     SetTimer(hwnd(), kSendTimer, 60000, nullptr);
+    SetTimer(hwnd(), kClockTimer, 1000, nullptr);
     SendWaiting(false);
 }
 
@@ -296,6 +299,7 @@ void StorePanel::PaintTop(Gfx& g, const Rect& r) {
         right(Widen(me), [this] { Go(Page::Account); }, page_ == Page::Account);
     }
     right(L"My Stuff", [this] { Go(Page::MyStuff); }, page_ == Page::MyStuff);
+    clock_.Paint(*this, g, { rx - 240, r.t + 8, rx - 4, r.b - 8 }, me, me_.Get("profile").Get("country").Str());
 }
 
 void StorePanel::MouseWheel(Vec2, int delta, int) {
@@ -309,6 +313,7 @@ LRESULT StorePanel::Message(UINT m, WPARAM wp, LPARAM lp, bool& handled) {
     if (m == WM_XBUTTONDOWN || m == WM_XBUTTONDBLCLK) { Step(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? -1 : 1); handled = true; return TRUE; }
     if (m == WM_XBUTTONUP) { handled = true; return TRUE; }
     if (m == WM_SYSKEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT)) { Step(wp == VK_LEFT ? -1 : 1); handled = true; return 0; }
+    if (m == WM_TIMER && wp == kClockTimer) { if (IsWindowVisible(hwnd()) && clock_.Tick()) Invalidate(); handled = true; return 0; }
     if (m == WM_TIMER && wp == kSendTimer) { SendWaiting(false); handled = true; return 0; }
     if (m == kWmStore) { store::pages::Pump(); Invalidate(); handled = true; return 0; }
     if (m == WM_CLOSE) { wheel_.Stop(*this); ShowWindow(hwnd(), SW_HIDE); handled = true; return 0; }   // kept for next time

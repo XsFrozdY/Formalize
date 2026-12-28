@@ -1,4 +1,5 @@
 // The Store window: your own account.
+#include "Core/Clock.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -121,7 +122,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
         g.Text(L"Formalize only keeps your GitHub login name; never your e-mail address.", { b.l, by, b.r, by + 20 }, 11.f, t.muted);
         by += 30;
         const Json& myBan = bans_.Get("logins").Get(me);
-        if (myBan.IsObject()) {
+        if (myBan.IsObject() && store::standing::InForce(myBan, clock::Utc())) {
             std::wstring until = myBan.Get("until").Str().empty() ? L"for good" : L"until " + When(myBan.Get("until").Str());
             g.Text(L"\u26A0 Your account is banned " + until + L": no likes, comments, reports or uploads.", { b.l, by, b.r, by + 20 }, 12.f, t.danger, Align::Left, true);
             by += 26;
@@ -133,7 +134,7 @@ void StorePanel::PaintAccount(Gfx& g, Rect r) {
             else g.Text(L"This ban can't be appealed.", { b.l, by, b.r, by + 20 }, 12.f, t.muted);
             by += 34;
         }
-        if (const auto taken = store::standing::Restricted(bans_, me, NowIso()); !taken.empty()) {
+        if (const auto taken = store::standing::Restricted(bans_, me, clock::Utc()); !taken.empty()) {
             const std::string until = bans_.Get("restricted").Get(me).Get("until").Str();
             std::wstring what;
             for (auto& x : taken) what += (what.empty() ? L"" : L", ") + Widen(store::standing::RightName(x));
@@ -224,6 +225,7 @@ void StorePanel::LoadAccount() {
         bans_ = bans->IsObject() ? *bans : Json::Object();
         myBannedEntries_ = *banned;
         profileDraft_.clear();
+        clock_.AskOnce(*this, me, me_.Get("profile").Get("country").Str());
         Visited(store::pages::OpenedAgain(me, store::standing::FromJson(me_.Get("progress")).newsAll), "");
         Invalidate();
     });

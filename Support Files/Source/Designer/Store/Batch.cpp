@@ -1,4 +1,5 @@
 // The store's gate (see Batch.h).
+#include "Core/Clock.h"
 #include "Store/Batch.h"
 #include "Data/UploadRules.h"
 #include "Core/Json.h"
@@ -67,7 +68,7 @@ struct State {
     std::set<std::string> trusted;                      // Designer IDs whose uploads carry the badge
     std::set<std::string> nonces, malicious, removed;   // removed: content the Formalize Manager took out
     std::string now;
-    long long nowS = 0;
+    long long nowS = 0, atS = 0;                        // the run; when the request in hand was opened (bans are judged by that)
     bool storeChanged = false, adminChanged = false;
     std::string newNonces, review, log;
     bool trusting = false;   // this upload comes from a trusted Designer
@@ -82,7 +83,7 @@ const Json* Banned(const State& s, const char* list, const std::string& who) {
     const Json& b = s.bans.Get(list).Get(who);
     if (!b.IsObject()) return nullptr;
     std::string until = b.Get("until").Str();
-    if (!until.empty() && Seconds(until) >= 0 && Seconds(until) <= s.nowS) return nullptr;   // a temporary ban that ended
+    if (!until.empty() && Seconds(until) >= 0 && Seconds(until) <= s.atS) return nullptr;   // a temporary ban that ended
     return &b;
 }
 
@@ -510,6 +511,9 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     auto reject = [&](const std::string& why, const char* label = "rejected") { o.comment = "Not accepted: " + why; o.label = label; return o; };
     Action a;
     std::string err;
+    // Bans are judged by when GitHub says it was sent: waiting in line helps nobody, and neither does a changed clock.
+    struct At { State& s; ~At() { s.atS = s.nowS; } } at{ s };
+    if (const long long c = Seconds(is.created); c >= 0) s.atS = std::min(c, s.nowS);
     if (is.login.empty()) return reject("no GitHub account");
     if (!ParseAndVerify(is.body, a, err)) return reject(err);
     // The Designer ID and the GitHub account are linked: a ban on one bans the other.
@@ -579,7 +583,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     if (mustRename && a.kind != "appeal") return reject("the store's admin asks you to change your name first (Account page)");
     // what was taken from them (one right or several, without a ban)
     if (const std::string right = standing::RightOf(a.kind, a.fields); !right.empty()) {
-        const auto taken = standing::Restricted(s.bans, is.login, s.now);
+        const auto taken = standing::Restricted(s.bans, is.login, clock::Iso(s.atS));
         const std::string until = s.bans.Get("restricted").Get(is.login).Get("until").Str();
         if (std::find(taken.begin(), taken.end(), right) != taken.end())
             return reject(standing::RightName(right) + " is restricted for you" + (until.empty() ? std::string(" (you may appeal)") : " until " + until.substr(0, 16)), "restricted");
@@ -602,7 +606,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     if (a.kind == "visit") {
         // a day in the store, and the News posts opened since the last one
         Json& p = Sub(s.people, is.login);
-        const std::string signedOn = a.timestamp.substr(0, 10), day = F("day");
+        const std::string signedOn = (is.created.empty() ? a.timestamp : is.created).substr(0, 10), day = F("day");   // (days in a row can't be made up with the PC's clock)
         if (!day.empty()) standing::Visit(p, day == signedOn || Seconds(day + "T00:00:00Z") == Seconds(signedOn + "T00:00:00Z") - 86400 ? day : signedOn);
         const Json posts = ReadJson(s.store / ".." / "posts" / "index.json", Json::Object());
         std::vector<std::string> read;
@@ -615,7 +619,7 @@ Outcome Handle(State& s, const upload::Policy& policy, const Issue& is) {
     }
     if (a.kind == "appeal") {
         const Json* b = !F("entry").empty() ? Banned(s, "entries", F("entry")) : bl ? bl : bi;
-        if (!b && F("entry").empty() && !standing::Restricted(s.bans, is.login, s.now).empty()) b = &s.bans.Get("restricted").Get(is.login);
+        if (!b && F("entry").empty() && !standing::Restricted(s.bans, is.login, clock::Iso(s.atS)).empty()) b = &s.bans.Get("restricted").Get(is.login);
         if (!b) return reject("there is no ban to appeal");
         if (!F("entry").empty()) { Json m = Meta(s, F("entry")); if (!m.IsObject() || m.Get("login").Str() != is.login) return reject("only the uploader can appeal for an entry"); }
         // a full "Ban" and temporary bans can't be appealed
@@ -975,7 +979,7 @@ void LoadState(State& s, const std::string& storeDir, const std::string& adminDi
     s.store = fs::u8path(storeDir);
     s.admin = fs::u8path(adminDir);
     s.now = now;
-    s.nowS = Seconds(now);
+    s.nowS = s.atS = Seconds(now);
     s.parts = ReadJson(s.store / "parts.json", Json::Object());
     s.keys = ReadJson(s.store / "keys.json", Json::Object());
     s.bans = ReadJson(s.admin / "bans.json", Json::Object());
@@ -1163,6 +1167,7 @@ int RunBatchCli(const std::vector<std::string>& args, std::string& log) {
         is.body = i.Get("body").Str();
         is.gistOwner = i.Get("gist_owner").Str();
         is.packageBase64 = i.Get("package_b64").Str();
+        is.created = i.Get("created").Str();
         issues.push_back(is);
     }
     std::time_t t = std::time(nullptr);

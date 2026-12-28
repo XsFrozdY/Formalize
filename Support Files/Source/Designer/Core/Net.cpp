@@ -3,7 +3,9 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
+#include <wincrypt.h>
 #include "Core/Net.h"
+#include "Core/Clock.h"
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include <algorithm>
@@ -43,8 +45,67 @@ std::string LastError(const char* what) {
     return std::string(what) + ": " + why;
 }
 
+// Whether the certificate of an open connection is good for `host` at that time (seconds since 1970, UTC).
+bool GoodAt(HINTERNET req, const std::wstring& host, long long utc) {
+    FZ_TRACE();
+    PCCERT_CONTEXT cert = nullptr;
+    DWORD size = sizeof cert;
+    if (utc < 0 || !WinHttpQueryOption(req, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &cert, &size) || !cert) return false;
+    const unsigned long long ft = ((unsigned long long)utc + 11644473600ull) * 10000000ull;
+    FILETIME at{ (DWORD)ft, (DWORD)(ft >> 32) };
+    char usage[] = szOID_PKIX_KP_SERVER_AUTH;
+    LPSTR usages[] = { usage };
+    CERT_CHAIN_PARA para{};
+    para.cbSize = sizeof para;
+    para.RequestedUsage.dwType = USAGE_MATCH_TYPE_OR;
+    para.RequestedUsage.Usage.cUsageIdentifier = 1;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = usages;
+    PCCERT_CHAIN_CONTEXT chain = nullptr;
+    bool good = false;
+    if (CertGetCertificateChain(nullptr, cert, &at, cert->hCertStore, &para, 0, nullptr, &chain)) {
+        SSL_EXTRA_CERT_CHAIN_POLICY_PARA ssl{};
+        ssl.cbSize = sizeof ssl;
+        ssl.dwAuthType = AUTHTYPE_SERVER;
+        std::wstring name = host;
+        ssl.pwszServerName = name.data();
+        CERT_CHAIN_POLICY_PARA pp{};
+        pp.cbSize = sizeof pp;
+        pp.pvExtraPolicyPara = &ssl;
+        CERT_CHAIN_POLICY_STATUS st{};
+        st.cbSize = sizeof st;
+        good = CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, &pp, &st) && st.dwError == 0;
+        CertFreeCertificateChain(chain);
+    }
+    CertFreeCertificateContext(cert);
+    return good;
+}
+
+const wchar_t kTimeHost[] = L"api.github.com";   // whose word on the time counts (Core/Clock.h)
+
+std::string HeaderOf(HINTERNET req, const wchar_t* name) {
+    FZ_TRACE();
+    wchar_t v[256];
+    DWORD n = sizeof v;
+    return WinHttpQueryHeaders(req, WINHTTP_QUERY_CUSTOM, name, v, &n, WINHTTP_NO_HEADER_INDEX) ? Narrow(v) : "";
+}
+
+// Windows judges certificates by this PC's date. With a wrong date every secure connection fails, so the
+// certificate is judged by the real time instead: an empty request first (nothing of the user's in it), whose
+// certificate must be good for that server at GitHub's time. True: only this PC's date was the trouble.
+bool OnlyTheDate(HINTERNET conn, const std::wstring& host, long long at = -1) {
+    FZ_TRACE();
+    Handle req(WinHttpOpenRequest(conn, L"HEAD", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    DWORD flags = SECURITY_FLAG_IGNORE_CERT_DATE_INVALID, stay = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    if (!req.h || !WinHttpSetOption(req.h, WINHTTP_OPTION_SECURITY_FLAGS, &flags, sizeof flags)) return false;
+    WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &stay, sizeof stay);
+    if (!WinHttpSendRequest(req.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req.h, nullptr)) return false;
+    long long now = at >= 0 ? at : clock::Seconds();
+    if (now < 0 && _wcsicmp(host.c_str(), kTimeHost) == 0) now = clock::Parse(HeaderOf(req.h, L"Date"));   // (it says the time itself, and its certificate has to be good at that very time)
+    return GoodAt(req.h, host, now);
+}
+
 // One try. Returns false only for a failure worth retrying (no answer at all).
-Response Once(const Request& r) {
+Response Once(const Request& r, bool byRealTime = false) {
     FZ_TRACE();
     Response out;
     std::wstring url = Widen(r.url);
@@ -70,6 +131,20 @@ Response Once(const Request& r) {
     Handle req(WinHttpOpenRequest(conn.h, Widen(r.method).c_str(), object.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                   uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (!req.h) { out.error = LastError("request"); return out; }
+    const bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
+    if (byRealTime) {
+        DWORD flags = SECURITY_FLAG_IGNORE_CERT_DATE_INVALID, stay = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;   // (only this server was looked at)
+        WinHttpSetOption(req.h, WINHTTP_OPTION_SECURITY_FLAGS, &flags, sizeof flags);
+        WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &stay, sizeof stay);
+    }
+    // the certificate's dates are judged by this PC's clock, which may be wrong
+    const auto wrongDate = [&] {
+        const DWORD e = GetLastError();
+        const bool may = secure && !byRealTime && (e == ERROR_WINHTTP_SECURE_FAILURE || e == ERROR_WINHTTP_SECURE_CERT_DATE_INVALID) && OnlyTheDate(conn.h, host);
+        SetLastError(e);
+        return may;
+    };
+    const long long asked = clock::Ticks();
     std::wstring hdrs;
     for (auto& h : r.headers) {
         // no line breaks may sneak into a header
@@ -82,6 +157,7 @@ Response Once(const Request& r) {
     if (pieces) WinHttpSetTimeouts(req.h, 10000, 10000, 60000, 180000);   // (the server also takes a while to put a big file away)
     if (!WinHttpSendRequest(req.h, hdrs.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdrs.c_str(), hdrs.empty() ? 0 : (DWORD)-1L,
                             r.body.empty() || pieces ? WINHTTP_NO_REQUEST_DATA : (LPVOID)r.body.data(), pieces ? 0 : (DWORD)r.body.size(), (DWORD)r.body.size(), 0)) {
+        if (wrongDate()) return Once(r, true);
         out.error = LastError("send");
         return out;
     }
@@ -99,9 +175,13 @@ Response Once(const Request& r) {
         if (r.onSent) r.onSent(up);
     }
     if (!WinHttpReceiveResponse(req.h, nullptr)) {
+        if (!pieces && wrongDate()) return Once(r, true);
         out.error = LastError("send");
         return out;
     }
+    if (secure && _wcsicmp(host, kTimeHost) == 0)
+        clock::Heard(HeaderOf(req.h, L"Date"), HeaderOf(req.h, L"Age"), HeaderOf(req.h, L"X-Cache"), asked, clock::Ticks());
+    if (byRealTime && !GoodAt(req.h, host, clock::Seconds())) { out.error = "send: the secure connection failed"; return out; }
     DWORD status = 0, sz = sizeof(status);
     WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     out.status = (int)status;
@@ -145,6 +225,15 @@ Response Once(const Request& r) {
 }
 
 } // namespace
+
+bool CertificateGood(const std::string& host, long long utc) {
+    FZ_TRACE();
+    Handle session(WinHttpOpen(L"Formalize-Designer/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!session.h) return false;
+    WinHttpSetTimeouts(session.h, 10000, 10000, 15000, 15000);
+    Handle conn(WinHttpConnect(session.h, Widen(host).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));
+    return conn.h && utc >= 0 && OnlyTheDate(conn.h, Widen(host), utc);
+}
 
 Response Send(const Request& r) {
     FZ_TRACE();

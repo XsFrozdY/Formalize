@@ -1,17 +1,10 @@
 // The Store window: what the pages share.
+#include "Core/Clock.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
 
-std::string NowIso() {
-    FZ_TRACE();
-    std::time_t t = std::time(nullptr);
-    std::tm g{};
-    gmtime_s(&g, &t);
-    char b[32];
-    std::strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", &g);
-    return b;
-}
+std::string NowIso() { FZ_TRACE(); return clock::Iso(clock::SecondsOrPc()); }
 
 std::wstring When(const std::string& iso) {
     FZ_TRACE();
@@ -43,8 +36,13 @@ double StorePanel::Mark(Gfx& g, const std::string& login, double x, double middl
 std::wstring StorePanel::Barred(const std::string& kind, const std::map<std::string, std::string>& fields) const {
     FZ_TRACE();
     const std::string right = store::standing::RightOf(kind, fields), me = store::SignedInAs();
-    const auto taken = store::standing::Restricted(bans_, me, NowIso());
-    if (right.empty() || std::find(taken.begin(), taken.end(), right) == taken.end()) return L"";
+    if (right.empty()) return L"";
+    if (!clock::Synced()) {
+        clock::Retry();
+        return L"Not sent: the store's time isn't known yet (no answer from GitHub), so it can't be looked up whether anything is restricted for you. It is being asked again; try once more in a moment.";
+    }
+    const auto taken = store::standing::Restricted(bans_, me, clock::Utc());
+    if ( std::find(taken.begin(), taken.end(), right) == taken.end()) return L"";
     const std::string until = bans_.Get("restricted").Get(me).Get("until").Str();
     return Widen(store::standing::RightName(right)) + L" is restricted for you" + (until.empty() ? L". You can appeal on your Account page." : L" until " + When(until) + L".");
 }

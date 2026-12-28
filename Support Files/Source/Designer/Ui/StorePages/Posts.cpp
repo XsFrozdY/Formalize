@@ -1,5 +1,6 @@
 // The Store window's posts: the list of a branch, an open post with its pictures, and its "Code": the
 // files an update touched, each opening to what is new (white) and what changed (now | before).
+#include "Core/Clock.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -164,7 +165,7 @@ double StorePanel::PaintPosts(Gfx& g, const Rect& r) {
     g.Text(std::to_wstring(list.size()) + (list.size() == 1 ? L" post" : L" posts"), { r.r - 160, y, r.r, y + 26 }, 12.f, t.muted, Align::Right);
     y += 36;
     if (list.empty()) { g.Text(L"No posts here yet.", { r.l, y, r.r, y + 22 }, 13.f, t.muted); return y + 30 - r.t; }
-    const long long now = (long long)std::time(nullptr);
+    const long long now = clock::SecondsOrPc();
     for (auto& p : list) {
         const bool pic = !p.banner.empty(), fresh = store::pages::IsNew(p);
         const Rect box{ r.l, y, r.r, y + (pic ? 112 : p.summary.empty() ? 36 : 60) };

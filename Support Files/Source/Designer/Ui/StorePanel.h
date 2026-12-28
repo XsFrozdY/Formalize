@@ -3,6 +3,7 @@
 // repository. Home (News, Guide, Wiki, Change Log), Generated (browse entries), Users, an entry's
 // page, My Stuff (downloads and uploads) and signing in with GitHub.
 #pragma once
+#include "Ui/ClockFace.h"
 #include "Store/Client.h"
 #include "Store/Pages.h"
 #include "Store/CodeLog.h"
@@ -87,7 +88,8 @@ public:
     void Visited(const std::vector<std::string>& posts, const std::string& day);   // for the store: News opened, a day here
     void SendWaiting(bool visitsNow);      // what waits in the outbox, in the background; also on a timer
     bool sending_ = false;
-    static constexpr UINT_PTR kSendTimer = 0x5E4D;
+    static constexpr UINT_PTR kSendTimer = 0x5E4D, kClockTimer = 0x5E4E;
+    ClockFace clock_;
     void Appeal(const std::string& entry, const std::wstring& text);
     void SaveProfile();
     static int Seen(const std::string& list);

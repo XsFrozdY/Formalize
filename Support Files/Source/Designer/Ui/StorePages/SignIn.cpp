@@ -1,4 +1,5 @@
 // The Store window: signing in.
+#include "Core/Clock.h"
 #include "Ui/StorePages/StorePages.h"
 
 namespace fz {
@@ -50,8 +51,8 @@ void StorePanel::StartSignIn() {
         auto why = std::make_shared<std::string>();
         store::DeviceCode d = *dc;
         store::pages::Run([d, who, why, this] {
-            long long until = (long long)std::time(nullptr) + d.expiresIn;
-            while ((long long)std::time(nullptr) < until && loggingIn_) {
+            long long until = clock::Ticks() / 1000 + d.expiresIn;
+            while (clock::Ticks() / 1000 < until && loggingIn_) {
                 Sleep((DWORD)d.interval * 1000);
                 if (store::PollLogin(d, *who, *why)) return;
                 if (*why != "pending") return;

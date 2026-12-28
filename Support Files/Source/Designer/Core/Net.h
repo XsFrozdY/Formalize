@@ -42,6 +42,9 @@ struct Response {
 Response Send(const Request& r);
 Response Get(const std::string& url, std::atomic<bool>* cancel = nullptr, std::function<void(const Progress&)> onProgress = {});
 
+// Whether a server's certificate is good for it at that time (seconds since 1970, UTC), whatever this PC's date.
+bool CertificateGood(const std::string& host, long long utc);
+
 // For the self-test only: a tiny HTTP server on 127.0.0.1 that answers from a callback, one
 // request per connection. Returns the port; Stop() ends it.
 class TestServer {

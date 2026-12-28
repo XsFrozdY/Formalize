@@ -1,4 +1,5 @@
 // The store's signed actions (see Protocol.h).
+#include "Core/Clock.h"
 #include "Store/Protocol.h"
 #include "Core/Json.h"
 #include "Core/Trace.h"
@@ -35,7 +36,7 @@ bool Sign(const upload::InstallIdentity& id, Action& a, std::string& error) {
     a.designerId = id.installId;
     a.publicKey = upload::Hex(id.publicKey);
     a.nonce = upload::Hex(nonce, 16);
-    a.timestamp = upload::UtcNow();
+    a.timestamp = clock::Synced() ? clock::Utc() : upload::UtcNow();
     std::string text = SignedText(a);
     uint8_t sig[64];
     upload::Ed25519Sign(id.seed.data(), id.publicKey.data(), (const uint8_t*)text.data(), text.size(), sig);

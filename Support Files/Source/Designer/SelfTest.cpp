@@ -1,5 +1,6 @@
 #include "SelfTest.h"
 #include "SelfTestKit.h"
+#include "Core/Clock.h"
 #include "Core/Trace.h"
 #include "App.h"
 #include "Core/Paths.h"
@@ -538,6 +539,7 @@ void Build() {
         if (which.find("home") != std::string::npos) AddHomeSteps();
         if (which.find("store") != std::string::npos) AddStoreSteps();
         if (which.find("talk") != std::string::npos) AddTalkSteps();
+        if (which.find("clock") != std::string::npos) AddClockSteps();
         if (which.find("effects") != std::string::npos) AddFxGameSteps();
         st.push_back([&] { Finish(); });
         return;
@@ -562,6 +564,7 @@ void Build() {
     AddTimelineSteps();  // SelfTestTimeline.cpp
     AddStoreSteps();     // SelfTestStore.cpp
     AddTalkSteps();      // SelfTestTalk.cpp
+    AddClockSteps();     // SelfTestClock.cpp
     AddAdditionSteps();  // SelfTestAddition.cpp
     AddProofSteps();     // SelfTestProof.cpp
     AddLogicSteps();     // SelfTestLogic.cpp
@@ -590,6 +593,7 @@ void Start(MainWindow& win, const std::wstring& folder) {
     S.folder = folder;
     g_hadRegistry = paths::ReadFile(paths::Support(L"Settings\\installed.json"), g_registryBefore);
     report::SetQuiet(true);
+    clock::SetForTest((long long)std::time(nullptr));
     paths::EnsureDir(folder);
     Build();
     SetTimer(win.hwnd(), 78, 1200, [](HWND h, UINT, UINT_PTR, DWORD) {

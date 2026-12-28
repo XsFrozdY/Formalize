@@ -38,6 +38,7 @@ struct Issue {
     std::string body;
     std::string gistOwner;                             // the gist named in the request, as fetched by the job
     std::string packageBase64;                         // its "package.zip.b64" file
+    std::string created;                               // when it was opened, by GitHub's clock ("": the run's own time counts)
 };
 
 struct Outcome {

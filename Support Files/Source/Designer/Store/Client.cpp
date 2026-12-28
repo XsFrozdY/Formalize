@@ -1,6 +1,7 @@
 // The Designer's side of the store (see Client.h).
 #include <windows.h>
 #include <wincrypt.h>
+#include "Core/Clock.h"
 #include "Store/Client.h"
 #include "Store/Fetch.h"
 #include "Data/UploadRules.h"
@@ -32,7 +33,7 @@ const Config* g_test = nullptr;
 std::recursive_mutex g_lock;   // the outbox file is shared by the UI and the sender
 
 std::string Read(const std::wstring& p) { FZ_TRACE(); std::string s; paths::ReadFile(p, s); return s; }
-long long Now() { FZ_TRACE(); return (long long)std::time(nullptr); }
+long long Now() { FZ_TRACE(); return clock::SecondsOrPc(); }
 
 std::string UrlEncode(const std::string& s) {
     FZ_TRACE();
@@ -117,7 +118,7 @@ void ReadToken(const Json& j, SignIn& s) {
     FZ_TRACE();
     s.token = j.Get("access_token").Str();
     s.renew = j.Get("refresh_token").Str();
-    s.ends = s.renew.empty() ? 0 : (long long)std::time(nullptr) + (long long)j.Get("expires_in").AsNumber(28800);
+    s.ends = s.renew.empty() ? 0 : Now() + (long long)j.Get("expires_in").AsNumber(28800);
 }
 } // namespace
 
@@ -408,7 +409,7 @@ std::string Token() {
     std::lock_guard<std::mutex> l(g_signIn);   // (a refresh token works once: never two renewals at a time)
     SignIn s;
     if (!LoadSignIn(s)) return "";
-    if (s.renew.empty() || (long long)std::time(nullptr) < s.ends - 300) return s.token;
+    if (s.renew.empty() || Now() < s.ends - 300) return s.token;
     const Config& c = GetConfig();
     net::Request r;
     r.method = "POST";

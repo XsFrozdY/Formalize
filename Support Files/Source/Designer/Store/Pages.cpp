@@ -1,5 +1,6 @@
 // The store pages' model (see Pages.h).
 #include <windows.h>
+#include "Core/Clock.h"
 #include "Store/Pages.h"
 #include "Core/Json.h"
 #include "Core/Paths.h"
@@ -205,7 +206,7 @@ void MarkRead(const Post& p) {
     Json j = LoadRead();
     Json r = Json::Object();
     r.Set("hash", p.hash);
-    r.Set("at", (double)std::time(nullptr));
+    r.Set("at", (double)clock::SecondsOrPc());
     j.Set(p.id, r);
     paths::EnsureDir(paths::Support(L"Settings"));
     paths::WriteFileAtomic(ReadFile(), j.Dump(true));
@@ -220,7 +221,7 @@ void MarkRead(const std::vector<Post>& posts) {
         Json r = Json::Object();
         r.Set("cleared", true);
         r.Set("hash", p.hash);
-        r.Set("at", (double)std::time(nullptr));
+        r.Set("at", (double)clock::SecondsOrPc());
         j.Set(p.id, r);
     }
     paths::EnsureDir(paths::Support(L"Settings"));
@@ -234,7 +235,7 @@ void Keep(Json& all, const std::string& login, const Json& list) {
     FZ_TRACE();
     Json v = all.Get("visits").IsObject() ? all.Get("visits") : Json::Object(), at = all.Get("visits_at").IsObject() ? all.Get("visits_at") : Json::Object();
     v.Set(login, list);
-    at.Set(login, (double)std::time(nullptr));
+    at.Set(login, (double)clock::SecondsOrPc());
     all.Set("visits", v);
     all.Set("visits_at", at);
 }
@@ -251,7 +252,7 @@ bool Opened(const Post& p, const std::string& login) {
     // One more than was known, whoever's PC the others were opened on (see NotCountedYet).
     Json know = all.Get("visits_known").IsObject() ? all.Get("visits_known") : Json::Object(), k = Json::Object();
     const Json was = know.Get(login);
-    const bool soon = (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;
+    const bool soon = (double)clock::SecondsOrPc() - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;
     k.Set("counted", was.Get("counted").AsInt());
     k.Set("expect", std::max({ was.Get("counted").AsInt(), (int)mine.size() - 1, soon ? was.Get("expect").AsInt() : 0 }) + 1);
     know.Set(login, k);
@@ -287,7 +288,7 @@ int NotCountedYet(const std::string& login, int counted) {
     FZ_TRACE();
     std::lock_guard<std::mutex> l(g_readLock);
     const Json all = LoadRead();
-    const bool soon = (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;   // later the store's own number is the truth
+    const bool soon = (double)clock::SecondsOrPc() - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600;   // later the store's own number is the truth
     return std::max({ 0, (int)VisitsOf(all, login).size() - counted, soon ? all.Get("visits_known").Get(login).Get("expect").AsInt() - counted : 0 });
 }
 
@@ -304,7 +305,7 @@ std::vector<std::string> OpenedAgain(const std::string& login, int counted) {
         all.Set("visits_known", know);
         SaveRead(all);
     }
-    if (login.empty() || (int)mine.size() <= counted || (double)std::time(nullptr) - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600) return out;
+    if (login.empty() || (int)mine.size() <= counted || (double)clock::SecondsOrPc() - all.Get("visits_at").Get(login).AsNumber() < 24 * 3600) return out;
     for (auto& x : mine.Items()) out.push_back(x.Str());
     Keep(all, login, mine);   // (once a day at most)
     if (!SaveRead(all)) out.clear();
@@ -315,7 +316,7 @@ bool FirstToday() {
     FZ_TRACE();
     std::lock_guard<std::mutex> l(g_readLock);
     Json j = LoadRead();
-    const std::string today = upload::UtcNow().substr(0, 10);
+    const std::string today = (clock::Synced() ? clock::Utc() : upload::UtcNow()).substr(0, 10);
     if (j.Get("visited").Str() == today) return false;
     j.Set("visited", today);
     paths::EnsureDir(paths::Support(L"Settings"));

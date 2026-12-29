@@ -674,13 +674,13 @@ A.PET_TEXTURES = {
     PET_AGGRESSIVE_TEXTURE = "Interface\\Icons\\Ability_Racial_BloodRage", PET_DEFENSIVE_TEXTURE = "Interface\\Icons\\Ability_Defend",
     PET_PASSIVE_TEXTURE = "Interface\\Icons\\Ability_Seal", PET_ASSIST_TEXTURE = "Interface\\Icons\\Ability_Hunter_Pet_Assist",
 }
-A.UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+A.UNKNOWN_ICON = 134400   -- (the question mark, by its number: every client has it)
 function A.PetTexture(tex, token)
     if type(tex) == "number" then return tex end
     if type(tex) ~= "string" or tex == "" then return A.UNKNOWN_ICON end
     if not tex:find("[\\/]") then   -- a token, not a path
         local g = _G[tex]
-        if type(g) == "string" and g ~= "" then return g end
+        if type(g) == "number" or (type(g) == "string" and g ~= "") then return g end   -- (newer clients: the picture's number)
         return A.PET_TEXTURES[tex] or A.UNKNOWN_ICON
     end
     return tex
@@ -747,6 +747,33 @@ local function UpdateStanceButton(b, i, numForms)
     if GetShapeshiftFormCooldown then SetCooldown(b, GetShapeshiftFormCooldown(i)) end
 end
 
+-- The pictures round a bar are there only while the bar is: with nothing on it (and no empty buttons shown, nothing being
+-- dragged) its plate goes too.
+local function BarArt(lf, buttons)
+    local f = lf:GetParent()
+    local p = f and f.FormalizeDef
+    if type(p) ~= "table" or S.unlocked then return end
+    local used = false
+    for _, b in ipairs(buttons) do if b:GetAlpha() > 0 then used = true break end end
+    lf.FormalizeUsed = used
+    S.Render.BackArt(lf, used)
+    local any = false
+    for _, q in ipairs(f.FormalizeLayerFrames or {}) do
+        local k = tostring(q.FormalizeLayerDef and q.FormalizeLayerDef.kind or "shape"):lower()
+        if k == "actionbar" then any = any or q.FormalizeUsed ~= false
+        elseif k ~= "shape" and k ~= "text" then any = true end
+    end
+    for _, q in ipairs(f.FormalizeLayerFrames or {}) do
+        local k = tostring(q.FormalizeLayerDef and q.FormalizeLayerDef.kind or "shape"):lower()
+        local empty = not any or nil
+        if (k == "shape" or k == "text") and q.FormalizeEmpty ~= empty then
+            q.FormalizeEmpty = empty
+            S.Render.LayerAlpha(q)
+        end
+    end
+end
+A.BarArt = BarArt
+
 local function HotKeys(bar, buttons)
     local def = BARS[bar]
     local show = Setting("actionbars.hotkeys", true)
@@ -781,6 +808,7 @@ local STANCE_EVENTS = {
 function A.Build(lf, layout, l, preview, ctx)
     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
     if back then back:SetAllPoints(lf) end
+    lf.FormalizeBackArt = back
     local bar = A.ResolveBar(l, ctx and ctx.barIndex)
     local n, rows = A.Shape(l, bar)
     local cells, size = A.Grid(lf:GetWidth(), lf:GetHeight(), n, rows)
@@ -862,6 +890,7 @@ function A.Build(lf, layout, l, preview, ctx)
         w.events = EVENTS
         w.update = function()
             refreshNumbered()
+            pcall(BarArt, lf, buttons)
             HotKeys(bar, buttons)
         end
         if def.paged and RegisterStateDriver then
@@ -1039,8 +1068,8 @@ end
 function A.Collapsed(lf)
     local l = lf.FormalizeLayerDef
     local c = type(l) == "table" and tostring(l.collapse or "none"):lower() or "none"
-    if c == "none" or c == "" then return false end
     if lf.FormalizeUnchosen then return true end   -- (a bar another design provides)
+    if c == "none" or c == "" then return false end
     if c == "nostance" then return NumForms() == 0 end
     if c == "nopet" then return not A.HasPetBar() end
     if c == "empty" then return LayerEmpty(lf) end

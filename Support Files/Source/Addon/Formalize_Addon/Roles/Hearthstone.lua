@@ -8,6 +8,12 @@ local Tip = X.Tip
 local HEARTH = 6948
 X.Define("hearth", {
     build = function(e)
+        e.icon = e.lf:CreateTexture(nil, "ARTWORK")
+        e.icon:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2, -2)
+        e.icon:SetPoint("BOTTOMRIGHT", e.lf, "BOTTOMRIGHT", -2, 2)
+        e.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        e.icon:SetTexture(Call(C_Item and C_Item.GetItemIconByID or GetItemIcon, HEARTH) or 134414)
+        if S.Style and S.Style.MaskShape then S.Style.MaskShape(e.icon, e.lf, S.Style.Kit and S.Style.Kit(e.layout)) end
         e.cd = CreateFrame("Cooldown", nil, e.lf, "CooldownFrameTemplate")
         e.cd:SetAllPoints()
         e.time = X.Text(e, 11); e.time:SetPoint("CENTER")

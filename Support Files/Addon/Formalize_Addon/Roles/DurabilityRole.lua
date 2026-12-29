@@ -2,7 +2,7 @@
 local S = Formalize
 local X = S.Extras
 
--- One small bar per gear slot that has durability, coloured green to red as it wears. A worn part has its item's
+-- One small bar per gear slot that has durability, coloured green to red as it wears. Each part has its item's
 -- icon beside its bar, never on it (Durability.lua, D.Arrange: the same for every size).
 local function Draw(e, fr, picture)
     local list = S.Durability.Arrange(fr, e.w, e.h)

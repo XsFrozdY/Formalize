@@ -293,6 +293,14 @@ end
 local UNIT_EVENTS_HEALTH = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }
 local UNIT_EVENTS_POWER = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
 local UNIT_EVENTS_PRED = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }
+-- (kept with the saved settings: a picture or a cast that fails in the game can be looked up afterwards)
+do
+    local out = CreateFrame("Frame")
+    pcall(out.RegisterEvent, out, "PLAYER_LOGOUT")
+    out:SetScript("OnEvent", function()
+        if type(FormalizeDB) == "table" and S.Render and S.Render.client then FormalizeDB.client = S.Render.client end
+    end)
+end
 local UNIT_EVENTS_CAST = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
     "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_CHANNEL_UPDATE" }
@@ -911,7 +919,7 @@ local function EnsurePolling()
         tFrame, tFast, tSlow, tUnits = tFrame + dt, tFast + dt, tSlow + dt, tUnits + dt
         local function run(list)
             for _, w in ipairs(list) do
-                if not w.frame or w.frame:IsVisible() then B.Update(w) end
+                if w.always or not w.frame or w.frame:IsVisible() then B.Update(w) end
             end
         end
         local iFrame, iFast, iSlow = 0.03, 0.25, 1
@@ -1441,6 +1449,9 @@ function B.AttachBar(w, source)
     w.poll = def.poll
     w.lagOn = (w.lag ~= nil or w.singleLag ~= nil) and def.cast == true
     if not def.cast then w.castFrame = nil end
+    -- (a cast bar is looked at while it is hidden too: opening a chest or picking something up is a cast that
+    -- doesn't always tell when it starts)
+    w.always = def.cast == true or nil
     w.clear = function(self)
         if self.single then SetSingle(self.single, 0, 0) end
         if self.singleHeal then SetSingle(self.singleHeal, 0, 0) end

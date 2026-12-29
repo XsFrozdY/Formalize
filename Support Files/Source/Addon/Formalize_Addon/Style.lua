@@ -92,8 +92,17 @@ Y.AssetPath = AssetPath
 
 -- The kit's colours (r, g, b, a). which = "accent" | "text" | "muted".
 local DEFAULT_COLORS = { accent = { 0.21, 0.65, 0.67, 1 }, text = { 0.92, 0.94, 0.96, 1 }, muted = { 0.58, 0.63, 0.69, 1 } }
+-- What the player chose for a UI (UiTab.lua): its accent, and how solid its backgrounds are.
+Y.accents = setmetatable({}, { __mode = "k" })   -- layout -> { r, g, b }
+Y.solid = setmetatable({}, { __mode = "k" })     -- layout -> 0..1
+Y.BACKS = { panel = true, inset = true, titlebar = true, menu = true, tooltip = true, row = true, ["row.alt"] = true, slot = true }
+
 function Y.Color(kit, which)
     local d = DEFAULT_COLORS[which] or DEFAULT_COLORS.text
+    if which == "accent" then
+        local c = Y.accents[type(kit) == "table" and kit.layout or 0]
+        if c then return c[1], c[2], c[3], 1 end
+    end
     return ParseColor(type(kit) == "table" and kit[which] or nil, d[1], d[2], d[3], d[4])
 end
 
@@ -140,6 +149,7 @@ local function KitOf(layout)
                 local iw, ih = tonumber(i.w or i[3]), tonumber(i.h or i[4])
                 if x and y and iw and ih then part.inner = { x = x, y = y, w = iw, h = ih } end
             end
+            if type(p.tint) == "string" then part.tint = p.tint end   -- (white pictures, coloured by Paint)
             if type(p.mask) == "string" and p.mask ~= "" then part.mask = AssetPath(layout, p.mask) end
             local n = p.nine
             if type(n) == "table" and type(n.file) == "string" then
@@ -359,7 +369,7 @@ local FLAT = {
     tooltip = { bg = { 0.05, 0.06, 0.08, 0.94 }, edge = { 0.26, 0.29, 0.34, 1 } },
     row = { bg = { 1, 1, 1, 0.05 } },
     ["row.alt"] = { bg = { 1, 1, 1, 0.09 } },
-    close = { bg = { 0.42, 0.10, 0.10, 0.92 }, edge = { 0.62, 0.22, 0.22, 1 }, glyph = "close" },
+    close = { bg = { 0.42, 0.10, 0.10, 0.92 }, edge = { 0.62, 0.22, 0.22, 1 } },   -- (its X: Draw)
 }
 Y.FLAT = FLAT
 
@@ -370,58 +380,50 @@ local function Tex(host, layer, sub, r, g, b, a)
     return t
 end
 
--- A small glyph drawn with two rotated bars: "down", "up", "left", "right", "close".
+-- A small sign made of lines: "down", "up", "left", "right" (a caret), "close" (an X), "plus", "minus".
+local SIGNS = {
+    down = { { -0.36, 0.18, 0, -0.18 }, { 0, -0.18, 0.36, 0.18 } }, up = { { -0.36, -0.18, 0, 0.18 }, { 0, 0.18, 0.36, -0.18 } },
+    right = { { -0.18, 0.36, 0.18, 0 }, { 0.18, 0, -0.18, -0.36 } }, left = { { 0.18, 0.36, -0.18, 0 }, { -0.18, 0, 0.18, -0.36 } },
+    close = { { -0.36, -0.36, 0.36, 0.36 }, { -0.36, 0.36, 0.36, -0.36 } },
+    plus = { { -0.36, 0, 0.36, 0 }, { 0, -0.36, 0, 0.36 } }, minus = { { -0.36, 0, 0.36, 0 } },
+}
 function Y.Glyph(host, kind, r, g, b, a, sizeFrac)
-    local list = {}
     local holder = CreateFrame("Frame", nil, host)
     own[holder] = true
     holder:SetPoint("CENTER", host, "CENTER", 0, 0)
     holder:SetFrameLevel(host:GetFrameLevel() + 1)
-    local function size()
+    local spec, list, fs = SIGNS[kind] or SIGNS.down, {}, nil
+    if holder.CreateLine then
+        for i in ipairs(spec) do
+            local t = holder:CreateLine(nil, "OVERLAY")
+            own[t] = true
+            t:SetColorTexture(r, g, b, a or 1)
+            list[i] = t
+        end
+    else
+        fs = holder:CreateFontString(nil, "OVERLAY")
+        own[fs] = true
+        fs:SetPoint("CENTER")
+    end
+    local function place()
         local w, h = host:GetWidth() or 0, host:GetHeight() or 0
+        if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then w, h = 16, 16 end
         local s = math.max(4, math.min(w, h) * (sizeFrac or 0.5))
         holder:SetSize(s, s)
-        return s
+        for i, t in ipairs(list) do
+            local q = spec[i]
+            t:SetThickness(math.max(1.2, s * 0.14))
+            t:SetStartPoint("CENTER", holder, q[1] * s, q[2] * s)
+            t:SetEndPoint("CENTER", holder, q[3] * s, q[4] * s)
+        end
+        if fs then
+            fs:SetFont(DEFAULT_FONT, math.max(8, s), "OUTLINE")
+            fs:SetText(({ down = "v", up = "^", left = "<", right = ">", close = "x", plus = "+", minus = "-" })[kind] or "v")
+            fs:SetTextColor(r, g, b, a or 1)
+        end
     end
-    local s = size()
-    local rot = {
-        down = { { -0.18, 0.1, -45 }, { 0.18, 0.1, 45 } }, up = { { -0.18, -0.1, 45 }, { 0.18, -0.1, -45 } },
-        right = { { -0.1, 0.18, -45 }, { -0.1, -0.18, 45 } }, left = { { 0.1, 0.18, 45 }, { 0.1, -0.18, -45 } },
-        close = { { 0, 0, 45 }, { 0, 0, -45 } },
-    }
-    local spec = rot[kind] or rot.down
-    local okRot = true
-    for i, sp in ipairs(spec) do
-        local t = Tex(holder, "OVERLAY", 7, r, g, b, a or 1)
-        local len = kind == "close" and 1.0 or 0.62
-        t:SetSize(s * len, math.max(1, s * 0.16))
-        t:SetPoint("CENTER", holder, "CENTER", sp[1] * s, sp[2] * s)
-        if not (t.SetRotation and pcall(t.SetRotation, t, math.rad(sp[3]))) then okRot = false end
-        list[i] = t
-    end
-    if not okRot then
-        for _, t in ipairs(list) do t:Hide() end
-        local fs = holder:CreateFontString(nil, "OVERLAY")
-        own[fs] = true
-        fs:SetFont(DEFAULT_FONT, math.max(8, s), "OUTLINE")
-        fs:SetPoint("CENTER")
-        fs:SetText(({ down = "v", up = "^", left = "<", right = ">", close = "x" })[kind] or "v")
-        fs:SetTextColor(r, g, b, a or 1)
-        list[#list + 1] = fs
-    end
-    if host.HookScript and host.GetObjectType then
-        pcall(host.HookScript, host, "OnSizeChanged", function()
-            local s2 = size()
-            for i, sp in ipairs(spec) do
-                local t = list[i]
-                if t and t.SetSize and t:GetObjectType() == "Texture" then
-                    t:SetSize(s2 * (kind == "close" and 1.0 or 0.62), math.max(1, s2 * 0.16))
-                    t:ClearAllPoints()
-                    t:SetPoint("CENTER", holder, "CENTER", sp[1] * s2, sp[2] * s2)
-                end
-            end
-        end)
-    end
+    place()
+    if host.HookScript and host.GetObjectType then pcall(host.HookScript, host, "OnSizeChanged", place) end
     return holder
 end
 
@@ -477,17 +479,35 @@ local function DrawFlat(art, part, kit)
         regions[#regions + 1] = t
     end
     if spec.glyph then
-        local tr, tg, tb = Y.Color(kit, spec.glyph == "close" and "text" or "accent")
-        local g = Y.Glyph(art, spec.glyph, tr, tg, tb, 1, spec.glyph == "close" and 0.45 or 0.5)
+        local tr, tg, tb = Y.Color(kit, "accent")
+        local g = Y.Glyph(art, spec.glyph, tr, tg, tb, 1, 0.5)
         regions[#regions + 1] = g
     end
     return regions
 end
 
+-- The accent and the solidness the player chose, on art that is already there.
+local function Paint(art)
+    local info = artInfo[art]
+    if not info or not info.regions then return end
+    local kit, part = info.kit, info.drawn
+    local p = type(kit) == "table" and kit.parts and kit.parts[part]
+    if p and p.tint and not info.flat then
+        local r, g, b = Y.Color(kit, "accent")
+        if not Y.accents[kit.layout or 0] then r, g, b = ParseColor(p.tint, r, g, b, 1) end
+        for _, t in ipairs(info.regions) do if t.SetVertexColor then pcall(t.SetVertexColor, t, r, g, b) end end
+    end
+    if Y.BACKS[part] then
+        local a = Y.solid[type(kit) == "table" and kit.layout or 0] or 1
+        for _, t in ipairs(info.regions) do if t.SetAlpha then pcall(t.SetAlpha, t, a) end end
+    end
+end
+
 -- Fills `art` with the kit's picture for `part` (nine-slice / one SVG) or the flat look.
 local function Draw(art, part, kit)
     local info = artInfo[art]
-    if info.kit == kit and info.regions and info.drawn == part then return end
+    if info.kit == kit and info.regions and info.drawn == part and not info.again then return end
+    info.again = nil
     for _, r in ipairs(info.regions or {}) do pcall(r.Hide, r) end
     info.regions, info.layout = nil, nil
     local p = type(kit) == "table" and type(kit.parts) == "table" and kit.parts[part] or nil
@@ -505,11 +525,28 @@ local function Draw(art, part, kit)
             end
         end
     end
+    info.flat = not info.regions
     if not info.regions then
         info.regions = DrawFlat(art, part, kit)
         info.layout = info.regions.layout
     end
     info.kit, info.drawn = kit, part
+    Paint(art)
+    -- every close button there is gets its X here, on the one button that closes
+    if part == "close" and not info.sign then
+        local r, g, b = Y.Color(kit, "text")
+        info.sign = Y.Glyph(art, "close", r, g, b, 1, 0.5)
+    end
+end
+-- After the player changed the accent or the solidness: all art there is.
+function Y.Repaint()
+    for art, info in pairs(artInfo) do
+        if info.flat and info.drawn then
+            info.again = true
+            pcall(Draw, art, info.drawn, info.kit)
+            if info.layout then pcall(info.layout) end
+        else pcall(Paint, art) end
+    end
 end
 
 local function SetLevel(art, frame, part, opts)
@@ -789,6 +826,26 @@ local function StripObj(o, opts, scope)
     Y.StripRegion(o, scope)
 end
 
+-- A piece of a window's frame, or a real part of it that only shares its name (ChatConfigChatSettingsLeft holds the chat
+-- settings)? A frame is art when nothing in it can be used or read.
+local CONTROL = { Button = true, CheckButton = true, EditBox = true, Slider = true, ScrollFrame = true, StatusBar = true, DropdownButton = true }
+local function IsArt(o, depth)
+    if IsRegion(o) then return true end
+    if type(o) ~= "table" or not o.GetObjectType then return false end
+    if CONTROL[o:GetObjectType()] then return false end
+    if o.GetRegions then
+        for _, r in ipairs({ o:GetRegions() }) do
+            if r.GetObjectType and r:GetObjectType() == "FontString" then return false end
+        end
+    end
+    if o.GetChildren and (depth or 0) < 3 then
+        for _, c in ipairs({ o:GetChildren() }) do if not own[c] and not IsArt(c, (depth or 0) + 1) then return false end end
+    end
+    return true
+end
+Y.IsArt = IsArt
+local SIDES = { Left = true, Right = true, Middle = true, Mid = true }   -- (only ever textures: frames of these names are content)
+
 local function DoStrip(frame, opts)
     local scope = opts.scope or "own"
     -- the frame's own textures
@@ -801,9 +858,8 @@ local function DoStrip(frame, opts)
         local o = frame[k]
         if type(o) == "table" and o ~= frame and not (o.GetObjectType and o:GetObjectType() == "FontString") then
             -- (a "Border"/"Header" that is a real control frame with buttons is not art)
-            if IsRegion(o) or not (o.GetObjectType and (o:GetObjectType() == "Button" or o:GetObjectType() == "CheckButton")) then
-                StripObj(o, opts, scope)
-            end
+            if IsArt(o) then StripObj(o, opts, scope)
+            elseif stripped[o] then Y.Unstrip(o) end   -- (filled only after it was first seen)
         end
     end
     for _, k in ipairs(INSET_KEYS) do
@@ -819,10 +875,9 @@ local function DoStrip(frame, opts)
     if name then
         for _, s in ipairs(NAME_SUFFIX) do
             local o = _G[name .. s]
-            if type(o) == "table" and o ~= frame then
-                if IsRegion(o) or not (o.GetObjectType and (o:GetObjectType() == "Button" or o:GetObjectType() == "CheckButton")) then
-                    StripObj(o, opts, scope)
-                end
+            if type(o) == "table" and o ~= frame and (IsRegion(o) or not SIDES[s]) then
+                if IsArt(o) then StripObj(o, opts, scope)
+                elseif stripped[o] then Y.Unstrip(o) end
             end
         end
     end
@@ -950,6 +1005,10 @@ function Y.SkinClose(b, kit, opts)
     Y.Apply(b, "close", kit, { scope = opts.scope, size = { s, s } })
     Y.Apply(b, "button.hover", kit, { scope = opts.scope, size = { s, s }, hidden = true, levelOffset = 0 })
     Feedback(b, "close", "button.hover")
+    -- (level with the button itself: over whatever else lies there)
+    local x = Y.Art(b, "close")
+    local ok, lvl = pcall(b.GetFrameLevel, b)
+    if x and ok and type(lvl) == "number" then x:SetFrameLevel(lvl) end
 end
 
 -- Small arrow buttons (scroll bar steppers, slider steppers).
@@ -1482,12 +1541,142 @@ function Y.SkinScrollBar(sb, kit, opts)
     end
 end
 
+-- A control with an icon that opens a page (the side tabs of the character, professions and quest windows): the icon
+-- on a slot of the kit, bright with the kit's border while its page is open. The rest of its art goes.
+local iconTabs = setmetatable({}, weak)   -- tab -> its icon
+local function IconTabOn(tab)
+    for _, k in ipairs({ "SelectedTexture", "Selected", "TabGlow", "SelectedGlow" }) do
+        local t = rawget(tab, k)
+        if type(t) == "table" and t.IsShown then
+            local ok, v = pcall(t.IsShown, t)
+            if ok then return v == true end
+        end
+    end
+    local hider = rawget(tab, "Hider")   -- (the paper doll's: a shade over the ones not chosen)
+    if type(hider) == "table" and hider.IsShown then
+        local ok, v = pcall(hider.IsShown, hider)
+        if ok then return v ~= true end
+    end
+    if tab.GetChecked then return Checked(tab) end
+    return Y.TabSelected(tab)
+end
+Y.IconTabOn = IconTabOn
+local function IconTab(tab)
+    local s, icon = skinned[tab], iconTabs[tab]
+    if not s or not icon then return end
+    local on, sel = ScopeOn(s.scope), IconTabOn(tab)
+    local line = Y.Art(tab, "slot.border") or Y.Art(tab, "button.hover")
+    if line then line:SetShown(on and sel) end
+    if on and icon.SetVertexColor then
+        local v = sel and 1 or 0.6
+        pcall(icon.SetVertexColor, icon, v, v, v)
+    end
+end
+function Y.UpdateIconTabs() for tab in pairs(iconTabs) do pcall(IconTab, tab) end end
+function Y.SkinIconTab(tab, kit, opts)
+    opts = opts or {}
+    local icon = rawget(tab, "Icon") or rawget(tab, "icon")
+    local name = tab.GetName and tab:GetName()
+    if type(icon) ~= "table" and name then icon = _G[name .. "Icon"] end
+    if type(icon) ~= "table" then return end
+    Mark(tab, "icontab", kit, opts)
+    iconTabs[tab] = icon
+    local portrait = rawget(tab, "Portrait") or rawget(tab, "portrait")
+    for _, r in ipairs({ tab:GetRegions() }) do
+        if r ~= icon and r ~= portrait and r.GetObjectType and r:GetObjectType() == "Texture" then Y.StripRegion(r, opts.scope) end
+    end
+    local w, h = Size(icon)
+    if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then w, h = 0, 0 end
+    local side = math.max(24, math.min(math.max(w, h) > 0 and math.max(w, h) or 30, 44)) + 8
+    local at = { "CENTER", icon, "CENTER", 0, 0 }
+    local line = type(kit) == "table" and kit.parts and kit.parts["slot.border"] and "slot.border" or "button.hover"
+    Y.Apply(tab, "slot", kit, { scope = opts.scope, size = { side, side }, point = at, levelOffset = -1 })
+    Y.Apply(tab, line, kit, { scope = opts.scope, size = { side, side }, point = at, levelOffset = 0, hidden = true })
+    if not hooked[tab] then
+        hooked[tab] = true
+        local later = function() S.After(0, Y.UpdateIconTabs) end
+        for _, sc in ipairs({ "OnShow", "OnMouseUp", "OnClick" }) do pcall(tab.HookScript, tab, sc, later) end
+        for _, k in ipairs({ "SelectedTexture", "Selected", "TabGlow", "SelectedGlow", "Hider" }) do
+            local t = rawget(tab, k)
+            if type(t) == "table" and hooksecurefunc then
+                for _, m in ipairs({ "Show", "Hide", "SetShown" }) do
+                    if t[m] then pcall(hooksecurefunc, t, m, function() IconTab(tab) end) end
+                end
+            end
+        end
+        if tab.SetChecked and hooksecurefunc then pcall(hooksecurefunc, tab, "SetChecked", function() IconTab(tab) end) end
+        pcall(tab.HookScript, tab, "OnEnter", function(self)
+            local s = skinned[self]
+            if s and ScopeOn(s.scope) then pcall(icon.SetVertexColor, icon, 1, 1, 1) end
+        end)
+        pcall(tab.HookScript, tab, "OnLeave", function(self) IconTab(self) end)
+    end
+    IconTab(tab)
+end
+
+-- The game writes for parchment: dark ink, also inside a text itself. On a dark kit it takes the kit's text colour,
+-- and again whenever the game sets it.
+local readable = setmetatable({}, weak)   -- text -> scope
+function Y.Readable(fs, kit, scope)
+    if type(fs) ~= "table" or not fs.GetText then return end
+    local r, g, b = Y.Color(kit, "text")
+    if 0.3 * r + 0.59 * g + 0.11 * b < 0.5 then return end   -- (a light kit keeps dark text)
+    local first, busy = not readable[fs], false
+    readable[fs] = scope or "own"
+    local function fix(self)
+        if busy or not readable[self] or not ScopeOn(readable[self]) then return end
+        busy = true
+        local ok, text = pcall(self.GetText, self)
+        if ok and type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
+            local new = text:gsub("|c[fF][fF](%x%x)(%x%x)(%x%x)", function(cr, cg, cb)
+                local v = 0.3 * tonumber(cr, 16) + 0.59 * tonumber(cg, 16) + 0.11 * tonumber(cb, 16)
+                if v < 110 then return string.format("|cff%02x%02x%02x", r * 255, g * 255, b * 255) end
+            end)
+            if new ~= text then pcall(self.SetText, self, new) end
+        end
+        pcall(self.SetTextColor, self, r, g, b)
+        busy = false
+    end
+    fix(fs)
+    if first and hooksecurefunc then
+        for _, m in ipairs({ "SetText", "SetTextColor", "SetFormattedText" }) do
+            if fs[m] then pcall(hooksecurefunc, fs, m, fix) end
+        end
+    end
+end
+
+-- One line of a list that can be clicked (an answer to somebody, a quest): its icon and its text without a box, and a
+-- soft bar under the mouse.
+function Y.SkinRow(row, kit, opts)
+    opts = opts or {}
+    Mark(row, "row", kit, opts)
+    if row.GetHighlightTexture then
+        local ok, t = pcall(row.GetHighlightTexture, row)
+        if ok and type(t) == "table" then Y.StripRegion(t, opts.scope) end
+    end
+    Y.Apply(row, "menu.highlight", kit, { scope = opts.scope, hidden = true })
+    for _, r in ipairs({ row:GetRegions() }) do
+        if r.GetObjectType and r:GetObjectType() == "FontString" then Y.Readable(r, kit, opts.scope) end
+    end
+    if not hooked[row] then
+        hooked[row] = true
+        pcall(row.HookScript, row, "OnEnter", function(self)
+            local h, s = Y.Art(self, "menu.highlight"), skinned[self]
+            if h and s and ScopeOn(s.scope) then h:Show() end
+        end)
+        pcall(row.HookScript, row, "OnLeave", function(self)
+            local h = Y.Art(self, "menu.highlight")
+            if h then h:Hide() end
+        end)
+    end
+end
+
 -- Re-applies a widget's skin with another kit (design switched).
 function Y.Reskin(w, kit, opts)
     local s = skinned[w]
     if not s then return end
     local fn = ({ button = Y.SkinButton, close = Y.SkinClose, slot = Y.SkinSlot, check = Y.SkinCheckButton,
         slider = Y.SkinSlider, tab = Y.SkinTab, dropdown = Y.SkinDropdown, editbox = Y.SkinEditBox,
-        scrollbar = Y.SkinScrollBar })[s.kind]
+        scrollbar = Y.SkinScrollBar, icontab = Y.SkinIconTab, row = Y.SkinRow })[s.kind]
     if fn then fn(w, kit, opts or { scope = s.scope }) end
 end

@@ -362,6 +362,11 @@ local function Draw(host, entries, now)
         s:Hide()
     end
     host.shown = n
+    if host.lf and S.Extras and S.Extras.Fit then
+        local long = n > 0 and n * (host.size + host.gap) - host.gap or 0
+        if host.vertical then pcall(S.Extras.Fit, host.lf, host.lf.FormalizeLayerDef and tonumber(host.lf.FormalizeLayerDef.w) or host.size, long)
+        else pcall(S.Extras.Fit, host.lf, long, host.lf.FormalizeLayerDef and tonumber(host.lf.FormalizeLayerDef.h) or host.size) end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -374,6 +379,7 @@ function Cd.Build(lf, layout, l, preview, ctx)
     frame:SetFrameLevel(lf:GetFrameLevel() + 1)
     if l.svg and S.Render and S.Render.MakeVector then
         local art = S.Render.MakeVector(frame, layout, l.svg, "BACKGROUND")
+        lf.FormalizeBackArt = art
         if art then art:SetAllPoints(frame) end
     end
     local vertical = h > w

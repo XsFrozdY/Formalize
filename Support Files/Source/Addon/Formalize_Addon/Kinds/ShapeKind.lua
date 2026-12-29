@@ -15,12 +15,16 @@ local function BuildShape(lf, layout, l)   -- (R.BuildShape)
         local ok, regions = pcall(S.Style.NineSlice, lf, nine, "ARTWORK")
         if ok and regions then
             lf.FormalizeNine = regions
+            R.Tint(lf)
             lf:HookScript("OnSizeChanged", function() pcall(regions.layout) end)
             return
         end
     end
-    local tex = l.blend ~= nil or l.fx ~= nil or l.anim ~= nil
-    local art = MakeVector(lf, layout, l.svg, "ARTWORK", tex) or MakeBox(lf, l.color, "ARTWORK")
+    -- only blending needs a texture: a vector object moves, grows and fades like any other, and turns by R.Turns
+    local tex = l.blend ~= nil
+    local art = MakeVector(lf, layout, l.svg, "ARTWORK", tex)
+    if not art and l.svg then return end   -- (a picture that can't be drawn: nothing, never a box in its place)
+    art = art or MakeBox(lf, l.color, "ARTWORK")
     art:SetAllPoints(lf)
     lf.FormalizeArt = art
     -- Blend mode (a plain Component setting): BLEND, ADD, MOD, ALPHAKEY or DISABLE.
@@ -30,7 +34,7 @@ local function BuildShape(lf, layout, l)   -- (R.BuildShape)
     if type(fr) == "table" and type(fr.svg) == "string" then
         local pics = { step = math.max(1, tonumber(fr.step) or 33), shown = 1 }
         for k = 1, math.min(40, tonumber(fr.n) or 0) do
-            local pic = MakeVector(lf, layout, fr.svg:format(k), "ARTWORK", true)
+            local pic = MakeVector(lf, layout, fr.svg:format(k), "ARTWORK", tex)
             if not pic then pics = nil break end
             pic:SetAllPoints(lf)
             if l.blend and pic.SetBlendMode then pcall(pic.SetBlendMode, pic, l.blend) end
@@ -39,6 +43,8 @@ local function BuildShape(lf, layout, l)   -- (R.BuildShape)
         end
         if pics and #pics > 0 then art:Hide() lf.FormalizeFrames = pics end
     end
+    R.Turns(lf, layout, l)
+    R.Tint(lf)
 end
 R.BuildShape = BuildShape
 R.Label = Label

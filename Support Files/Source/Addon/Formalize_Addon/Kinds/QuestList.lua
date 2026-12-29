@@ -411,6 +411,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             rows[i]:Hide()
         end
         state.visible = k
+        if not preview and S.Extras and S.Extras.Fit then pcall(S.Extras.Fit, lf, w, #lines > 0 and math.min(h, y + 2) or 0, true) end
         if not preview and W.LayoutQuestItems then pcall(W.LayoutQuestItems, state) end
         if #lines > k and #lines > 0 then
             local th = math.max(8, h * k / #lines)

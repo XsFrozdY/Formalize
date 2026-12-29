@@ -186,16 +186,18 @@ end
 -- (any: its drawn shapes and texts too, wherever the game can turn them)
 local function Turn(f, rad, depth, any)
     if depth > 3 then return end
-    for _, r in ipairs({ f:GetRegions() }) do
+    if f.FormalizeTurns then S.Render.ShowTurn(f, -rad)   -- (drawn turned: its pictures stay upright)
+    else for _, r in ipairs({ f:GetRegions() }) do
         if r and any and not r.SetRotation and type(r.FormalizeSvg) == "table" and rad ~= 0 and not r.FormalizeTwin then
             -- a vector object can't turn: the same picture as a texture takes its place
             local v = r.FormalizeSvg
             local t = S.Render.MakeVector(v.host, v.layout, v.file, v.layer, true)
             r.FormalizeTwin = t or true
-            if t and t.SetRotation then t:SetAllPoints(r) t:SetAlpha(r:GetAlpha() or 1) r:SetAlpha(0) pcall(t.SetRotation, t, rad) end
+            if t and not t.SetRotation then t:Hide() t = nil end   -- (this client can't turn it: it stays as it is)
+            if t then t:SetAllPoints(r) t:SetAlpha(r:GetAlpha() or 1) r:SetAlpha(0) pcall(t.SetRotation, t, rad) end
         end
         if r and r.SetRotation and r.GetObjectType and (any or r:GetObjectType() == "Texture") then pcall(r.SetRotation, r, rad) end
-    end
+    end end
     for _, c in ipairs({ f:GetChildren() }) do
         if c then Turn(c, rad, depth + 1, any) end
     end

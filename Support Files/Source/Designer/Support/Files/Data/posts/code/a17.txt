@@ -1,0 +1,3044 @@
+@file Addon/ActionBars.lua|changed|32|3
+@@ 674|674
+     PET_AGGRESSIVE_TEXTURE = "Interface\\Icons\\Ability_Racial_BloodRage", PET_DEFENSIVE_TEXTURE = "Interface\\Icons\\Ability_Defend",
+     PET_PASSIVE_TEXTURE = "Interface\\Icons\\Ability_Seal", PET_ASSIST_TEXTURE = "Interface\\Icons\\Ability_Hunter_Pet_Assist",
+ }
+>A.UNKNOWN_ICON = 134400   -- (the question mark, by its number: every client has it)
+<A.UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+ function A.PetTexture(tex, token)
+     if type(tex) == "number" then return tex end
+     if type(tex) ~= "string" or tex == "" then return A.UNKNOWN_ICON end
+     if not tex:find("[\\/]") then   -- a token, not a path
+         local g = _G[tex]
+>        if type(g) == "number" or (type(g) == "string" and g ~= "") then return g end   -- (newer clients: the picture's number)
+<        if type(g) == "string" and g ~= "" then return g end
+         return A.PET_TEXTURES[tex] or A.UNKNOWN_ICON
+     end
+     return tex
+@@ 747|747
+     if GetShapeshiftFormCooldown then SetCooldown(b, GetShapeshiftFormCooldown(i)) end
+ end
+ 
++-- The pictures round a bar are there only while the bar is: with nothing on it (and no empty buttons shown, nothing being
++-- dragged) its plate goes too.
++local function BarArt(lf, buttons)
++    local f = lf:GetParent()
++    local p = f and f.FormalizeDef
++    if type(p) ~= "table" or S.unlocked then return end
++    local used = false
++    for _, b in ipairs(buttons) do if b:GetAlpha() > 0 then used = true break end end
++    lf.FormalizeUsed = used
++    S.Render.BackArt(lf, used)
++    local any = false
++    for _, q in ipairs(f.FormalizeLayerFrames or {}) do
++        local k = tostring(q.FormalizeLayerDef and q.FormalizeLayerDef.kind or "shape"):lower()
++        if k == "actionbar" then any = any or q.FormalizeUsed ~= false
++        elseif k ~= "shape" and k ~= "text" then any = true end
++    end
++    for _, q in ipairs(f.FormalizeLayerFrames or {}) do
++        local k = tostring(q.FormalizeLayerDef and q.FormalizeLayerDef.kind or "shape"):lower()
++        local empty = not any or nil
++        if (k == "shape" or k == "text") and q.FormalizeEmpty ~= empty then
++            q.FormalizeEmpty = empty
++            S.Render.LayerAlpha(q)
++        end
++    end
++end
++A.BarArt = BarArt
++
+ local function HotKeys(bar, buttons)
+     local def = BARS[bar]
+     local show = Setting("actionbars.hotkeys", true)
+@@ 808|781
+ function A.Build(lf, layout, l, preview, ctx)
+     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
+     if back then back:SetAllPoints(lf) end
++    lf.FormalizeBackArt = back
+     local bar = A.ResolveBar(l, ctx and ctx.barIndex)
+     local n, rows = A.Shape(l, bar)
+     local cells, size = A.Grid(lf:GetWidth(), lf:GetHeight(), n, rows)
+@@ 890|862
+         w.events = EVENTS
+         w.update = function()
+             refreshNumbered()
++            pcall(BarArt, lf, buttons)
+             HotKeys(bar, buttons)
+         end
+         if def.paged and RegisterStateDriver then
+@@ 1068|1039
+ function A.Collapsed(lf)
+     local l = lf.FormalizeLayerDef
+     local c = type(l) == "table" and tostring(l.collapse or "none"):lower() or "none"
+-    if c == "none" or c == "" then return false end
+     if lf.FormalizeUnchosen then return true end   -- (a bar another design provides)
++    if c == "none" or c == "" then return false end
+     if c == "nostance" then return NumForms() == 0 end
+     if c == "nopet" then return not A.HasPetBar() end
+     if c == "empty" then return LayerEmpty(lf) end
+@file Addon/AddonBox.lua|changed|121|23
+@@ 25|25
+     return false
+ end
+ 
+>-- Has the design a settings button of its own on the screen?
+<local SIZE = 22
++function A.DesignSettings()
++    for _, layout in ipairs(S.layouts or {}) do
++        if not S.IsActive or S.IsActive(layout) then
++            for _, f in ipairs(layout.frames or {}) do
++                local p = f.FormalizeDef
++                if f.FormalizeOn and type(p) == "table" and not (p.settings or p.skin or p.offscreen) then
++                    for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do
++                        local a = tostring(l.action or ""):lower()
++                        if (a == "settings" or a == "formalize") and not l.disabled then return true end
++                    end
++                end
++            end
++        end
++    end
++    return false
++end
++
++local SIZE = 24
+ local function IconButton(name, icon, fallback, tip)
+     local b = CreateFrame("Button", name, Minimap or UIParent)
+     b:SetSize(SIZE, SIZE)
+@@ 81|63
+     return panel
+ end
+ 
++-- The buttons in `taken` that are still in `host` go back where they were, at their own size.
++local function GiveBack(taken, host)
++    for f, info in pairs(taken) do
++        if f:GetParent() == host then
++            pcall(f.SetParent, f, info.parent or Minimap)
++            if info.scale then pcall(f.SetScale, f, info.scale) end
++        end
++    end
++end
++
+ -- Takes the other addons' minimap buttons into the panel, in a grid. Out of combat only.
+ function A.Gather()
+     if InCombatLockdown and InCombatLockdown() then return 0 end
+     local find = S.Extras and S.Extras.AddonButtons
+-    local list = find and find() or {}
+     local p = A.Panel()
+>    local list = {}
+<    local size, gap, per = 28, 4, 6
+>    for f in pairs(A.taken) do if f:GetParent() == p and f:IsShown() then list[#list + 1] = f end end
+<    for i, f in ipairs(list) do
+>    for _, f in ipairs(find and find() or {}) do list[#list + 1] = f end
+<        if not A.taken[f] then A.taken[f] = { parent = f:GetParent() } end
+>    table.sort(list, function(a, b) return tostring(a:GetName()) < tostring(b:GetName()) end)
+<        f:SetParent(p)
+>    if #list > 0 then p:SetSize(S.Extras.LayAddonButtons(p, list, A.taken, 6, 28, 4, 8)) else p:SetSize(150, 36) end
+<        f:ClearAllPoints()
+-        f:SetPoint("TOPLEFT", p, "TOPLEFT", 8 + ((i - 1) % per) * (size + gap), -8 - math.floor((i - 1) / per) * (size + gap))
+-        f:SetFrameLevel(p:GetFrameLevel() + 2)
+-        f:Show()
+-    end
+-    local cols = math.max(1, math.min(per, #list))
+-    local rows = math.max(1, math.ceil(#list / per))
+-    p:SetSize(16 + cols * (size + gap) - gap, 16 + rows * (size + gap) - gap)
+-    if #list == 0 then p:SetSize(150, 36) end
+     p.empty:SetShown(#list == 0)
+     A.count = #list
+     return #list
+@@ 109|90
+ -- Gives the buttons back to the minimap (setting off, or a design's addon box takes them).
+ function A.Release()
+     if InCombatLockdown and InCombatLockdown() then return end
+>    GiveBack(A.taken, panel)
+<    for f, info in pairs(A.taken) do
+-        pcall(f.SetParent, f, info.parent or Minimap)
+-    end
+     A.taken = {}
+ end
+ 
++-- The design's own addon box, while it is one of the Widgets in use.
++local function OwnBox()
++    for _, e in ipairs((S.Extras and S.Extras.built) or {}) do
++        local f = e.kind == "addonbox" and not e.preview and e.lf and not e.lf.FormalizeDisabled and e.lf:GetParent()
++        if f and f.FormalizeOn then return f end
++    end
++end
++A.OwnBox = OwnBox
++
++-- Buttons that stay round the map stand outside the design's ring, not on it.
++function A.OutsideMap()
++    local mm, lf = Minimap, S.Render and S.Render.minimapOwner
++    if not mm or not lf then return end
++    local d, p = lf.FormalizeLayerDef, lf:GetParent() and lf:GetParent().FormalizeDef
++    if type(d) ~= "table" or type(p) ~= "table" then return end
++    local out = math.max(0, (math.min(tonumber(p.w) or 0, tonumber(p.h) or 0) - math.min(tonumber(d.w) or 0, tonumber(d.h) or 0)) / 2)
++    local lib = type(LibStub) == "table" and LibStub.GetLibrary and LibStub:GetLibrary("LibDBIcon-1.0", true)
++    if lib and lib.SetButtonRadius then pcall(lib.SetButtonRadius, lib, out + 10) end
++    A.radius = out + 10
++    -- (those of addons without that library: pushed out along the line they stand on)
++    local mx, my = mm:GetCenter()
++    if not mx or d.shape ~= "circle" then return end
++    local far = (mm:GetWidth() or 0) / 2 + out + 10
++    for _, f in ipairs(S.Extras.AddonButtons()) do
++        if not tostring(f:GetName()):find("^LibDBIcon") and f:GetParent() == mm then
++            local x, y = f:GetCenter()
++            local k = x and f:GetScale() or 1
++            local dx, dy = x and x * k - mx or 0, x and y * k - my or 0
++            local r = math.sqrt(dx * dx + dy * dy)
++            if r > 20 and r < far - 1 then
++                f:ClearAllPoints()
++                f:SetPoint("CENTER", mm, "CENTER", dx / r * far / k, dy / r * far / k)
++            end
++        end
++    end
++end
++
+ function A.Toggle()
++    local own = OwnBox()
++    if own then
++        if InCombatLockdown and InCombatLockdown() then return end
++        own:SetShown(not own:IsShown())
++        return
++    end
+     local p = A.Panel()
+     if p:IsShown() then p:Hide() return end
+     A.Gather()
+     p:ClearAllPoints()
+>    -- away from the nearest edges of the screen: up from the lower half, left from the right half
+<    p:SetPoint("TOPRIGHT", box or Minimap or UIParent, "BOTTOMLEFT", -2, -2)
++    local at = box or Minimap or UIParent
++    local x, y = at:GetCenter()
++    local k = at:GetEffectiveScale() / UIParent:GetEffectiveScale()
++    local up, left = y and y * k < UIParent:GetHeight() / 2, not x or x * k > UIParent:GetWidth() / 2
++    p:SetPoint((up and "BOTTOM" or "TOP") .. (left and "RIGHT" or "LEFT"), at, (up and "TOP" or "BOTTOM") .. (left and "LEFT" or "RIGHT"), left and -2 or 2, up and 2 or -2)
+     p:Show()
+ end
+ 
+@@ 218|153
+ -------------------------------------------------------------------- refresh
+ function A.Refresh()
+     A.Build()
+>    -- one settings button: the design's own, where it has one
+<    local boxOn = Setting("minimap.addonbox") and not A.DesignHas("addonbox")
+>    local on = Setting("minimap.addonbox")
+<    if gear then gear:SetShown(true) end
+>    if gear then gear:SetShown(not A.DesignSettings()) end
+<    if box then box:SetShown(boxOn) end
+>    if box then
+<    if boxOn then A.Gather() else A.Release(); if panel then panel:Hide() end end
++        -- the corners of the design's map are free: the button for the addon box in the lower left one, the gear over it
++        local lf = S.Render and S.Render.minimapOwner
++        local host = lf and lf:GetParent() or Minimap
++        box:SetParent(host)
++        box:SetFrameLevel(math.max(host:GetFrameLevel(), Minimap:GetFrameLevel()) + 60)
++        box:ClearAllPoints()
++        box:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 2, 2)
++        gear:SetParent(host)
++        gear:SetFrameLevel(box:GetFrameLevel())
++        gear:ClearAllPoints()
++        gear:SetPoint("BOTTOM", box, "TOP", 0, 3)
++        box:SetShown(on)
++    end
++    -- a design's box that is not in use (any more) lets go of them first
++    local own = OwnBox()
++    if not (InCombatLockdown and InCombatLockdown()) then
++        for _, e in ipairs((S.Extras and S.Extras.built) or {}) do
++            if e.kind == "addonbox" and e.taken and e.lf and e.lf:GetParent() ~= own then GiveBack(e.taken, e.lf); e.taken = {} end
++        end
++    end
++    if on and not own then A.Gather() else
++        A.Release()
++        if panel then panel:Hide() end
++    end
++    A.OutsideMap()
+     A.Mail()
+ end
+ 
+@@ 267|177
+     C.OnChange("minimap.addonbox", function() pcall(A.Refresh) end)
+     C.OnChange("minimap.mail", function() pcall(A.Mail) end)
+ end
++local prevActive = S.ApplyActive
++if prevActive then
++    S.ApplyActive = function(...)
++        local r = { prevActive(...) }
++        if gear and S.After then S.After(0.1, function() pcall(A.Refresh) end) end
++        return unpack(r, 1, table.maxn(r))
++    end
++end
+ if S.AddCommand then S.AddCommand({ "addons", "addonbox" }, "the addon box (other addons' minimap buttons)", function() A.Toggle() end) end
+@file Addon/Anim.lua|changed|5|3
+@@ 186|186
+ -- (any: its drawn shapes and texts too, wherever the game can turn them)
+ local function Turn(f, rad, depth, any)
+     if depth > 3 then return end
+>    if f.FormalizeTurns then S.Render.ShowTurn(f, -rad)   -- (drawn turned: its pictures stay upright)
+<    for _, r in ipairs({ f:GetRegions() }) do
++    else for _, r in ipairs({ f:GetRegions() }) do
+         if r and any and not r.SetRotation and type(r.FormalizeSvg) == "table" and rad ~= 0 and not r.FormalizeTwin then
+             -- a vector object can't turn: the same picture as a texture takes its place
+             local v = r.FormalizeSvg
+             local t = S.Render.MakeVector(v.host, v.layout, v.file, v.layer, true)
+             r.FormalizeTwin = t or true
+>            if t and not t.SetRotation then t:Hide() t = nil end   -- (this client can't turn it: it stays as it is)
+<            if t and t.SetRotation then t:SetAllPoints(r) t:SetAlpha(r:GetAlpha() or 1) r:SetAlpha(0) pcall(t.SetRotation, t, rad) end
++            if t then t:SetAllPoints(r) t:SetAlpha(r:GetAlpha() or 1) r:SetAlpha(0) pcall(t.SetRotation, t, rad) end
+         end
+         if r and r.SetRotation and r.GetObjectType and (any or r:GetObjectType() == "Texture") then pcall(r.SetRotation, r, rad) end
+>    end end
+<    end
+     for _, c in ipairs({ f:GetChildren() }) do
+         if c then Turn(c, rad, depth + 1, any) end
+     end
+@file Addon/Bags.lua|changed|1|0
+@@ 2459|2459
+ function B.BuildLayer(lf, layout, l, preview, kind)
+     if S.Render and S.Render.MakeVector then
+         local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
++        lf.FormalizeBackArt = back
+         if back then back:SetAllPoints(lf) end
+     end
+     if preview then return end
+@file Addon/BarLayout.lua|changed|4|1
+@@ 308|308
+ end
+ 
+ if C then
+>    C.OnChange("bars.layout", function()
+<    C.OnChange("bars.layout", function() B.Apply() end)
++        if S.UiTab and S.UiTab.FollowBars then S.UiTab.FollowBars(C.Get("bars.layout")) end
++        B.Apply()
++    end)
+     C.OnChange("bars.rows", function() B.Apply() end)
+ end
+ local prevApply = S.ApplyActive
+@file Addon/Bindings.lua|changed|12|1
+@@ 293|293
+ local UNIT_EVENTS_HEALTH = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }
+ local UNIT_EVENTS_POWER = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
+ local UNIT_EVENTS_PRED = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }
++-- (kept with the saved settings: a picture or a cast that fails in the game can be looked up afterwards)
++do
++    local out = CreateFrame("Frame")
++    pcall(out.RegisterEvent, out, "PLAYER_LOGOUT")
++    out:SetScript("OnEvent", function()
++        if type(FormalizeDB) == "table" and S.Render and S.Render.client then FormalizeDB.client = S.Render.client end
++    end)
++end
+ local UNIT_EVENTS_CAST = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
+     "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_CHANNEL_UPDATE" }
+@@ 919|911
+         tFrame, tFast, tSlow, tUnits = tFrame + dt, tFast + dt, tSlow + dt, tUnits + dt
+         local function run(list)
+             for _, w in ipairs(list) do
+>                if w.always or not w.frame or w.frame:IsVisible() then B.Update(w) end
+<                if not w.frame or w.frame:IsVisible() then B.Update(w) end
+             end
+         end
+         local iFrame, iFast, iSlow = 0.03, 0.25, 1
+@@ 1449|1441
+     w.poll = def.poll
+     w.lagOn = (w.lag ~= nil or w.singleLag ~= nil) and def.cast == true
+     if not def.cast then w.castFrame = nil end
++    -- (a cast bar is looked at while it is hidden too: opening a chest or picking something up is a cast that
++    -- doesn't always tell when it starts)
++    w.always = def.cast == true or nil
+     w.clear = function(self)
+         if self.single then SetSingle(self.single, 0, 0) end
+         if self.singleHeal then SetSingle(self.singleHeal, 0, 0) end
+@file Addon/Cooldowns.lua|changed|6|0
+@@ 362|362
+         s:Hide()
+     end
+     host.shown = n
++    if host.lf and S.Extras and S.Extras.Fit then
++        local long = n > 0 and n * (host.size + host.gap) - host.gap or 0
++        if host.vertical then pcall(S.Extras.Fit, host.lf, host.lf.FormalizeLayerDef and tonumber(host.lf.FormalizeLayerDef.w) or host.size, long)
++        else pcall(S.Extras.Fit, host.lf, long, host.lf.FormalizeLayerDef and tonumber(host.lf.FormalizeLayerDef.h) or host.size) end
++    end
+ end
+ 
+ ---------------------------------------------------------------------------
+@@ 379|374
+     frame:SetFrameLevel(lf:GetFrameLevel() + 1)
+     if l.svg and S.Render and S.Render.MakeVector then
+         local art = S.Render.MakeVector(frame, layout, l.svg, "BACKGROUND")
++        lf.FormalizeBackArt = art
+         if art then art:SetAllPoints(frame) end
+     end
+     local vertical = h > w
+@file Addon/Designs.lua|changed|2|1
+@@ 110|110
+     local f = CreateFrame("Frame", name, UIParent)
+     f:SetSize(w, h)
+     f:SetPoint("CENTER")
+>    f:SetFrameStrata("HIGH")
+<    f:SetFrameStrata("DIALOG")
++    if f.SetToplevel then f:SetToplevel(true) end
+     f:SetMovable(true)
+     f:EnableMouse(true)
+     f:RegisterForDrag("LeftButton")
+@file Addon/Durability.lua|changed|14|23
+@@ 1|1
+ -- Formalize: durability (checklist 4.23). Native: works without any design.
+ --   * instead of the game's armour figure, a small bar per gear slot (head ... ranged) under the
+ --     minimap, green > yellow > red, shown while anything is at 50 % or less (or always, with
+>--     durability.always); the game's figure is made see-through (nothing else about it changes). Every part
+<--     durability.always); the game's figure is made see-through (nothing else about it changes). A worn part
+ --     has its item's icon under its bar, never on it
+ --   * the same thin bar along the bottom of each slot on the character sheet
+ --   * a repair reminder in chat when the worst item drops to 25 % (once per drop) and at a vendor
+@@ 40|40
+ end
+ 
+ -- Where a row of bars and icons goes in w x h: a list of { slot, frac, bar = { x, y, w, h }, icon = { x, y, size } or nil }
+>-- (x, y from the bottom left). Each part has its icon beside its bar, under it or to the left, whichever leaves the
+<-- (x, y from the bottom left). Each worn part (below 100 %) has its icon beside its bar, under it or to the left,
+>-- larger icon.
+<-- whichever leaves the larger icon. Where all of them would leave no room for icons, only the worn parts are there.
+-D.MIN_ICON = 10
+ function D.Arrange(fr, w, h)
+>    local list = {}
+<    local all, worn = {}, {}
+     for _, s in ipairs(D.SLOTS) do
+         local f = fr[s[1]]
+>        if f then list[#list + 1] = { slot = s[1], frac = f } end
+<        if f then all[#all + 1] = { slot = s[1], frac = f }; if f < 1 then worn[#worn + 1] = all[#all] end end
+     end
+>    local gap = math.min(2, 0.15 * w / math.max(1, #list))
+<    local gap
+>    local cw = (w - gap * (#list - 1)) / math.max(1, #list)
+<    local function size(list)
+>    local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
+<        gap = math.min(2, 0.15 * w / math.max(1, #list))
+>    local side = beside > under
+<        local cw = (w - gap * (#list - 1)) / math.max(1, #list)
+>    local icon = math.max(1, side and beside or under)
+<        local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
+-        if under >= beside then return under, false, cw end
+-        return beside, true, cw
+-    end
+-    local list = all
+-    local icon, side, cw = size(list)
+-    if #worn > 0 and #worn < #all and icon < D.MIN_ICON then list = worn; icon, side, cw = size(list) end
+     for i, e in ipairs(list) do
+         local x = (i - 1) * (cw + gap)
+>        if side then
+<        local has = e.frac < 1
+-        if #worn == 0 then e.bar = { x, 0, cw, h }
+-        elseif side then
+             e.bar = { x + cw * 0.6, 0, cw * 0.4, h }
+>            e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon }
+<            if has then e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon } end
+         else
+             e.bar = { x, icon + 1, cw, h - icon - 1 }
+>            e.icon = { x + (cw - icon) / 2, 0, icon }
+<            if has then e.icon = { x + (cw - icon) / 2, 0, icon } end
+         end
+     end
+     return list
+@@ 142|151
+         else
+             bar.fill:Hide(); bar.bg:SetAlpha(0.25)
+         end
+>        local picture = f and D.Icon(s[1])
+<        local picture = f and f < 1 and D.Icon(s[1])
+         if picture then bar.icon:SetTexture(picture) end
+         bar.icon:SetShown(picture and true or false)
+         local sb = on and SheetBar(s[2])
+@file Addon/Extras.lua|changed|61|1
+@@ 51|51
+     end
+     rows.Fill = function(list)
+         for i = 1, #rows do rows[i]:SetText(list[i] or "") end
++        if not e.preview then
++            local n = math.min(#rows, #list)
++            pcall(X.Fit, e.lf, e.w, n > 0 and n * (h + 3) + 4 or 0)
++        end
+     end
+     return rows
+ end
+@@ 175|171
+     return f
+ end
+ 
++-- The backgrounds of a Widget are as large as what stands on them: w x h is what the layer `lf` holds now. The pictures
++-- that lie behind it grow and shrink with it, what stands beside or under it moves along, and with nothing in it
++-- (w or h 0) they are gone. A Widget in the lower half of the screen grows upwards, one in the right half to the left.
++-- keep: the layer itself keeps its box (it is laid out for the largest size).
++function X.Fit(lf, w, h, keep)
++    local f, l = lf:GetParent(), lf.FormalizeLayerDef
++    local p = f and f.FormalizeDef
++    if type(p) ~= "table" or type(l) ~= "table" or not f.FormalizeLayerFrames or f.FormalizeSkin or lf.FormalizeUser then return false end
++    if InCombatLockdown() and ((f.IsProtected and f:IsProtected()) or (lf.IsProtected and lf:IsProtected())) then return false end
++    local lx, ly, lw, lh = tonumber(l.x) or 0, tonumber(l.y) or 0, tonumber(l.w) or 0, tonumber(l.h) or 0
++    local none = w <= 0 or h <= 0
++    local ok, cx, cy = pcall(f.GetCenter, f)
++    local k = f:GetEffectiveScale() / math.max(0.001, UIParent:GetEffectiveScale())
++    local up = ok and cy ~= nil and cy * k < (UIParent:GetHeight() or 0) / 2 or false
++    local left = ok and cx ~= nil and cx * k > (UIParent:GetWidth() or 0) / 2 or false
++    local key = table.concat({ math.floor(w + 0.5), math.floor(h + 0.5), tostring(up), tostring(left) }, " ")
++    if lf.FormalizeFit == key then return true end
++    lf.FormalizeFit = key
++    local dw, dh = none and 0 or w - lw, none and 0 or h - lh
++    local ox, oy = left and -dw or 0, up and dh or 0
++    local rest = false   -- does the Widget hold anything else that says something?
++    for _, q in ipairs(f.FormalizeLayerFrames) do
++        local d = q.FormalizeLayerDef or {}
++        if q ~= lf and tostring(d.kind or "shape"):lower() ~= "shape" then rest = true end
++    end
++    for _, q in ipairs(f.FormalizeLayerFrames) do
++        local d = q.FormalizeLayerDef or {}
++        local x, y, qw, qh = tonumber(d.x) or 0, tonumber(d.y) or 0, tonumber(d.w) or 0, tonumber(d.h) or 0
++        local shape = tostring(d.kind or "shape"):lower() == "shape"
++        local px, py = x + ox, -y + oy
++        if q == lf then
++            if not keep then q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh)) end
++        elseif shape and x <= lx + 1 and x + qw >= lx + lw - 1 and y <= ly + 1 and y + qh >= ly + lh - 1 then
++            q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh))
++        else
++            if shape and qw > lw * 0.6 then q:SetWidth(math.max(1, qw + dw)) end     -- (a line across it)
++            if x >= lx + lw - 1 then px = px + dw end
++            if y >= ly + lh - 1 then py = py - dh end
++        end
++        q:ClearAllPoints()
++        q:SetPoint("TOPLEFT", f, "TOPLEFT", px, py)
++        if shape and not rest then
++            q.FormalizeEmpty = none or nil
++            S.Render.LayerAlpha(q)
++        end
++    end
++    local back = lf.FormalizeBackArt   -- (its own background, where the layer keeps its box)
++    if back and back.SetPoint then
++        back:ClearAllPoints()
++        back:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
++        back:SetPoint("BOTTOMRIGHT", lf, "TOPLEFT", math.max(1, w), -math.max(1, h))
++        S.Render.BackArt(lf, not none)
++    end
++    return true
++end
++
+ function X.Build(kind, lf, layout, l, preview, ctx, unit)
+     local spec = X.kinds[kind]
+>    if l.svg then S.Render.BuildShape(lf, layout, l); lf.FormalizeBackArt = lf.FormalizeArt end
+<    if l.svg then S.Render.BuildShape(lf, layout, l) end
+     local e = { kind = kind, lf = lf, layout = layout, l = l, opts = type(l.opts) == "table" and l.opts or {}, unit = unit,
+                 preview = preview, ctx = ctx, w = lf:GetWidth(), h = lf:GetHeight() }
+     lf.FormalizeExtra = e
+@file Addon/Flight.lua|changed|57|3
+@@ 118|118
+ bar.route = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+ bar.route:SetPoint("BOTTOM", bar, "TOP", 0, 2)
+ bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+>bar.time:SetPoint("TOP", bar, "BOTTOM", 0, -3)
+<bar.time:SetPoint("RIGHT", bar, "LEFT", -6, 0)
+ bar.place = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+>bar.place:SetPoint("TOP", bar.time, "BOTTOM", 0, -2)
+<bar.place:SetPoint("TOP", bar, "BOTTOM", 0, -2)
+ bar.ticks = {}
+ bar.leave = CreateFrame("Button", nil, bar)
+ bar.leave:SetSize(44, 16)
+@@ 144|144
+     return false
+ end
+ 
++-- A design's own bar says nothing: what it needs to say stands over and under it.
++local words
++function F.DesignBar()
++    for _, w in ipairs(S.Bindings and S.Bindings.all or {}) do
++        if w.source == "travel.flight" and w.frame and not w.frame.FormalizeDisabled and (not w.layout or not S.IsActive or S.IsActive(w.layout))
++            and w.frame.IsVisible and w.frame:IsVisible() then return w.frame end
++    end
++end
++local function Words(bar)
++    if not words then
++        words = CreateFrame("Frame", nil, UIParent)
++        for i, size in ipairs({ 12, 12, 11 }) do
++            local fs = words:CreateFontString(nil, "OVERLAY")
++            fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
++            words[i] = fs
++        end
++        words[3]:SetTextColor(0.75, 0.78, 0.84)
++        F.words = words
++    end
++    if words.bar ~= bar then
++        words.bar = bar
++        words:SetParent(bar)
++        words:SetAllPoints(bar)
++        words:SetFrameLevel(bar:GetFrameLevel() + 30)
++        words[1]:ClearAllPoints(); words[1]:SetPoint("BOTTOM", bar, "TOP", 0, 4)
++        words[2]:ClearAllPoints(); words[2]:SetPoint("TOP", bar, "BOTTOM", 0, -4)
++        words[3]:ClearAllPoints(); words[3]:SetPoint("TOP", words[2], "BOTTOM", 0, -2)
++    end
++    return words
++end
++
+ local function Clock(s)
+     s = math.max(0, math.floor(s + 0.5))
+     return ("%d:%02d"):format(math.floor(s / 60), s % 60)
+ end
+ 
++-- "1:20 of 3:25 flown   2:05 left   39%"
++function F.Said(cur, total, learned)
++    return ("%s of %s flown   %s left%s   %d%%"):format(Clock(cur), Clock(total), Clock(total - cur), learned and "" or " (estimated)",
++        math.floor((total > 0 and cur / total or 0) * 100 + 0.5))
++end
++-- The last stop passed and the next one, at 0..1 of the way.
++function F.Places(frac)
++    local passed, nextStop
++    for _, st in ipairs(F.route and F.route.stops or {}) do
++        if st.at <= frac then passed = st.name elseif not nextStop then nextStop = st.name end
++    end
++    return passed, nextStop
++end
+ -- What the bar shows now (nil when hidden): { left, route, passed, next }
+ function F.Update()
+     local cur, total = F.Progress()
+     local wantBar = cur and not (C and C.Get("flight.native") == false) and not F.DesignHasBar()
++    local own = cur and not wantBar and F.DesignBar()
++    if words then words:SetShown(own and true or false) end
++    if own then
++        local r, t, done = F.route, Words(own), total > 0 and cur / total or 0
++        local passed, nextStop = F.Places(done)
++        t[1]:SetText(tostring(r.from) .. " > " .. tostring(r.to))
++        t[2]:SetText(F.Said(cur, total, r.learned))
++        t[3]:SetText((passed and ("Passed " .. passed) or "") .. (nextStop and ((passed and "   " or "") .. "Next " .. nextStop) or ""))
++        t:Show()
++    end
+     if not wantBar then
+         bar:Hide()
+         F.shown = nil
+@@ 217|163
+     bar:SetValue(cur)
+     local routeText = tostring(r.from) .. " > " .. tostring(r.to)
+     bar.route:SetText(routeText)
+>    bar.time:SetText(F.Said(cur, total, r.learned))
+<    bar.time:SetText(Clock(total - cur) .. (r.learned and "" or " (estimated)"))
+     local frac = total > 0 and cur / total or 0
+     local passed, nextStop
+     for _, t in pairs(bar.ticks) do t:Hide() end
+@file Addon/FlightMap.lua|changed|30|2
+@@ 133|133
+     if fx and fy then return fx, fy end
+ end
+ 
++-- The flight points on the screen: { x, y } from the host's top left, and the lowest level any of them has.
++function M.Points(host, fm)
++    local out, low = {}, nil
++    local function add(b)
++        if type(b) ~= "table" or not b.IsShown or not b:IsShown() then return end
++        local x, y = b:GetCenter()
++        local l, t = host:GetLeft(), host:GetTop()
++        if not x or not l or not t then return end
++        local k = b:GetEffectiveScale() / math.max(0.001, host:GetEffectiveScale())
++        out[#out + 1] = { x * k - l, t - y * k }
++        low = math.min(low or 99999, b:GetFrameLevel())
++    end
++    for i = 1, tonumber(Call(NumTaxiNodes)) or 0 do add(_G["TaxiButton" .. i]) end
++    if type(fm) == "table" and fm.EnumeratePinsByTemplate then
++        pcall(function() for pin in fm:EnumeratePinsByTemplate("FlightMap_FlightPointPinTemplate") do add(pin) end end)
++    end
++    return out, low
++end
++
+ local pins = {}
+ M.pins = pins
+ local function Pin(i, parent)
+@@ 165|146
+         p.text:SetText("?")
+         Own(p); Own(p.text)
+         p:EnableMouse(true)
++        -- (only the pointer over it counts: a click goes to the flight point there)
++        if p.SetMouseClickEnabled then p:SetMouseClickEnabled(false) end
+         p:SetScript("OnEnter", function(self)
+             if not GameTooltip or not self.titles then return end
+             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+@@ 198|177
+             local w, h = host:GetWidth(), host:GetHeight()
+             -- (the modern map's sheet is larger than the window: marks keep their size on screen)
+             local scale = host:GetEffectiveScale() / math.max(0.001, UIParent:GetEffectiveScale())
++            local points, low = M.Points(host, fm)
++            local under = math.max(host:GetFrameLevel() + 1, math.min(host:GetFrameLevel() + 40, (low or 1000) - 1))
+             for _, q in ipairs(M.Quests(id)) do
+                 local x, y = fx(q.x), fy(q.y)
+                 if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+                     n = n + 1
+                     local p = Pin(n, host)
+>                    p:SetFrameLevel(under)   -- (always behind the flight points: those are what the map is for)
+<                    p:SetFrameLevel(host:GetFrameLevel() + 40)
+                     local k = scale > 0 and scale < 1 and 1 / scale or 1
+                     p:SetScale(k)
+                     p:ClearAllPoints()
+>                    -- on a flight point: beside it, so both are seen
+<                    p:SetPoint("CENTER", host, "TOPLEFT", x * w / k, -y * h / k)
++                    local px, py = x * w, y * h
++                    for _, a in ipairs(points) do
++                        if math.abs(a[1] - px) < 14 * k and math.abs(a[2] - py) < 14 * k then px, py = a[1] + 16 * k, a[2] - 14 * k break end
++                    end
++                    p:SetPoint("CENTER", host, "TOPLEFT", px / k, -py / k)
+                     p.titles, p.done = q.titles, q.done
+                     if q.done then p.text:SetTextColor(1, 0.82, 0) else p.text:SetTextColor(0.7, 0.7, 0.7) end
+                     p:Show()
+@file Addon/Formalize_Addon.toc|changed|2|0
+@@ 76|76
+ Parts.lua
+ BlizzardSettings.lua
+ Homes.lua
++InfoStrip.lua
+ KeyBind.lua
+ RaidTools.lua
+ GroupFinder.lua
+@@ 148|147
+ RewardPick.lua
+ GearScore.lua
+ Skins.lua
++SkinWindows.lua
+ Policy.lua
+ StoreKey.lua
+ Verify.lua
+@file Addon/FxPlay.lua|changed|23|1
+@@ 242|242
+         return
+     end
+     if lf.FormalizeArt then lf.FormalizeArt:SetAlpha(a) end
++    local turns = lf.FormalizeTurns
++    if turns then turns[turns.shown]:SetAlpha(a) end
+     local pics = lf.FormalizeFrames
+     if pics and pics[pics.shown] then pics[pics.shown]:SetAlpha(a) end
+ end
+@@ 286|284
+     t:ClearAllPoints()
+     t:SetPoint("CENTER", st.at, "TOPLEFT", x, -y)
+     t:SetSize(math.max(0.5, w), math.max(0.5, h))
+>    if t.SetRotation then t:SetRotation(-turn)
+<    if t.SetRotation then t:SetRotation(-turn) end
++    elseif st.fx.look == "streak" or st.fx.what == "sparks" or st.fx.what == "rain" and N(st.v.snow) ~= 1 then
++        local ln = st.lines and st.lines[i]
++        if not ln and st.host.CreateLine then
++            st.lines = st.lines or {}
++            ln = st.host:CreateLine(nil, "OVERLAY")
++            ln:SetColorTexture(1, 1, 1, 1)
++            st.lines[i] = ln
++        end
++        if ln then
++            local dx, dy = math.sin(turn) * h / 2, math.cos(turn) * h / 2
++            ln:SetThickness(math.max(1, w))
++            ln:SetStartPoint("TOPLEFT", st.at, x - dx, -y - dy)
++            ln:SetEndPoint("TOPLEFT", st.at, x + dx, -y + dy)
++            ln:SetVertexColor(r, g, b)
++            ln:SetAlpha(math.min(1, a))
++            t:SetAlpha(0)
++            return
++        end
++    end
+     t:SetVertexColor(r, g, b)
+     t:SetAlpha(math.min(1, a))
+     local glow = N(st.v.halo) / 100
+@@ 444|423
+     end
+     for i = st.n + 1, st.last or 0 do
+         if st.pool[i] then st.pool[i]:SetAlpha(0) end
++        if st.lines and st.lines[i] then st.lines[i]:SetAlpha(0) end
+         if st.halos and st.halos[i] then st.halos[i]:SetAlpha(0) end
+     end
+     st.last = st.n
+@file Addon/Homes.lua|changed|22|1
+@@ 12|12
+ -- A setting for one part only (Parts.lua offers it there): not listed as a general one as well.
+ H.OWN = { ["unitframes.flash.from"] = true, ["unitframes.flash.full"] = true, ["unitframes.incomingheal"] = true, ["unitframes.shield"] = true, ["unitframes.lowglow"] = true, ["unitframes.lowsound"] = true,
+     ["unitframes.healthgradient"] = true, ["unitframes.powercolor"] = true, ["unitframes.emptybehind"] = true, ["unitframes.classcolors"] = true,
++    ["nameplates.namesize"] = true, ["nameplates.barsize"] = true,
+     ["names.format"] = true, ["castbar.lag"] = true, ["castbar.spark"] = true, ["xp.rested"] = true, ["xp.segments"] = true, ["threat.aggroglow"] = true }
+ 
+ -- kind of Component -> its settings ("chat.*" = every setting that starts so)
+@@ 285|284
+         row.lock = function() return A.Fixed(f, name) end
+         out[#out + 1] = row
+     end
+>    local plates, info = false, {}
+<    field({ kind = "number", label = "Size", min = 0.5, max = 2, step = 0.01, percent = true }, "size", 1)
++    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local l = lf.FormalizeLayerDef or {}
++        if tostring(l.kind or ""):lower() == "nameplate" then plates = true end
++        if S.InfoStrip and S.InfoStrip.What(l) then info[#info + 1] = lf end
++    end
++    if plates then   -- (they stand over the units: the Widget's own size changes nothing there)
++        out[#out + 1] = H.Item("nameplates.namesize")
++        out[#out + 1] = H.Item("nameplates.barsize")
++        head("Its place in the Designer")
++    end
++    if #info > 1 and S.InfoStrip.IsStrip(f) then
++        table.insert(out, 1, { kind = "heading", label = "What it shows" })
++        for i, lf in ipairs(info) do
++            local l = lf.FormalizeLayerDef
++            table.insert(out, 1 + i, { kind = "bool", label = S.InfoStrip.What(l), get = function() return not (P.Of(f, l) or {}).off end,
++                set = function(v) return P.Set(f, l, "off", not v and true or nil) end,
++                changed = function() return (P.Of(f, l) or {}).off ~= nil end, reset = function() return P.Set(f, l, "off", nil) end })
++        end
++    end
++    if not plates then field({ kind = "number", label = "Size", min = 0.5, max = 2, step = 0.01, percent = true }, "size", 1) end
+     -- (a Widget turns only when every part of it can)
+     local turns, stretches, bars, texts, shapes = true, true, false, false, false
+     for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do
+@file Addon/InfoStrip.lua|new|172|0
+@@ 1|0
++-- Formalize: the info strip (and every small number on the screen that doesn't say what it is).
++--   * pointing at one of its numbers says what it is, and more about it
++--   * the Widgets tab has a switch for each of them (Homes.lua); what is left out leaves no gap: the rest closes up and
++--     the strip gets shorter
++local S = Formalize
++local I = {}
++S.InfoStrip = I
++local R, P = S.Render, S.Parts
++
++local function Call(fn, ...)
++    if type(fn) ~= "function" then return nil end
++    local ok, a, b, c, d = pcall(fn, ...)
++    if ok then return a, b, c, d end
++end
++local function Num(v)
++    if S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) then return nil end
++    return tonumber(v)
++end
++
++local function Bags(t)
++    local total, free = 0, 0
++    for bag = 0, 4 do
++        local n, f = S.Bindings.BagSlots(bag)
++        total, free = total + n, free + f
++        if n > 0 then t:AddDoubleLine(bag == 0 and "Backpack" or "Bag " .. bag, ("%d of %d free"):format(f, n), 0.8, 0.8, 0.8, 1, 1, 1) end
++    end
++    t:AddDoubleLine("All bags", ("%d of %d free"):format(free, total), 1, 0.82, 0, 1, 1, 1)
++end
++local function Latency(t)
++    local _, _, home, world = Call(GetNetStats)
++    t:AddLine("How long the game's server takes to answer", 1, 1, 1)
++    if Num(home) then t:AddDoubleLine("Home", ("%d ms"):format(home), 0.8, 0.8, 0.8, 1, 1, 1) end
++    if Num(world) then t:AddDoubleLine("World", ("%d ms"):format(world), 0.8, 0.8, 0.8, 1, 1, 1) end
++end
++-- kind of Component -> what it is called, and what its bubble says
++I.KINDS = {
++    fps = { "Frames per second", function(t) t:AddLine("Pictures the game draws each second: more is smoother", 1, 1, 1) end },
++    status = { "Status", function(t) t:AddLine("In combat, resting (you gain rested experience) or marked for PvP", 1, 1, 1) end },
++    bagspace = { "Free bag space", Bags },
++    ammo = { "Ammunition left", function(t)
++        local link = Call(GetInventoryItemLink, "player", 0)
++        t:AddLine(link or "Arrows, bullets or thrown weapons you have left", 1, 1, 1)
++    end },
++    mail = { "Unread mail" },   -- (it has a bubble of its own)
++}
++-- a text that shows one of these -> the same
++I.TEXTS = {
++    ["system.latency"] = { "Latency", Latency }, ["system.fps"] = I.KINDS.fps, ["bags.free"] = I.KINDS.bagspace,
++    ["map.coords"] = { "Your coordinates", function(t) t:AddLine("Where you are on this zone's map: across, down", 1, 1, 1) end },
++    ["clock.time"] = { "Time", function(t)
++        local h, m = Call(GetGameTime)
++        if Num(h) then t:AddDoubleLine("Server time", ("%02d:%02d"):format(h, m or 0), 0.8, 0.8, 0.8, 1, 1, 1) end
++        if date then t:AddDoubleLine("Your time", date("%H:%M"), 0.8, 0.8, 0.8, 1, 1, 1) end
++    end },
++}
++local function Entry(l)
++    if type(l) ~= "table" then return nil end
++    local k = tostring(l.kind or ""):lower()
++    if I.KINDS[k] then return I.KINDS[k] end
++    if k == "text" then
++        local id = tostring(l.text or l.bind or ""):match("^%s*{?([%w%._]+)}?%s*$")
++        return id and I.TEXTS[id] or nil
++    end
++end
++-- What a Component of the strip is called, or nil when it is none.
++function I.What(l) local e = Entry(l) return e and e[1] or nil end
++-- A strip: a Widget that holds two or more of them and nothing else that works.
++function I.IsStrip(f)
++    local n = 0
++    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local l = lf.FormalizeLayerDef or {}
++        if I.KINDS[tostring(l.kind or ""):lower()] then n = n + 1
++        elseif tostring(l.kind or "shape"):lower() ~= "shape" and not Entry(l) then return false end
++    end
++    return n > 1
++end
++
++---------------------------------------------------------------------------
++-- Closing up
++---------------------------------------------------------------------------
++function I.Arrange(f)
++    if f.FormalizeSkin or f.FormalizeSettings or not I.IsStrip(f) then return false end
++    local items = {}
++    for _, lf in ipairs(f.FormalizeLayerFrames) do
++        if I.What(lf.FormalizeLayerDef) then items[#items + 1] = lf end
++    end
++    table.sort(items, function(a, b) return (tonumber(a.FormalizeLayerDef.x) or 0) < (tonumber(b.FormalizeLayerDef.x) or 0) end)
++    local gone, any = 0, false
++    for i, lf in ipairs(items) do
++        local l = lf.FormalizeLayerDef
++        local o = P.Of(f, l) or {}
++        local x, w = tonumber(l.x) or 0, tonumber(l.w) or 0
++        if o.off then
++            local after = items[i + 1] and tonumber(items[i + 1].FormalizeLayerDef.x)
++            local before = items[i - 1] and items[i - 1].FormalizeLayerDef
++            gone = gone + (after and after - x or before and x + w - (tonumber(before.x) or 0) - (tonumber(before.w) or 0) or w)
++        else
++            any = true
++            if gone ~= (lf.FormalizeInfoShift or 0) then
++                lf.FormalizeInfoShift = gone
++                if not lf.FormalizeUser then
++                    lf:ClearAllPoints()
++                    lf:SetPoint("TOPLEFT", f, "TOPLEFT", x - gone, -(tonumber(l.y) or 0))
++                end
++            end
++        end
++    end
++    if gone == (f.FormalizeInfoGone or 0) then return true end
++    f.FormalizeInfoGone = gone
++    local wide = tonumber(f.FormalizeDef.w) or 0
++    for _, lf in ipairs(f.FormalizeLayerFrames) do
++        local l = lf.FormalizeLayerDef or {}
++        if tostring(l.kind or "shape"):lower() == "shape" then
++            local x, w = tonumber(l.x) or 0, tonumber(l.w) or 0
++            if w > wide * 0.6 then lf:SetWidth(math.max(1, w - gone))
++            elseif x + w / 2 > wide / 2 and not lf.FormalizeUser then
++                lf:ClearAllPoints()
++                lf:SetPoint("TOPLEFT", f, "TOPLEFT", x - gone, -(tonumber(l.y) or 0))
++            end
++            lf.FormalizeEmpty = not any or nil
++            R.LayerAlpha(lf)
++        end
++    end
++    return true
++end
++local applyFrame, set, reset = P.ApplyFrame, P.Set, P.Reset
++function P.ApplyFrame(f)
++    applyFrame(f)
++    pcall(I.Arrange, f)
++end
++function P.Set(f, l, field, v)
++    local r = set(f, l, field, v)
++    if field == "off" then pcall(I.Arrange, f) end
++    return r
++end
++function P.Reset(f, l)
++    reset(f, l)
++    pcall(I.Arrange, f)
++end
++
++---------------------------------------------------------------------------
++-- The bubble
++---------------------------------------------------------------------------
++local hooked = setmetatable({}, { __mode = "k" })
++function I.Tip(lf, e)
++    if not GameTooltip then return end
++    GameTooltip:SetOwner(lf, "ANCHOR_BOTTOM")
++    GameTooltip:AddLine(e[1])
++    if e[2] then pcall(e[2], GameTooltip) end
++    GameTooltip:Show()
++end
++function I.Attach(f)
++    if type(f.FormalizeDef) ~= "table" or f.FormalizeSkin or f.FormalizeSettings then return end
++    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
++        local e = Entry(lf.FormalizeLayerDef)
++        if e and e[2] and not hooked[lf] then
++            hooked[lf] = true
++            lf:EnableMouse(true)
++            if lf.SetMouseClickEnabled then lf:SetMouseClickEnabled(false) end
++            lf:SetScript("OnEnter", function(self) I.Tip(self, e) end)
++            lf:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
++        end
++    end
++end
++local prev = R.AfterParent
++R.AfterParent = function(f)
++    if prev then prev(f) end
++    pcall(I.Attach, f)
++end
++for _, layout in ipairs(S.layouts or {}) do
++    for _, f in ipairs(layout.frames or {}) do pcall(I.Attach, f) end
++end
+@file Addon/Kinds/Auras.lua|changed|57|2
+@@ 19|19
+ if S.Config then
+     S.Config.Define("auras.mine", { kind = "bool", default = true, label = "Player / party / raid frames: only your buffs and debuffs you can remove", section = "unitframes", combat = true })
+ end
++if S.Config then
++    S.Config.Define("auras.own", { kind = "bool", default = true, label = "Mark the buffs you cast on others", section = "unitframes", combat = true })
++end
+ W.secureAuras = setmetatable({}, { __mode = "k" })   -- secure cancel button -> { unit, filter, parentType }
+ function W.FrameFilter(filter, unit, parentType)
+     local pt = tostring(parentType or ""):lower()
+@@ 92|89
+ end
+ W.WEAPON_RGB = { 0.55, 0.25, 0.85 }
+ 
++-- Did the player (or the player's pet) put aura i on the unit?
++function W.AuraMine(unit, i, filter)
++    local yes
++    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
++        local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
++        if not ok or type(d) ~= "table" then return false end
++        yes = d.isFromPlayerOrPlayerPet
++        if type(yes) == "nil" then yes = d.sourceUnit end
++        if (type(yes) == "nil" or IsSecret(yes)) and C_UnitAuras.IsAuraFilteredOutByInstanceID and d.auraInstanceID then
++            local okF, out = pcall(C_UnitAuras.IsAuraFilteredOutByInstanceID, unit, d.auraInstanceID, filter .. "|PLAYER")
++            if okF and not IsSecret(out) then return out == false end
++        end
++    else
++        local fn = UnitAura
++        local ok, _, _, _, _, _, _, source = pcall(fn or function() end, unit, i, filter)
++        yes = ok and source or nil
++    end
++    if type(yes) == "nil" or IsSecret(yes) then return false end
++    return yes == true or yes == "player" or yes == "pet" or yes == "vehicle"
++end
++
+ function W.FormatTime(left)
+     if left >= 3600 then return string.format("%dh", math.floor(left / 3600 + 0.5)) end
+     if left >= 60 then return string.format("%dm", math.floor(left / 60 + 0.5)) end
+@@ 133|109
+     local parentType = ctx and ctx.parentType
+     local function Query(u) return W.FrameFilter(filter, u or unit, parentType) end
+     local cancel = unit == "player" and filter == "HELPFUL"
++    local marks = unit ~= "player" and filter == "HELPFUL"
+     local icons = {}
+     for i = 1, n do
+         local b
+@@ 273|248
+         elseif ic.shade then
+             ic.shade:Hide()
+         end
++        -- one you cast on somebody else: a ring in the UI's accent lies over it, with a glow inside
++        local mine = marks and Setting("auras.own", true) ~= false and W.AuraMine(u, ic.index, Query(u))
++        if mine and not ic.own then
++            local o = CreateFrame("Frame", nil, ic.holder)
++            o:SetPoint("TOPLEFT", ic.holder, "TOPLEFT", -1, 1)
++            o:SetPoint("BOTTOMRIGHT", ic.holder, "BOTTOMRIGHT", 1, -1)
++            o:SetFrameLevel(ic.holder:GetFrameLevel() + 2)   -- (over the icon, under its numbers)
++            ic.own, o.sides = o, {}
++            local thick = math.max(2, math.floor(h / 9 + 0.5))
++            for s, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
++                local t = o:CreateTexture(nil, "OVERLAY")
++                t:SetPoint(p[1], o, p[1])
++                t:SetPoint(p[2], o, p[2])
++                if s < 3 then t:SetHeight(thick) else t:SetWidth(thick) end
++                o.sides[s] = t
++            end
++            o.glow = o:CreateTexture(nil, "ARTWORK")
++            o.glow:SetAllPoints(o)
++        end
++        if mine then
++            local r, g, b = S.Render.KitAccent(S.Render.Kit(layout))
++            if S.Style and S.Style.Color then r, g, b = S.Style.Color(S.Render.Kit(layout), "accent") end
++            for _, t in ipairs(ic.own.sides) do t:SetColorTexture(r, g, b, 1) end
++            ic.own.glow:SetColorTexture(r, g, b, 0.18)
++        end
++        ic.mine = mine
++        if ic.own then ic.own:SetShown(mine) end
+         ic.holder:Show()
+         if not ic.button.FormalizeSecure then ic.button:Show() end
+     end
+@@ 677|625
+ 
+ -- bars or icons for a layer: the setting buffs.style once the player picked it, else the layer's
+ -- `style`; exports from before 0.5.0 (no style) keep icons unless the box holds 3 bar rows.
+>-- (the row of icons on a unit frame stays one: that setting is for the buff and debuff bars)
+<function W.AuraStyle(l, lf)
++function W.AuraStyle(l, lf, parentType)
++    local pt = tostring(parentType or ""):lower()
++    if pt:find("frame", 1, true) and l.style == "icons" then return "icons" end
+     if S.Render and S.Render.SettingChosen and S.Render.SettingChosen("buffs.style") then
+         local s = Setting("buffs.style", "bars")
+         if s == "bars" or s == "icons" then return s end
+@@ 692|637
+ 
+ -- Shows the layer's current style (built the first time it is needed; waits for the end of combat).
+ function W.ShowAuraStyle(st)
+>    local style = W.AuraStyle(st.l, st.lf, st.ctx and st.ctx.parentType)
+<    local style = W.AuraStyle(st.l, st.lf)
+     local cols = style == "bars" and tonumber(Setting("buffs.columns", 1)) == 2 and 2 or 1
+     local key = cols == 2 and "bars2" or style
+     if st.key == key then return end
+@file Addon/Kinds/CastIconKind.lua|changed|1|1
+@@ 31|31
+         return
+     end
+     lf:Hide()
+>    S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = lf, poll = "fast", always = true,
+<    S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = lf,
+         events = S.Bindings.CAST_EVENTS,
+         clear = function() lf:Hide() end,
+         update = function(w)
+@file Addon/Kinds/MinimapKind.lua|changed|48|1
+@@ 15|15
+             strata = mm:GetFrameStrata(), level = mm:GetFrameLevel() }
+     end
+     local size = math.max(16, math.min(lf:GetWidth(), lf:GetHeight()))
++    R.minimapOwner, R.minimapLook = lf, { l, layout, size }
+     pcall(function()
++        if mm.SetFixedFrameStrata then mm:SetFixedFrameStrata(false) end
++        if mm.SetFixedFrameLevel then mm:SetFixedFrameLevel(false) end
+         mm:SetParent(lf)
++        mm:SetFrameStrata(lf:GetFrameStrata())
++        mm:SetScale(1)
++        mm:SetAlpha(1)
++        mm:Show()
+         mm:ClearAllPoints()
+         mm:SetPoint("CENTER", lf, "CENTER")
+         mm:SetSize(size, size)
+@@ 42|35
+         local t = _G[n]
+         if t and t.Hide then pcall(t.Hide, t) end
+     end
+>    -- the game's own corner of the map (its ring, title and buttons) would show beside or under the design's
+<    R.minimapOwner = lf
++    local cluster = _G.MinimapCluster
++    if type(cluster) == "table" and cluster ~= mm:GetParent() and cluster.SetAlpha then
++        pcall(cluster.SetAlpha, cluster, 0)
++        if cluster.EnableMouse then pcall(cluster.EnableMouse, cluster, false) end
++        R.minimapCluster = true
++    end
++    -- other addons set their buttons round the map by its shape
++    if GetMinimapShape == nil or GetMinimapShape == R.MinimapShape then
++        R.minimapShape = l.shape == "circle" and "ROUND" or "SQUARE"
++        GetMinimapShape = R.MinimapShape
++    end
++end
++function R.MinimapShape() return R.minimapShape or "ROUND" end
++
++-- The game takes the minimap back at some changes of place (a city, a building, a battleground): then the design's
++-- circle is empty and the map stands under it, without the player's arrow. Looked at twice a second.
++function R.KeepMinimap()
++    local mm, lf, look = Minimap, R.minimapOwner, R.minimapLook
++    if not mm or not lf or not look or not lf:IsVisible() then return false end
++    local ok, w = pcall(mm.GetWidth, mm)
++    if mm:GetParent() == lf and mm:IsShown() and mm:GetFrameStrata() == lf:GetFrameStrata() and mm:GetFrameLevel() > lf:GetFrameLevel()
++        and ok and math.abs((tonumber(w) or 0) - look[3]) < 1 then return false end
++    if InCombatLockdown() and mm.IsProtected and mm:IsProtected() then return false end
++    R.PlaceMinimap(lf, look[1], look[2])
++    return true
++end
++do
++    local watch, since = CreateFrame("Frame"), 0
++    watch:SetScript("OnUpdate", function(_, dt)
++        since = since + (dt or 0)
++        if since < 0.5 then return end
++        since = 0
++        if R.minimapOwner then pcall(R.KeepMinimap) end
++    end)
+ end
+ 
+ function R.RestoreMinimap()
+@@ 91|50
+         mm:SetFrameLevel(home.level)
+         if mm.SetMaskTexture then mm:SetMaskTexture("Textures\\MinimapMask") end
+     end)
++    if R.minimapCluster then
++        R.minimapCluster = nil
++        pcall(MinimapCluster.SetAlpha, MinimapCluster, 1)
++        if MinimapCluster.EnableMouse then pcall(MinimapCluster.EnableMouse, MinimapCluster, true) end
++    end
++    R.minimapLook = nil
+     for _, n in ipairs({ "MinimapBorder", "MinimapBorderTop", "MinimapCompassTexture", "MinimapBackdrop" }) do
+         local t = _G[n]
+         if t and t.Show then pcall(t.Show, t) end
+@file Addon/Kinds/PortraitKind.lua|changed|30|6
+@@ 3|3
+ local R = S.Render
+ local AddToggle, MakeVector = R.AddToggle, R.MakeVector
+ 
+>-- "portrait": the unit's portrait. Shapes: circle (the game's round mask), circle-square and squircle (the
+<-- "portrait": the unit's portrait, 2D (a picture) or animated 3D (l.model). Shapes: circle
+>-- design's own mask picture, l.mask), square. A 3D portrait (l.model) is always a full square in the game, which
+<-- (the game's round mask), circle-square and squircle (the design's own mask picture,
+>-- no mask cuts, so only a square one is 3D: any other shape is the 2D picture, cut to it.
+<-- l.mask), square. Without masks on the client the portrait is a square in the region's box.
+ local function BuildPortrait(lf, layout, l, unit, preview)
+     local back = MakeVector(lf, layout, l.svg, "BACKGROUND")
+     if back then back:SetAllPoints(lf) end
+     local tex = lf:CreateTexture(nil, "ARTWORK")
+     tex:SetAllPoints(lf)
+     local model
+>    if l.model and (l.shape == nil or l.shape == "square") then
+<    if l.model then
+         local ok, m = pcall(CreateFrame, "PlayerModel", nil, lf)
+         if ok and m then
+             model = m
+             model:SetAllPoints(lf)
+             model:SetFrameLevel(lf:GetFrameLevel() + 1)
+             tex:Hide()
++            -- a 3D portrait doesn't fade with the frame it is in: it is told how solid that is
++            if model.SetModelAlpha then
++                local since, last = 1, nil
++                model:HookScript("OnUpdate", function(self, dt)
++                    since = since + (dt or 0)
++                    if since < 0.1 then return end
++                    since = 0
++                    local a = lf:GetEffectiveAlpha()
++                    if issecretvalue and issecretvalue(a) then return end
++                    if a ~= last then last = a self:SetModelAlpha(a) end
++                end)
++            end
+         end
+     end
+     local maskFile
+@@ 55|43
+         local line = MakeVector(holder, layout, l.line, "OVERLAY")
+         if line then line:SetAllPoints(holder) end
+     end
++    -- (the target of a target is looked at 4 times a second: drawn again only for somebody else, or it flickers)
++    local polled = unit == "targettarget" or unit == "focustarget"
++    local who, at
+     local function draw(w)
+         if not UnitExists(w.unit) then
+             tex:Hide()
++            who = nil
+             if model then model:Hide() end
+>            return
+<        elseif model then
++        end
++        if polled then
++            local guid = UnitGUID and UnitGUID(w.unit) or "?"
++            if issecretvalue and issecretvalue(guid) then guid = "secret" end
++            if guid == who and GetTime() - at < (guid == "secret" and 1 or 10) then return end
++            who, at = guid, GetTime()
++        end
++        if model then
+             model:SetUnit(w.unit)
+             if model.SetPortraitZoom then model:SetPortraitZoom(1) end
+             model:Show()
+@@ 85|61
+         return
+     end
+     S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = lf, update = draw,
+>        clear = function() who = nil tex:Hide() if model then model:Hide() end end,
+<        clear = function() tex:Hide() if model then model:Hide() end end,
+         events = { UNIT_PORTRAIT_UPDATE = true, UNIT_MODEL_CHANGED = true } })
+ end
+ 
+@file Addon/Kinds/QuestList.lua|changed|1|0
+@@ 411|411
+             rows[i]:Hide()
+         end
+         state.visible = k
++        if not preview and S.Extras and S.Extras.Fit then pcall(S.Extras.Fit, lf, w, #lines > 0 and math.min(h, y + 2) or 0, true) end
+         if not preview and W.LayoutQuestItems then pcall(W.LayoutQuestItems, state) end
+         if #lines > k and #lines > 0 then
+             local th = math.max(8, h * k / #lines)
+@file Addon/Kinds/ShapeKind.lua|changed|9|3
+@@ 15|15
+         local ok, regions = pcall(S.Style.NineSlice, lf, nine, "ARTWORK")
+         if ok and regions then
+             lf.FormalizeNine = regions
++            R.Tint(lf)
+             lf:HookScript("OnSizeChanged", function() pcall(regions.layout) end)
+             return
+         end
+     end
+>    -- only blending needs a texture: a vector object moves, grows and fades like any other, and turns by R.Turns
+<    local tex = l.blend ~= nil or l.fx ~= nil or l.anim ~= nil
+>    local tex = l.blend ~= nil
+<    local art = MakeVector(lf, layout, l.svg, "ARTWORK", tex) or MakeBox(lf, l.color, "ARTWORK")
++    local art = MakeVector(lf, layout, l.svg, "ARTWORK", tex)
++    if not art and l.svg then return end   -- (a picture that can't be drawn: nothing, never a box in its place)
++    art = art or MakeBox(lf, l.color, "ARTWORK")
+     art:SetAllPoints(lf)
+     lf.FormalizeArt = art
+     -- Blend mode (a plain Component setting): BLEND, ADD, MOD, ALPHAKEY or DISABLE.
+@@ 34|30
+     if type(fr) == "table" and type(fr.svg) == "string" then
+         local pics = { step = math.max(1, tonumber(fr.step) or 33), shown = 1 }
+         for k = 1, math.min(40, tonumber(fr.n) or 0) do
+>            local pic = MakeVector(lf, layout, fr.svg:format(k), "ARTWORK", tex)
+<            local pic = MakeVector(lf, layout, fr.svg:format(k), "ARTWORK", true)
+             if not pic then pics = nil break end
+             pic:SetAllPoints(lf)
+             if l.blend and pic.SetBlendMode then pcall(pic.SetBlendMode, pic, l.blend) end
+@@ 43|39
+         end
+         if pics and #pics > 0 then art:Hide() lf.FormalizeFrames = pics end
+     end
++    R.Turns(lf, layout, l)
++    R.Tint(lf)
+ end
+ R.BuildShape = BuildShape
+ R.Label = Label
+@file Addon/Kinds/WidgetShared.lua|changed|1|0
+@@ 8|8
+ local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
+ local function Vector(lf, layout, l)
+     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
++    lf.FormalizeBackArt = back
+     if back then back:SetAllPoints(lf) end
+     return back
+ end
+@file Addon/Meter.lua|changed|6|1
+@@ 1322|1322
+ function M.Build(lf, layout, l, preview, ctx)
+     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
+     if back then back:SetAllPoints(lf) end
++    lf.FormalizeBackArt = back
+     local mode = tostring(l.mode or "damage"):lower()
+     local legacy = mode == "threat" and "threat" or nil
+     if not VALID[mode] then mode = "damage" end
+@@ 1343|1342
+     m.segment = M.Segment()
+     local msg = lf:CreateFontString(nil, "OVERLAY")
+     msg:SetFont(FONT, 12, "OUTLINE")
+>    msg:SetPoint("TOP", lf, "TOP", 0, -3)
+<    msg:SetPoint("CENTER", lf, "CENTER")
+     msg:SetTextColor(0.7, 0.75, 0.8, 1)
+     m.msg = msg
+     M.Layout(m)
+@@ 1389|1388
+             end
+         end
+         msg:SetText(#rows == 0 and (message or "") or "")
++        if not preview and S.Extras and S.Extras.Fit then
++            local tall = tonumber(l.h) or lf:GetHeight()
++            pcall(S.Extras.Fit, lf, tonumber(l.w) or lf:GetWidth(), tall / n * math.max(1, math.min(n, #rows)), true)
++        end
+     end
+ 
+     lf:EnableMouse(true)
+@file Addon/Navigation.lua|changed|27|1
+@@ 75|75
+ mapxy:Hide()
+ N.mapFrame = mapxy
+ 
++-- Does somebody else write coordinates on the world map already (another addon, the design)? Then ours step aside: two on
++-- top of each other can't be read. Looked for once a second while the map is open.
++local OTHERS = { "CoordsForever", "Leatrix_Maps", "Mapster", "MapCoords", "Coordinates", "TomTom" }
++local function Coordinates(o, depth)
++    if o == mapxy or (o.IsVisible and not o:IsVisible()) then return false end
++    for _, r in ipairs({ o:GetRegions() }) do
++        if r.GetObjectType and r:GetObjectType() == "FontString" and r:IsVisible() then
++            local ok, t = pcall(r.GetText, r)
++            if ok and type(t) == "string" and not (S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(t))
++                and t:find("%d+[%.,]%d+%s*[,;/|x ]%s*%d+[%.,]%d+") then return true end
++        end
++    end
++    if depth < 4 then for _, c in ipairs({ o:GetChildren() }) do if Coordinates(c, depth + 1) then return true end end end
++    return false
++end
++function N.OthersThere()
++    local now = GetTime and GetTime() or 0
++    if N.looked and now - N.looked < 1 then return N.others end
++    N.looked, N.others = now, false
++    local ok, yes = pcall(Coordinates, _G.WorldMapFrame, 0)
++    if ok and yes then N.others = true return true end
++    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
++    for _, n in ipairs(OTHERS) do if n ~= "TomTom" and Call(loaded, n) then N.others = true end end
++    return N.others
++end
++
+ function N.Update()
+     -- speed
+     local pct = On("nav.speed") and N.SpeedPercent()
+@@ 118|92
+     N.speedShown = speed:IsShown() and pct or nil
+     -- map
+     local wm = _G.WorldMapFrame
+>    if On("nav.mapxy") and wm and wm.IsShown and wm:IsShown() and not N.OthersThere() then
+<    if On("nav.mapxy") and wm and wm.IsShown and wm:IsShown() then
+         mapxy:ClearAllPoints()
+         mapxy:SetPoint("BOTTOM", wm, "BOTTOM", 0, 6)
+         local px, py = N.PlayerXY()
+@file Addon/Parts.lua|changed|9|1
+@@ 227|227
+     local f = lf.FormalizeHolder
+     if not f or not S.Anim then return end
+     S.Anim.PlaceUser(lf, f, f.FormalizeDef, lf.FormalizeLayerDef, lf.FormalizeUser, lf.FormalizeWhole,
+>        (lf.FormalizeToggledOff or lf.FormalizeEmpty) and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1), P.Wide(f))
+<        lf.FormalizeToggledOff and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1), P.Wide(f))
+ end
+ -- How much wider and higher the player made the whole Widget, or nil.
+ function P.Wide(f)
+@@ 257|257
+     end
+     lf.FormalizeUser, lf.FormalizeWidened = user, wide ~= nil
+     P.Place(lf)
++    -- in front of or behind the other parts of its Widget: whole steps (each part has 12 levels of its own)
++    local by = math.floor(tonumber(o.layer) or 0)
++    by = by * 12 + (by > 0 and 1 or by < 0 and -1 or 0)
++    if by ~= (lf.FormalizeLayerBy or 0) then
++        lf:SetFrameLevel(math.max(1, math.min(9990, lf:GetFrameLevel() + by - (lf.FormalizeLayerBy or 0))))
++        lf.FormalizeLayerBy = by
++    end
+     if lf.FormalizeBar then
+         SizeBar(lf, (o.w or 1) * (wide and wide[1] or 1), (o.h or 1) * (wide and wide[2] or 1))
+         R.BackAlpha(lf.FormalizeBar)
+@@ 451|444
+     if P.CanTurn(l) then add({ kind = "number", label = "Rotation", min = -180, max = 180, step = 1, unit = "°" }, "r", 0)
+     elseif base == "bar" then add({ kind = "number", label = "Rotation (in quarters, after a /reload)", min = -180, max = 180, step = 90, unit = "°" }, "r", 0) end
+     add({ kind = "number", label = "Opacity", min = 0, max = 1, step = 0.01, percent = true }, "a", 1)
++    add({ kind = "number", label = "Layer (more: in front, less than 0: behind)", min = -20, max = 20, step = 1 }, "layer", 0)
+ 
+     if base == "bar" then
+         local w, bound = lf.FormalizeBar or {}, lf.FormalizeBound or {}
+@file Addon/Render.lua|changed|117|6
+@@ 53|53
+ end
+ R.AssetPath = AssetPath
+ 
+>-- tex: as a texture, which can also turn and blend (a vector object can't). Not every client draws a picture file on a
+<-- tex: as a texture, which can also turn, blend and take a colour (a vector object can't).
++-- texture: then, or when the file fails there, it is a vector object like all others. Never a coloured box instead.
++R.client = { texture = 0, textureFailed = 0 }   -- what this client did (saved for /flz report, Diag.lua)
+ local function MakeVector(host, layout, file, drawLayer, tex)
+     if type(file) ~= "string" or file == "" then return nil end
+     if not host.CreateVectorGraphics then
+@@ 64|62
+     end
+     local vg
+     local q = host.FormalizeQ   -- (inside a turned bar: a vector object can't turn, a texture can)
+>    local path = AssetPath(layout, file)
+<    if tex or q then vg = host:CreateTexture(nil, drawLayer or "ARTWORK") if not vg.SetSVG then vg:Hide() vg = nil end end
+>    local ok, loaded
+<    vg = vg or host:CreateVectorGraphics(nil, drawLayer or "ARTWORK")
+>    if (tex or q) and R.client.textureFailed < 3 then
+<    local ok, loaded = pcall(vg.SetSVG, vg, AssetPath(layout, file))
++        vg = host:CreateTexture(nil, drawLayer or "ARTWORK")
++        if vg.SetSVG then
++            vg:SetSize(32, 32)   -- (a texture without a size has nothing to draw into)
++            ok, loaded = pcall(vg.SetSVG, vg, path)
++        end
++        if ok and loaded == true then R.client.texture = R.client.texture + 1
++        else
++            R.client.textureFailed, R.client.answer = R.client.textureFailed + 1, tostring(ok) .. " " .. tostring(loaded)
++            vg:Hide()
++            vg = nil
++        end
++    end
++    if not vg then
++        vg = host:CreateVectorGraphics(nil, drawLayer or "ARTWORK")
++        ok, loaded = pcall(vg.SetSVG, vg, path)
++    end
+     if not ok or loaded == false then
+         vg:Hide()
+         S.Warn("svg:" .. layout.folder .. file, "Could not load " .. file .. " from " .. layout.folder
+@@ 111|93
+ end
+ R.MakeVector = MakeVector
+ 
++-- The background a working part draws for itself (a meter, a list, a bar of buttons): there or not, and as solid as the
++-- player made all backgrounds (UiTab.lua).
++function R.BackArt(lf, there)
++    local back = lf.FormalizeBackArt
++    if there ~= nil then lf.FormalizeBackGone = not there or nil end
++    if back and back.SetAlpha then back:SetAlpha(lf.FormalizeBackGone and 0 or lf.FormalizeBackSolid or 1) end
++end
++
++-- A Component's drop shadow and outer glow: one solid picture per step, each with its own opacity, behind its picture.
++function R.Soft(lf, layout, l)
++    local soft = l.soft
++    if type(soft) ~= "table" or type(soft.svg) ~= "string" or type(soft.a) ~= "table" then return end
++    local pics = {}
++    for k = 1, math.min(32, #soft.a) do
++        local pic = MakeVector(lf, layout, soft.svg:format(k), "BACKGROUND")
++        if pic then
++            if pic.SetDrawLayer then pcall(pic.SetDrawLayer, pic, "BACKGROUND", -8) end
++            pic:SetAllPoints(lf)
++            pic:SetAlpha(tonumber(soft.a[k]) or 0)
++            pics[#pics + 1] = pic
++        end
++    end
++    lf.FormalizeSoft = pics
++end
++
++-- A Component drawn in the UI's accent: its pictures are white and take the accent the player chose, or the design's own.
++function R.Tint(lf, r, g, b)
++    local l = lf.FormalizeLayerDef
++    if not (l and l.tint) then return end
++    if not r then r, g, b = ParseColor(l.tint, 1, 1, 1) end
++    local function color(o) if o and o.SetVertexColor then pcall(o.SetVertexColor, o, r, g, b) end end
++    color(lf.FormalizeArt)
++    for _, list in ipairs({ lf.FormalizeFrames or {}, lf.FormalizeTurns or {}, lf.FormalizeNine or {}, type(l.soft) == "table" and l.soft.tint and lf.FormalizeSoft or {} }) do
++        for _, o in ipairs(list) do color(o) end
++    end
++end
++
++-- A Component that turns: itself at even steps of its turn, one shown at a time (R.ShowTurn, by Anim.lua).
++function R.Turns(lf, layout, l)
++    local t = l.turns
++    if type(t) ~= "table" or type(t.svg) ~= "string" or not lf.FormalizeArt then return end
++    local w, h, side = tonumber(l.w) or 1, tonumber(l.h) or 1, tonumber(t.w) or 1
++    local pics = { round = tonumber(t.round) or 360, shown = 1 }
++    for k = 1, math.min(72, tonumber(t.n) or 0) do
++        local pic = MakeVector(lf, layout, t.svg:format(k), "ARTWORK")
++        if not pic then return end
++        pic:SetAlpha(k == 1 and 1 or 0)
++        pics[k] = pic
++    end
++    if #pics == 0 then return end
++    local function place()
++        local kw, kh = (lf:GetWidth() or w) / w, (lf:GetHeight() or h) / h
++        if issecretvalue and (issecretvalue(kw) or issecretvalue(kh)) then kw, kh = 1, 1 end
++        for _, pic in ipairs(pics) do
++            pic:ClearAllPoints()
++            pic:SetPoint("CENTER", lf, "CENTER", (tonumber(t.x) or 0) * kw, -(tonumber(t.y) or 0) * kh)
++            pic:SetSize(math.max(1, side * kw), math.max(1, side * kh))
++        end
++    end
++    place()
++    lf:HookScript("OnSizeChanged", place)
++    lf.FormalizeArt:Hide()
++    lf.FormalizeTurns = pics
++end
++-- rad: turned so far clockwise.
++function R.ShowTurn(lf, rad)
++    local pics = lf.FormalizeTurns
++    if not pics then return false end
++    local share = math.deg(rad) / pics.round
++    local k = math.floor((share - math.floor(share)) * #pics + 0.5) % #pics + 1
++    if k ~= pics.shown then
++        pics[pics.shown]:SetAlpha(0)
++        pics[k]:SetAlpha(1)
++        pics.shown = k
++    end
++    return true
++end
++
+ local function MakeBox(host, color, drawLayer)
+     local t = host:CreateTexture(nil, drawLayer or "ARTWORK")
+     t:SetColorTexture(ParseColor(color, 0.14, 0.17, 0.21, 0.8))
+@@ 359|263
+ -- player set for this one part comes on top (Anim.PlaceUser).
+ function R.LayerAlpha(lf)
+     local l = lf.FormalizeLayerDef or {}
+>    local a = (lf.FormalizeToggledOff or lf.FormalizeEmpty) and 0 or (tonumber(l.alpha) or 1) * (lf.FormalizeUiAlpha or 1)
+<    local a = lf.FormalizeToggledOff and 0 or (tonumber(l.alpha) or 1) * (lf.FormalizeUiAlpha or 1)
+     if lf.FormalizeAnim then lf.FormalizeAnim.alpha = a end
+     if lf.FormalizeUser and S.Parts then S.Parts.Place(lf) else lf:SetAlpha(a) end
+ end
+@@ 405|309
+     if not preview and S.Parts and S.Parts.Quarter then lf.FormalizeQ = S.Parts.Quarter(parentFrame, p, l) end
+     ctx.parentDef = ctx.parentDef or p
+ 
++    R.Soft(lf, layout, l)
+     local kind = tostring(l.kind or "shape"):lower()
+     local build = R.KINDS[kind]   -- (Kinds\: a file each)
+     if build then
+@@ 588|491
+             if type(n) == "string" and not seen[n] then seen[n] = true; list[#list + 1] = n end
+         end
+     end
++    for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do   -- (experience in any Widget: the game's own bar goes)
++        if tostring(l.source or "") == "uf.player.xp" then add(TYPE_REPLACES["xp bar"]) break end
++    end
+     if type(p.replaces) == "table" then add(p.replaces) elseif type(p.replaces) == "string" then add({ p.replaces }) end
+     if p.hideOthers == nil then
+         add(TYPE_REPLACES[tostring(p.type or ""):lower()])
+@@ 1130|1030
+     local root = S.RootFor(layout)
+     local castParent = IsCastParent(p)
+     local skin = type(p.skin) == "table"
++    -- A game window has its own close button, which works and takes the design's look (Style.lua Y.SkinClose):
++    -- the one drawn in the design is only there to look at in the Designer, so it is never made.
++    if skin and type(p.layers) == "table" and not p.FormalizeNoClose then
++        p.FormalizeNoClose = true
++        local rest = {}
++        for _, l in ipairs(p.layers) do
++            local n = tostring(l.id or l.name or ""):lower()
++            if not (n:find("^close") or l.action == "close") then rest[#rest + 1] = l end
++        end
++        p.layers = rest
++    end
+     -- Unit frames are clickable: left-click targets the unit, right-click opens its menu.
+     local f
+     if unit and p.click ~= false and not castParent and not skin then
+@@ 1166|1055
+         R.conditional[#R.conditional + 1] = f
+     end
+     f.FormalizeLayerFrames = {}
+>    pcall(f.SetFrameStrata, f, p.strata or ((p.settings or p.offscreen) and not skin and "HIGH") or "MEDIUM")
+<    pcall(f.SetFrameStrata, f, p.strata or (p.settings and "DIALOG") or "MEDIUM")
+     f:SetSize(p.w or 100, p.h or 100)
+     f:SetMovable(true)
+     f:SetClampedToScreen(true)
+@file Addon/Roles/AddonBoxRole.lua|changed|32|12
+@@ 6|6
+ -- Formalize's own Minimap children (zoom, tracking, mail...) are left alone.
+ local SKIP = { MinimapZoomIn = true, MinimapZoomOut = true, MiniMapTracking = true, MiniMapMailFrame = true,
+                MinimapBackdrop = true, GameTimeFrame = true, TimeManagerClockButton = true, MiniMapWorldMapButton = true,
+>               QueueStatusMinimapButton = true, MiniMapLFGFrame = true, MinimapCluster = true, MinimapZoneTextButton = true,
+<               QueueStatusMinimapButton = true, MiniMapLFGFrame = true, MinimapCluster = true }
++               MinimapToggleButton = true, ExpansionLandingPageMinimapButton = true, GarrisonLandingPageMinimapButton = true,
++               MiniMapBattlefieldFrame = true, MiniMapInstanceDifficulty = true, AddonCompartmentFrame = true }
+ local function AddonButtons()
+     local list, seen = {}, {}
+     local function Take(f)
+@@ 18|16
+         if f:GetObjectType() ~= "Button" and not name:find("^LibDBIcon") then return end
+         if not (name:find("^LibDBIcon10_") or name:find("Minimap") or name:find("MinimapButton")) then return end
+         seen[f] = true
++        if f.IsShown and not f:IsShown() then return end   -- (its addon hid it: no gap for it)
+         list[#list + 1] = f
+     end
+     for _, holder in ipairs({ Minimap, MinimapBackdrop, MinimapCluster }) do
+@@ 30|27
+     return list
+ end
+ X.AddonButtons = AddonButtons   -- (also the native addon box, AddonBox.lua)
++
++-- Lays the buttons out in rows from the top left of `host`, all the same size and right beside each other, whatever size
++-- or scale their addons gave them. taken[button] = { parent, scale } remembers what to give back. Returns w, h.
++function X.LayAddonButtons(host, list, taken, per, size, gap, pad)
++    for i, f in ipairs(list) do
++        if not taken[f] then taken[f] = { parent = f:GetParent(), scale = f:GetScale(), points = {} } end
++        if f:GetParent() ~= host then f:SetParent(host) end
++        local w = tonumber(f:GetWidth()) or 0
++        local k = w > 1 and size / w or 1
++        f:SetScale(k)
++        f:SetAlpha(1)
++        f:ClearAllPoints()
++        f:SetPoint("CENTER", host, "TOPLEFT", (pad + size / 2 + ((i - 1) % per) * (size + gap)) / k, -(pad + size / 2 + math.floor((i - 1) / per) * (size + gap)) / k)
++        f:SetFrameStrata(host:GetFrameStrata())
++        f:SetFrameLevel(host:GetFrameLevel() + 2)
++    end
++    local cols, rows = math.min(per, #list), math.ceil(#list / per)
++    if #list == 0 then return 0, 0 end
++    return 2 * pad + cols * (size + gap) - gap, 2 * pad + rows * (size + gap) - gap
++end
+ X.Define("addonbox", {
+     build = function(e) e.taken = {} end,
+     preview = function(e) local t = X.Text(e, 11); t:SetPoint("CENTER"); t:SetText("Addon buttons") end,
+@@ 57|34
+     poll = "slow",
+     update = function(e)
+         if InCombatLockdown and InCombatLockdown() then return end
+>        local f = e.lf:GetParent()
+<        local list = AddonButtons()
++        if e.lf.FormalizeDisabled or (f and f.FormalizeDef and not f.FormalizeOn) then return end
++        local list, had = AddonButtons(), {}
++        for f in pairs(e.taken) do if f:GetParent() == e.lf and f:IsShown() then had[#had + 1] = f end end
++        for _, f in ipairs(list) do had[#had + 1] = f end
++        table.sort(had, function(a, b) return a:GetName() < b:GetName() end)
+         local size, gap = 28, 3
+>        local w, h = X.LayAddonButtons(e.lf, had, e.taken, math.max(1, math.floor((e.w - 4 + gap) / (size + gap))), size, gap, 2)
+<        local per = math.max(1, math.floor((e.w - 4 + gap) / (size + gap)))
+>        X.Fit(e.lf, w, h)
+<        for i, f in ipairs(list) do
+-            if not e.taken[f] then
+-                e.taken[f] = { parent = f:GetParent() }
+-                f:SetParent(e.lf)
+-            end
+-            f:ClearAllPoints()
+-            f:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2 + ((i - 1) % per) * (size + gap), -2 - math.floor((i - 1) / per) * (size + gap))
+-            f:SetFrameLevel(e.lf:GetFrameLevel() + 2)
+-        end
+     end,
+ })
+@file Addon/Roles/DurabilityRole.lua|changed|1|1
+@@ 2|2
+ local S = Formalize
+ local X = S.Extras
+ 
+>-- One small bar per gear slot that has durability, coloured green to red as it wears. Each part has its item's
+<-- One small bar per gear slot that has durability, coloured green to red as it wears. A worn part has its item's
+ -- icon beside its bar, never on it (Durability.lua, D.Arrange: the same for every size).
+ local function Draw(e, fr, picture)
+     local list = S.Durability.Arrange(fr, e.w, e.h)
+@file Addon/Roles/Hearthstone.lua|changed|6|0
+@@ 8|8
+ local HEARTH = 6948
+ X.Define("hearth", {
+     build = function(e)
++        e.icon = e.lf:CreateTexture(nil, "ARTWORK")
++        e.icon:SetPoint("TOPLEFT", e.lf, "TOPLEFT", 2, -2)
++        e.icon:SetPoint("BOTTOMRIGHT", e.lf, "BOTTOMRIGHT", -2, 2)
++        e.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
++        e.icon:SetTexture(Call(C_Item and C_Item.GetItemIconByID or GetItemIcon, HEARTH) or 134414)
++        if S.Style and S.Style.MaskShape then S.Style.MaskShape(e.icon, e.lf, S.Style.Kit and S.Style.Kit(e.layout)) end
+         e.cd = CreateFrame("Cooldown", nil, e.lf, "CooldownFrameTemplate")
+         e.cd:SetAllPoints()
+         e.time = X.Text(e, 11); e.time:SetPoint("CENTER")
+@file Addon/Roles/MountsAndToys.lua|changed|2|0
+@@ 61|61
+                 b:SetPoint("LEFT", e.lf, "LEFT", 2 + (i - 1) * (size + 2), 0)
+                 Tip(b, function(t) t:AddLine(tostring(m.name)) end)
+             end
++            local n = math.min(max, #list)
++            if S.After then S.After(0, function() pcall(X.Fit, e.lf, n > 0 and n * (size + 2) + 2 or 0, e.h) end) end
+         end)
+     end,
+ })
+@file Addon/Roles/NamePlates.lua|changed|20|3
+@@ 10|10
+ if S.Config then
+     S.Config.Define("nameplates.show", { kind = "choice", default = "both", label = "Name plates show", section = "unitframes", combat = true,
+         choices = { { value = "both", label = "Name and bar" }, { value = "name", label = "Name only" }, { value = "bar", label = "Bar only" } } })
++    S.Config.Define("nameplates.namesize", { kind = "number", default = 1, min = 0.5, max = 3, step = 0.05, format = "percent", label = "Size of the names", section = "unitframes", combat = true })
++    S.Config.Define("nameplates.barsize", { kind = "number", default = 1, min = 0.5, max = 3, step = 0.05, format = "percent", label = "Size of the bars", section = "unitframes", combat = true })
+     S.Config.Define("nameplates.classcolor", { kind = "bool", default = true, label = "Name plates in class colours", section = "unitframes", combat = true })
+ end
+ local REACTION = { { 0.85, 0.2, 0.2 }, { 0.85, 0.2, 0.2 }, { 0.9, 0.45, 0.15 }, { 0.95, 0.85, 0.2 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 } }
+@@ 46|44
+             f:SetSize(e.w, e.h)
+             f:SetPoint("CENTER", plate, "CENTER")
+             if e.l.svg then S.Render.BuildShape(f, e.layout, e.l) end
++            f.top = CreateFrame("Frame", nil, plate)   -- (the name has a size of its own)
++            f.top:SetSize(1, 1)
++            f.top:SetPoint("BOTTOM", f, "TOP", 0, 1)
+             f.fill = f:CreateTexture(nil, "ARTWORK", nil, 2)
+             f.fill:SetColorTexture(1, 1, 1, 0.85)
+             f.fill:SetPoint("TOPLEFT", 2, -2)
+             f.fill:SetPoint("BOTTOMLEFT", 2, 2)
+             if S.Style and S.Style.MaskShape then S.Style.MaskShape(f.fill, f, S.Style.Kit and S.Style.Kit(e.layout)) end
+>            f.name = X.Text({ lf = f.top, opts = e.opts }, 10)
+<            f.name = X.Text({ lf = f, opts = e.opts }, 10)
+>            f.name:SetPoint("BOTTOM", f.top, "BOTTOM", 0, 0)
+<            f.name:SetPoint("BOTTOM", f, "TOP", 0, 1)
+             looks[plate] = f
+             return f
+         end
+@@ 67|62
+             local cur, max = Num(Call(UnitHealth, unit)), Num(Call(UnitHealthMax, unit))
+             local frac = (cur and max and max > 0) and cur / max or 1
+             local show = S.Config and S.Config.Get("nameplates.show") or "both"
++            f:SetScale(tonumber(S.Config and S.Config.Get("nameplates.barsize")) or 1)
++            f.top:SetScale(tonumber(S.Config and S.Config.Get("nameplates.namesize")) or 1)
++            f.top:Show()
+             f.fill:SetWidth(math.max(1, (e.w - 4) * frac))
+             local r, g, b = X.PlateColor(unit)
+             if r then f.fill:SetVertexColor(r, g, b) else f.fill:SetVertexColor(S.Render.HealthRGB(frac)) end
+@@ 86|78
+             if type(unit) ~= "string" or not unit:find("^nameplate") then return end
+             if event == "NAME_PLATE_UNIT_REMOVED" then
+                 local plate = C_NamePlate and Call(C_NamePlate.GetNamePlateForUnit, unit)
+>                if plate and looks[plate] then looks[plate]:Hide() looks[plate].top:Hide() looks[plate].unit = nil end
+<                if plate and looks[plate] then looks[plate]:Hide() end
+                 if plate and plate.UnitFrame then pcall(plate.UnitFrame.SetAlpha, plate.UnitFrame, 1) end
+                 return
+             end
+             Draw(unit)
+         end)
++        -- a setting changed: every plate on the screen again
++        e.redraw = function() for _, f in pairs(looks) do if f.unit and f:IsShown() then pcall(Draw, f.unit) end end end
++        X.plates = X.plates or {}
++        X.plates[#X.plates + 1] = e
+     end,
+ })
++if S.Config and S.Config.OnChange then
++    for _, k in ipairs({ "nameplates.show", "nameplates.namesize", "nameplates.barsize", "nameplates.classcolor" }) do
++        S.Config.OnChange(k, function() for _, e in ipairs(X.plates or {}) do e.redraw() end end)
++    end
++end
+@file Addon/Settings.lua|changed|4|2
+@@ 159|159
+     close:SetSize(22, 22)
+     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+     close:SetFrameLevel(level)
+>    if not S.Tabs.Art(close, "close", kit) and not (S.Style and S.Style.Apply(close, "close", kit)) then
+<    if not S.Tabs.Art(close, "close", kit) then
+         local fs = S.Tabs.Text(close, 14, kit)
+         fs:SetPoint("CENTER")
+         fs:SetText("x")
+@@ 193|193
+     local f = CreateFrame("Frame", "FormalizeSettingsWindow", UIParent)
+     f:SetSize(W, H)
+     f:SetPoint("CENTER")
+>    f:SetFrameStrata("HIGH")
+<    f:SetFrameStrata("DIALOG")
++    if f.SetToplevel then f:SetToplevel(true) end
+     f:SetMovable(true)
+     f:EnableMouse(true)
+     f:RegisterForDrag("LeftButton")
+@@ 239|238
+     EnsurePanel(f)
+     S.Render.Position(f)
+     f:Show()
++    if S.Stack then S.Stack.Touch(f) end
+     f.FormalizePanel.Refresh()
+ end
+ 
+@file Addon/SkinWindows.lua|new|401|0
+@@ 1|0
++-- Formalize: what single windows of the game need besides the general reskin (Skins.lua, part 2). Each entry runs after its
++-- window was reskinned, every time it shows. Only pictures and colours change; the controls stay the game's own and keep
++-- working. Every name is looked up carefully: what a client doesn't have is left out.
++local S = Formalize
++local G = S.Skins.Generic
++local SCOPE = "generic"
++local E = {}
++G.EXTRA = E
++local weak = { __mode = "k" }
++local done = setmetatable({}, weak)
++
++local function Key(o, ...)
++    for _, k in ipairs({ ... }) do
++        if type(o) ~= "table" then return nil end
++        o = rawget(o, k)
++    end
++    return type(o) == "table" and o or nil
++end
++local function Kit() return G.Kit() end
++
++-- Art out of sight: a picture, or a whole frame of pictures (NineSlice). Never one that holds controls or texts, whatever its name.
++local function Off(o)
++    if type(o) == "table" and o.SetAlpha and S.Style.IsArt(o) then S.Style.StripRegion(o, SCOPE) end
++end
++local function OffKeys(o, ...) for _, k in ipairs({ ... }) do Off(Key(o, k)) end end
++-- A page: its own art gone, one inset of the kit behind it.
++local function Page(o, kit, inset)
++    if type(o) ~= "table" or not o.GetObjectType then return end
++    local Y = S.Style
++    Y.StripBlizzard(o, { scope = SCOPE })
++    OffKeys(o, "NineSlice", "Background", "BackgroundNineSlice", "MinimalBackground", "Border", "BorderFrame", "Bg", "InsetFrame")
++    if inset then
++        local ok, lvl = pcall(o.GetFrameLevel, o)
++        Y.Apply(o, "inset", kit, { scope = SCOPE, level = ok and type(lvl) == "number" and math.max(0, lvl - 1) or nil })
++    end
++end
++local function MaxMin(mm, kit)
++    if type(mm) ~= "table" then return end
++    S.Style.StripBlizzard(mm, { scope = SCOPE })
++    local up, down = Key(mm, "MaximizeButton"), Key(mm, "MinimizeButton")
++    if up then pcall(S.Style.SkinArrow, up, kit, "up", { scope = SCOPE }) end
++    if down then pcall(S.Style.SkinArrow, down, kit, "down", { scope = SCOPE }) end
++end
++local function IconTabs(kit, ...)
++    for _, t in ipairs({ ... }) do if type(t) == "table" then pcall(S.Style.SkinIconTab, t, kit, { scope = SCOPE }) end end
++end
++local function Tabs(kit, ...)
++    for _, t in ipairs({ ... }) do if type(t) == "table" then pcall(S.Style.SkinTab, t, kit, { scope = SCOPE }) end end
++end
++local function Buttons(o, kit, ...)
++    for _, k in ipairs({ ... }) do
++        local b = Key(o, k)
++        if b then pcall(S.Style.SkinButton, b, kit, { scope = SCOPE }) end
++    end
++end
++-- fn runs after a function of the game (once hooked, only while a UI is in use), a moment later.
++local function After(o, name, fn)
++    local at = type(o) == "table" and o or _G
++    if type(at[name]) ~= "function" or not hooksecurefunc then return end
++    done[at] = done[at] or {}
++    if done[at][name] then return end
++    done[at][name] = true
++    local waiting
++    local function run()
++        if waiting or not G.on then return end
++        waiting = true
++        S.After(0, function() waiting = nil if G.on then pcall(fn) end end)
++    end
++    if at == _G then pcall(hooksecurefunc, name, run) else pcall(hooksecurefunc, at, name, run) end
++end
++
++------------------------------------------------------------------ Character
++-- The side tabs (Character, Reputation, Skills, Player vs. Player, Currency, Statistics) and those over the stats
++-- (Character Status, Equipment Manager, Titles, Pet).
++function E.CharacterFrame(win, kit)
++    local Y = S.Style
++    local mode = Key(win, "ModeTabs")
++    if mode then
++        Y.StripBlizzard(mode, { scope = SCOPE })
++        for _, t in ipairs(Key(mode, "Tabs") or { mode:GetChildren() }) do IconTabs(kit, t) end
++        IconTabs(kit, Key(mode, "CharacterTab"))
++    end
++    local top = _G.PaperDollSidebarTabs
++    if type(top) == "table" then
++        Y.StripBlizzard(top, { scope = SCOPE })
++        OffKeys(top, "DecorLeft", "DecorRight")
++        for i = 1, 6 do IconTabs(kit, _G["PaperDollSidebarTab" .. i]) end
++        for _, fn in ipairs({ "PaperDollFrame_UpdateSidebarTabs", "PaperDollFrame_SetSidebar", "PaperDollFrame_UpdateSidebarTabLayout" }) do
++            After(nil, fn, Y.UpdateIconTabs)
++        end
++    end
++    for _, k in ipairs({ "RightPaneToggleButton", "LeftPaneToggleButton", "ExpandButton" }) do
++        local b = Key(win, k)
++        if b and not Y.Skinned(b) then pcall(Y.SkinArrow, b, kit, k:find("Left") and "left" or "right", { scope = SCOPE }) end
++    end
++    for _, n in ipairs({ "CharacterStatsPane", "CharacterModelScene", "CharacterModelFrame", "PaperDollInnerBorder" }) do
++        local o = _G[n]
++        if type(o) == "table" then OffKeys(o, "ClassBackground", "BackgroundOverlay", "Background") end
++    end
++    for _, n in ipairs({ "BackgroundTopLeft", "BackgroundTopRight", "BackgroundBotLeft", "BackgroundBotRight", "BackgroundOverlay" }) do
++        Off(_G["CharacterModelFrame" .. n])
++        Off(Key(_G.CharacterModelScene, n))
++    end
++    for _, n in ipairs({ "TopLeft", "TopRight", "BottomLeft", "BottomRight", "Left", "Right", "Top", "Bottom", "Bottom2" }) do Off(_G["PaperDollInnerBorder" .. n]) end
++end
++
++------------------------------------------------------------------ Spellbook and talents
++function E.PlayerSpellsFrame(win, kit)
++    MaxMin(Key(win, "MaximizeMinimizeButton") or Key(win, "MaxMinButtonFrame") or Key(win, "MaximizeMinimizeFrame"), kit)
++    local book = Key(win, "SpellBookFrame")
++    if book then
++        OffKeys(book, "BookBGLeft", "BookBGRight", "BookBGHalved", "TopBar", "BookCornerFlipbook", "Bookmark")
++        local helpers = Key(book, "AssistedCombatRotationSpellFrame")
++        if helpers then S.Style.StripBlizzard(helpers, { scope = SCOPE }) end
++        for _, v in ipairs({ "View1", "View2" }) do
++            local page = Key(book, "PagedSpellsFrame", v)
++            if page then S.Style.StripBlizzard(page, { scope = SCOPE }) end
++        end
++        for _, sys in ipairs({ Key(book, "CategoryTabSystem") or false, Key(win, "TabSystem") or false, Key(win, "TalentsFrame", "TabSystem") or false }) do
++            if sys then Tabs(kit, unpack(Key(sys, "tabs") or {})) end
++        end
++    end
++    local talents = Key(win, "TalentsFrame")
++    if talents then OffKeys(talents, "BottomBar", Key(talents, "ClassBackground") and "Background" or nil) end
++end
++E.SpellBookFrame = function(win, kit)
++    MaxMin(Key(win, "MaximizeMinimizeButton") or Key(win, "MaxMinButtonFrame"), kit)
++end
++
++------------------------------------------------------------------ Professions
++local function Professions(win, kit)
++    local Y = S.Style
++    MaxMin(Key(win, "MaximizeMinimize") or Key(win, "MaximizeMinimizeButton"), kit)
++    local crafting = Key(win, "CraftingPage")
++    if crafting then
++        local form = Key(crafting, "SchematicForm")
++        -- the recipe picked: its materials and quality on one inset of the kit
++        Page(form, kit, true)
++        Page(Key(form, "Details"), kit)
++        Page(Key(crafting, "RecipeList"), kit, true)
++        Page(Key(crafting, "CraftingOutputLog"), kit)
++        Page(Key(crafting, "GuildFrame"), kit)
++        Buttons(crafting, kit, "CreateButton", "CreateAllButton", "ViewGuildCraftersButton")
++        if form then
++            for _, fn in ipairs({ "Init", "Refresh", "SetNineSlice", "UpdateRecipeInfo" }) do After(form, fn, function() Page(form, Kit(), true) end) end
++        end
++    end
++    local tree = Key(win, "SpecPage")
++    if tree then
++        OffKeys(tree, "PanelFooter", "TopDivider", "VerticalDivider")
++        Page(Key(tree, "DetailedView"), kit)
++        Buttons(tree, kit, "ViewTreeButton", "UnlockTabButton", "ApplyButton", "ViewPreviewButton", "BackToFullTreeButton", "BackToPreviewButton")
++    end
++    local orders = Key(win, "OrdersPage") or Key(win, "OrderView")
++    if orders then Page(orders, kit) Page(Key(orders, "BrowseFrame"), kit) Page(Key(orders, "OrderView"), kit) end
++    Y.UpdateIconTabs()
++end
++E.ProfessionsFrame, E.TradeSkillFrame = Professions, Professions
++E.ProfessionsBookFrame = function(win, kit) MaxMin(Key(win, "MaximizeMinimize"), kit) end
++
++------------------------------------------------------------------ The game's settings
++function E.SettingsPanel(win, kit)
++    local Y = S.Style
++    local tabs = { Key(win, "GameTab"), Key(win, "AddOnsTab") }
++    Buttons(win, kit, "ApplyButton", "CloseButton")   -- (this CloseButton says "Close": Skins.lua finds the X)
++    Tabs(kit, Key(win, "GameTab"), Key(win, "AddOnsTab"))
++    After(win, "SetCurrentCategory", function() for _, t in pairs(tabs) do Y.UpdateTab(t) end end)
++    Page(Key(win, "CategoryList"), kit, true)
++    Page(Key(win, "Container"), kit, true)
++    local list = Key(win, "Container", "SettingsList")
++    if list then
++        Page(list, kit)
++        local head = Key(list, "Header")
++        if head then
++            Buttons(head, kit, "DefaultsButton")
++            Y.StyleText(Key(head, "Title"), kit, "text")
++        end
++    end
++end
++
++------------------------------------------------------------------ Chat
++function E.ChatConfigFrame(win, kit)
++    -- every box is a frame of its own with settings in it: one inset each
++    for _, n in ipairs({ "ChatConfigCategoryFrame", "ChatConfigBackgroundFrame" }) do Page(_G[n], kit, true) end
++    local tabs = {}
++    for i = 1, 8 do tabs[#tabs + 1] = _G["CombatConfigTab" .. i] end
++    Tabs(kit, unpack(tabs))
++    for i = 1, 10 do
++        local b = _G["ChatConfigCategoryFrameButton" .. i]
++        if type(b) == "table" then S.Style.SkinRow(b, kit, { scope = SCOPE }) end
++    end
++end
++
++-- The list of channels: its headings and lines are buttons of the game with pictures of their own.
++local function Channels()
++    local kit, Y = Kit(), S.Style
++    local list = Key(_G.ChannelFrame, "ChannelList")
++    if not list then return end
++    Page(list, kit)
++    local child = Key(list, "Child") or (list.GetScrollChild and list:GetScrollChild())
++    if type(child) ~= "table" then return end
++    for _, b in ipairs({ child:GetChildren() }) do
++        if b.GetObjectType and b:GetObjectType() == "Button" then
++            for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture" }) do
++                local ok, t = pcall(b[get], b)
++                if ok and type(t) == "table" then Off(t) end
++            end
++            for _, r in ipairs({ b:GetRegions() }) do if G.ArtFile(r) then Off(r) end end
++            Y.SkinRow(b, kit, { scope = SCOPE })
++            if Key(b, "Collapsed") or Key(b, "CollapsedTexture") then Y.Apply(b, "row", kit, { scope = SCOPE }) end
++        end
++    end
++end
++function E.ChannelFrame(win, kit)
++    Page(Key(win, "LeftInset"), kit, true)
++    Page(Key(win, "RightInset"), kit, true)
++    Page(Key(win, "ChannelRoster"), kit)
++    Buttons(win, kit, "NewButton", "SettingsButton")
++    Channels()
++    After(Key(win, "ChannelList"), "Update", Channels)
++end
++
++------------------------------------------------------------------ Talking to somebody, quests
++-- The answers and quests of an NPC are lines of a list (Skins.lua "row"); the greeting is a text in the same list.
++local function Talk(box)
++    if type(box) ~= "table" or not box.ForEachFrame then return end
++    local kit = Kit()
++    pcall(box.ForEachFrame, box, function(row)
++        local ok, ot = pcall(row.GetObjectType, row)
++        if ok and ot == "Button" then S.Style.SkinRow(row, kit, { scope = SCOPE })
++        elseif ok then
++            S.Style.Readable(Key(row, "GreetingText"), kit, SCOPE)
++            for _, r in ipairs({ row:GetRegions() }) do
++                if r.GetObjectType and r:GetObjectType() == "FontString" then S.Style.Readable(r, kit, SCOPE) end
++            end
++        end
++    end)
++end
++function E.GossipFrame(win)
++    local box = Key(win, "GreetingPanel", "ScrollBox")
++    OffKeys(win, "Background")
++    Off(_G.GossipFrameBg)
++    if not box then return end
++    Talk(box)
++    After(box, "Update", function() Talk(box) end)
++end
++
++-- The texts of a quest: headings in the accent, the rest in the kit's colour.
++local HEADS = { "QuestInfoTitleHeader", "QuestInfoDescriptionHeader", "QuestInfoObjectivesHeader" }
++local BODY = { "QuestInfoDescriptionText", "QuestInfoObjectivesText", "QuestInfoGroupSize", "QuestInfoRewardText", "GreetingText", "QuestProgressText",
++    "QuestProgressTitleText", "QuestProgressRequiredItemsText" }
++local function QuestTexts()
++    local Y, kit = S.Style, Kit()
++    for _, n in ipairs(BODY) do Y.Readable(_G[n], kit, SCOPE) end
++    for _, n in ipairs(HEADS) do
++        local fs = _G[n]
++        if type(fs) == "table" and fs.SetTextColor then fs:SetTextColor(Y.Color(kit, "accent")) end
++    end
++    for _, o in ipairs(Key(_G.QuestInfoObjectivesFrame, "Objectives") or {}) do Y.Readable(o, kit, SCOPE) end
++    for _, f in ipairs({ _G.QuestInfoRewardsFrame or false, _G.MapQuestInfoRewardsFrame or false }) do
++        if f and f.GetRegions then
++            for _, r in ipairs({ f:GetRegions() }) do
++                if r.GetObjectType and r:GetObjectType() == "FontString" then Y.Readable(r, kit, SCOPE) end
++            end
++            for _, k in ipairs({ "MoneyFrame", "XPFrame", "HonorFrame", "SkillPointFrame", "PlayerTitleFrame", "ArtifactXPFrame" }) do
++                OffKeys(Key(f, k), "NameFrame", "IconBorder", "Border")
++            end
++            for _, b in ipairs(Key(f, "RewardButtons") or {}) do OffKeys(b, "NameFrame") end
++        end
++    end
++end
++function E.QuestFrame()
++    for _, n in ipairs({ "QuestFrameDetailPanel", "QuestFrameProgressPanel", "QuestFrameRewardPanel", "QuestFrameGreetingPanel" }) do
++        local p = _G[n]
++        if type(p) == "table" then
++            S.Style.StripBlizzard(p, { scope = SCOPE })
++            OffKeys(p, "Bg", "SealMaterialBG", "MaterialTopLeft", "MaterialTopRight", "MaterialBotLeft", "MaterialBotRight")
++        end
++    end
++    QuestTexts()
++    After(nil, "QuestInfo_Display", QuestTexts)
++end
++
++------------------------------------------------------------------ The quest log beside the world map
++local LOG_SHIFT = 10   -- half of the "?" in front of each quest: it stands inside the log, not over its edge
++
++-- How far an objective is: "3/10 Wolf pelts" as a bar under its words, like the quest list on the screen.
++local function Progress(row)
++    local Y, kit = S.Style, Kit()
++    local fs = Key(row, "Text") or Y.TextOf(row)
++    local ok, text = false, nil
++    if fs and fs.GetText then ok, text = pcall(fs.GetText, fs) end
++    local have, need
++    if ok and type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
++        have, need = text:gsub("|c%x%x%x%x%x%x%x%x", ""):match("(%d+)%s*/%s*(%d+)")
++        have, need = tonumber(have), tonumber(need)
++    end
++    local track, fill = Y.Art(row, "slider.track"), Y.Art(row, "slider.fill")
++    if not need or need <= 0 then
++        if track then track:Hide() end
++        if fill then fill:Hide() end
++        return
++    end
++    local share = math.max(0, math.min(1, have / need))
++    track = Y.Apply(row, "slider.track", kit, { scope = SCOPE, levelOffset = 0, anchor = function(art, f)
++        art:SetPoint("BOTTOMLEFT", fs, "BOTTOMLEFT", 0, -4)
++        art:SetPoint("RIGHT", f, "RIGHT", -8, 0)
++        art:SetHeight(3)
++    end })
++    Y.Apply(row, "slider.fill", kit, { scope = SCOPE, levelOffset = 1, hidden = share <= 0, anchor = function(art)
++        art:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0)
++        art:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT", 0, 0)
++        art:SetWidth(math.max(1, (track:GetWidth() or 0) * share))
++    end })
++end
++
++local function Pool(o, name, fn)
++    local p = Key(o, name)
++    if p and p.EnumerateActive then pcall(function() for f in p:EnumerateActive() do fn(f) end end) end
++end
++local function LogRows()
++    local log, Y, kit = _G.QuestScrollFrame, S.Style, Kit()
++    if type(log) ~= "table" then return end
++    for _, name in ipairs({ "headerFramePool", "campaignHeaderFramePool", "campaignHeaderMinimalFramePool" }) do
++        Pool(log, name, function(b)
++            for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture" }) do
++                if b[get] then local ok, t = pcall(b[get], b) if ok and type(t) == "table" then Off(t) end end
++            end
++            OffKeys(b, "Background", "TopFiligree", "Divider", "HighlightTexture", "SelectedHighlight")
++            Y.Apply(b, "row", kit, { scope = SCOPE })
++            local fold = Key(b, "CollapseButton")
++            if fold and not Y.Skinned(fold) then
++                Y.StripBlizzard(fold, { scope = SCOPE, widget = true })
++                OffKeys(fold, "Icon")
++                pcall(Y.SkinArrow, fold, kit, "down", { scope = SCOPE })
++            end
++        end)
++    end
++    Pool(log, "objectiveFramePool", Progress)
++end
++
++local function QuestLog(kit)
++    local Y = S.Style
++    local map, log = _G.QuestMapFrame, _G.QuestScrollFrame
++    if type(map) ~= "table" then return end
++    OffKeys(map, "VerticalSeparator", "Background")
++    if type(log) == "table" then
++        OffKeys(log, "Edge", "Background", "Center", "BorderFrame")
++        OffKeys(Key(log, "Contents"), "Separator")
++        OffKeys(Key(log, "Contents", "StoryHeader"), "TopFiligree", "Divider", "Background")
++        if Key(log, "SearchBox") then pcall(Y.SkinEditBox, Key(log, "SearchBox"), kit, { scope = SCOPE }) end
++        if Key(log, "ScrollBar") then pcall(Y.SkinScrollBar, Key(log, "ScrollBar"), kit, { scope = SCOPE }) end
++        local cog = Key(log, "SettingsDropdown")
++        if cog then pcall(Y.SkinButton, cog, kit, { scope = SCOPE, keep = { Key(cog, "Icon") } }) end
++        if type(_G.QuestLogCount) == "table" then Page(_G.QuestLogCount, kit) end
++        LogRows()
++        After(nil, "QuestLogQuests_Update", LogRows)
++        -- half an icon to the right, once
++        if not done[log] and not (InCombatLockdown() and log.IsProtected and log:IsProtected()) and (log:GetNumPoints() or 0) > 0 then
++            local at = {}
++            for i = 1, log:GetNumPoints() do at[i] = { log:GetPoint(i) } end
++            if #at == log:GetNumPoints() then
++                done[log] = {}
++                log:ClearAllPoints()
++                for _, p in ipairs(at) do log:SetPoint(p[1], p[2], p[3], (p[4] or 0) + LOG_SHIFT, p[5] or 0) end
++            end
++        end
++    end
++    -- one quest opened: the bar with the way back, its texts and its buttons
++    local one = Key(map, "DetailsFrame") or Key(map, "QuestsFrame", "DetailsFrame")
++    if one then
++        Page(one, kit)
++        OffKeys(one, "SealMaterialBG", "BorderFrame")
++        local back = Key(one, "BackFrame")
++        if back then
++            for _, r in ipairs({ back:GetRegions() }) do if r.GetObjectType and r:GetObjectType() == "Texture" then Off(r) end end
++            Y.Apply(back, "titlebar", kit, { scope = SCOPE })
++            Buttons(back, kit, "BackButton")
++        end
++        Buttons(one, kit, "AbandonButton", "ShareButton", "TrackButton")
++        for _, k in ipairs({ "RewardsFrameContainer", "RewardsFrame" }) do
++            local r = Key(one, k)
++            if r then Page(r, kit) Page(Key(r, "RewardsFrame"), kit) end
++        end
++        local scroll = _G.QuestMapDetailsScrollFrame
++        if Key(scroll, "ScrollBar") then pcall(Y.SkinScrollBar, Key(scroll, "ScrollBar"), kit, { scope = SCOPE }) end
++        QuestTexts()
++        After(nil, "QuestInfo_Display", QuestTexts)
++    end
++    for _, k in ipairs({ "CampaignOverview", "EventsFrame", "MapLegend", "QuestSessionManagement" }) do
++        local o = Key(map, k) or Key(map, "QuestsFrame", k)
++        if o then Page(o, kit) if Key(o, "ScrollBar") then pcall(Y.SkinScrollBar, Key(o, "ScrollBar"), kit, { scope = SCOPE }) end end
++    end
++    -- the tabs that stick out at its side
++    IconTabs(kit, Key(map, "QuestsTab"), Key(map, "EventsTab"), Key(map, "MapLegendTab"))
++    for _, c in ipairs({ map:GetChildren() }) do
++        if G.Classify(c) == "icontab" then IconTabs(kit, c) end
++    end
++end
++function E.WorldMapFrame(_, kit) QuestLog(kit) end
++E.QuestLogFrame = function(_, kit) QuestLog(kit) QuestTexts() After(nil, "QuestInfo_Display", QuestTexts) end
+@file Addon/Skins.lua|changed|133|10
+@@ 245|245
+     f:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", r, -b)
+ end
+ 
++-- The close button a window of the game has (an X, not the button with "Close" written on it), or nil.
++function K.CloseOf(t)
++    local n = t.GetName and t:GetName()
++    local function key(o, k) return type(o) == "table" and rawget(o, k) or nil end
++    local bf, tc = key(t, "BorderFrame"), key(t, "TitleContainer")
++    local tc2 = key(bf, "TitleContainer")
++    for _, b in ipairs({ key(t, "ClosePanelButton") or false, key(t, "CloseButton") or false, n and _G[n .. "CloseButton"] or false,
++        key(tc, "CloseButton") or false, key(bf, "CloseButton") or false, key(tc2, "CloseButton") or false }) do
++        if type(b) == "table" and b.GetObjectType and not G.HasWords(b) then return b end
++    end
++end
++
++-- A window without one gets ours, which closes it. Questions and rolls have none: those are answered.
++local NOCLOSE = { "popup", "dialog", "roll", "ready", "queue", "ghost", "ticket", "talking", "toast", "editmode", "bonus", "split" }
++function K.OwnClose(f, t)
++    if t.FormalizeWindow then return end
++    local n = (t.GetName and t:GetName() or ""):lower()
++    for _, w in ipairs(NOCLOSE) do if n:find(w, 1, true) then return end end
++    local b = f.FormalizeOwnClose
++    if K.CloseOf(t) then if b then b:Hide() end return end
++    if not b then
++        b = CreateFrame("Button", nil, f)
++        if S.Style then S.Style.Own(b) end
++        b:SetSize(22, 22)
++        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -9, -9)
++        b:SetScript("OnClick", function()
++            local win = f.FormalizeSkinTarget
++            if not win or (InCombatLockdown() and win.IsProtected and win:IsProtected()) then return end
++            if type(HideUIPanel) == "function" then pcall(HideUIPanel, win) end
++            if win:IsShown() then pcall(win.Hide, win) end
++        end)
++        f.FormalizeOwnClose = b
++    end
++    b:SetFrameLevel(math.min(9990, t:GetFrameLevel() + 60))
++    if S.Style then S.Style.Apply(b, "close", S.Style.KitOf(f.FormalizeLayout) or G.Kit(), { scope = "skin", level = b:GetFrameLevel() }) end
++    b:Show()
++end
++
+ function K.Attach(f)
+     local t = f.FormalizeSkinTarget
+     if not f.FormalizeSkinOn or not t then return end
+@@ 294|256
+     end
+     local ok = pcall(function()
+         if f:GetParent() ~= t then f:SetParent(t) end
++        f:SetClampedToScreen(false)   -- (it goes where its window goes, over the edge of the screen too)
+         f:SetScale(1)
+         K.Cover(f, t)
+         f:SetFrameStrata(t:GetFrameStrata())
+@@ 305|266
+     if f.FormalizeDef.skin.strip ~= false then Strip(f, true) end
+     f.FormalizeOn = true
+     f:Show()
++    K.OwnClose(f, t)
++    f.FormalizeBy = f:GetFrameLevel() - t:GetFrameLevel()
+     -- a Formalize window: its plain style-kit panel steps aside for the design
+     if t.FormalizeWindow and t.SetDesigned then pcall(t.SetDesigned, t, true) end
+     -- the design draws this window's background: the generic kit panel steps aside
+     if G.on then pcall(G.Reskin, t) end
+ end
+ 
++-- A design's art stays with its window: another window opened, clicked or raised can leave it behind (hidden, in another
++-- layer, under the window's own level). Looked at a few times a second, and put back.
++function K.Lost(f, t)
++    if not t:IsShown() then return false end
++    if f:GetParent() ~= t or not f:IsShown() or f:GetFrameStrata() ~= t:GetFrameStrata() then return true end
++    local by = f:GetFrameLevel() - t:GetFrameLevel()
++    return f.FormalizeBy ~= nil and by ~= f.FormalizeBy
++end
++function K.Keep()
++    if InCombatLockdown() then return 0 end
++    local n = 0
++    for t, f in pairs(owners) do
++        if f.FormalizeSkinOn and f.FormalizeOn then
++            local ok, lost = pcall(K.Lost, f, t)
++            local now = GetTime and GetTime() or 0
++            if ok and lost and now >= (f.FormalizeAgain or 0) then
++                K.Attach(f)
++                n = n + 1
++                -- (one that will not stay: tried again now and then, not all the time)
++                local ok2, still = pcall(K.Lost, f, t)
++                f.FormalizeAgain = ok2 and still and now + 5 or nil
++            end
++        end
++    end
++    return n
++end
++do
++    local watch, since = CreateFrame("Frame"), 0
++    watch:SetScript("OnUpdate", function(_, dt)
++        since = since + (dt or 0)
++        if since < 0.2 then return end
++        since = 0
++        K.Keep()
++    end)
++end
++
+ local skinHooked = setmetatable({}, { __mode = "k" })   -- (no keys written into Blizzard windows)
+ local function Hook(f, t)
+     if skinHooked[t] then return end
+@@ 569|492
+     return nil
+ end
+ 
++-- Does a button say something ("Close", "Accept")?
++function G.HasWords(b)
++    local fs = St().TextOf(b)
++    if not fs or not fs.GetText then return false end
++    local ok, t = pcall(fs.GetText, fs)
++    if ok and issecretvalue and issecretvalue(t) then return true end
++    return ok and type(t) == "string" and t:find("%a%a") ~= nil
++end
++-- A tab that is an icon (the side tabs of the character, professions and quest windows, the paper doll's tabs).
++local function IsIconTab(c, n, key)
++    local icon = rawget(c, "Icon") or rawget(c, "icon") or (n ~= "" and _G[n .. "Icon"])
++    if type(icon) ~= "table" or rawget(c, "LeftActive") or rawget(c, "ActiveLeft") or HasTriple(c) then return false end
++    if rawget(c, "SelectedTexture") or rawget(c, "TabGlow") then return n:find("Tab") ~= nil or key:find("tab", 1, true) ~= nil or rawget(c, "TabGlow") ~= nil end
++    return n:match("Tab%d*$") ~= nil or key:match("tab%d*$") ~= nil
++end
++-- A line of a list: an icon and a text, much wider than high.
++local function IsRow(c)
++    if not G.HasWords(c) then return false end
++    local ok, w, h = pcall(function() return c:GetWidth(), c:GetHeight() end)
++    if not ok or type(w) ~= "number" or type(h) ~= "number" or (issecretvalue and (issecretvalue(w) or issecretvalue(h))) then return false end
++    return w > 80 and w > h * 2
++end
++
+ -- What kind of control a child frame is (nil = a plain container).
+ function G.Classify(c)
+     local Y = St()
+@@ 599|499
+     if not ot then return nil end
+     local n = NameOf(c) or ""
+     local key = (Y.DebugName(c):match("([^%.]+)$") or ""):lower()
++    if (ot == "Button" or ot == "CheckButton" or ot == "Frame") and IsIconTab(c, n, key) then return "icontab" end
+     if ot == "CheckButton" then
+         if n:match("Tab%d*$") then return "tab" end
+         if HasIcon(c) then return "slot" end
+@@ 616|515
+         return "statusbar"
+     elseif ot == "Button" or ot == "DropdownButton" then
+         if Y.IsModernDropdown(c) then return "dropdown" end
+>        if n:match("CloseButton$") or key == "closebutton" or key == "closepanelbutton" then return G.HasWords(c) and "button" or "close" end
+<        if n:match("CloseButton$") or key == "closebutton" then return "close" end
++        if key == "maximizebutton" or n:match("MaximizeButton$") then return "arrowup" end
++        if key == "minimizebutton" or n:match("MinimizeButton$") then return "arrowdown" end
+         if rawget(c, "LeftActive") or rawget(c, "MiddleActive") or rawget(c, "ActiveLeft") or n:match("Tab%d+$")
+             or (n ~= "" and type(_G[n .. "LeftDisabled"]) == "table") then
+             return "tab"
+         end
+         local dir = ArrowDir(c)
+         if dir then return "arrow" .. dir end
+>        if HasIcon(c) then return IsRow(c) and "row" or "slot" end
+<        if HasIcon(c) then return "slot" end
+         if Y.TextOf(c) and (HasTriple(c) or ButtonArt(c)) then return "button" end
+         return nil
+     elseif ot == "Frame" then
+@@ 642|539
+ end
+ 
+ local SKIN = { tab = "SkinTab", check = "SkinCheckButton", slot = "SkinSlot", scrollbar = "SkinScrollBar",
+>    slider = "SkinSlider", editbox = "SkinEditBox", dropdown = "SkinDropdown", close = "SkinClose", button = "SkinButton",
+<    slider = "SkinSlider", editbox = "SkinEditBox", dropdown = "SkinDropdown", close = "SkinClose", button = "SkinButton" }
++    icontab = "SkinIconTab", row = "SkinRow" }
+ 
+ -- A bar inside a window (skill ranks, reputation, casts, loot roll timers, the breath bar): a dark
+ -- groove behind it to read it against, a plain fill in the colour the game gave it, no frame art.
+@@ 677|573
+     statusbar = function(c, kit) G.StatusBar(c, kit) end,
+     arrowleft = function(c, kit, o) St().SkinArrow(c, kit, "left", o) end,
+     arrowright = function(c, kit, o) St().SkinArrow(c, kit, "right", o) end,
++    arrowup = function(c, kit, o) St().SkinArrow(c, kit, "up", o) end,
++    arrowdown = function(c, kit, o) St().SkinArrow(c, kit, "down", o) end,
+ }
+ 
+ function G.SkinWidget(c, kind, kit)
+@@ 695|589
+         local ok, err = pcall(fn, c, kit, { scope = SCOPE })
+         if not ok then S.Debug("Reskin " .. tostring(kind) .. ": " .. tostring(err)) end
+     end
++    -- the X that clears a filter
++    local reset = rawget(c, "ResetButton")
++    if kind ~= "close" and type(reset) == "table" and reset.GetObjectType then G.SkinWidget(reset, "close", kit) end
+ end
+ 
+ -- Decoration textures of a plain container (by name; anonymous textures may be content).
+@@ 706|597
+ -- Unnamed art is known by its picture: the parts the game builds its frames from.
+ local ART_FILES = { "nineslice", "ui-frame", "uiframe", "ui%-background", "framegeneral", "parchment", "questbg", "scrollframe%-border", "tooltip%-border",
+     "dialogframe", "dialogbox", "corner", "marble", "stonebackground", "woodframe", "metalframe", "tilestreak", "insetframe", "divider", "filigree",
+>    "%-border", "border%-", "recipe%-background", "professions%-background", "spellbook%-background", "questlog%-frame", "questdetails", "_border", "%-bg", "bg%-", "_bg", "backgroundtile", "%-background", "background%-", "shadow" }
+<    "%-border", "border%-", "_border", "%-bg", "bg%-", "_bg", "backgroundtile", "%-background", "background%-", "shadow" }
+ local function ArtFile(r)
+     local s = ""
+     for _, get in ipairs({ "GetAtlas", "GetTexture" }) do
+@@ 838|729
+         return
+     end
+     if kind == "scrollbox" then G.HookScrollBox(frame) end
++    if kind == nil then G.Container(frame) end   -- (a line of a list: its own art too)
+     G.Walk(frame, kit, 0)
+ end
+ 
+@@ 961|851
+         end
+     end
+     local tcf = type(rawget(af, "TitleContainer")) == "table" and rawget(af, "TitleContainer") or nil
+>    local close = K.CloseOf(win)
+<    local close = rawget(af, "CloseButton") or rawget(win, "CloseButton") or (name ~= "" and _G[name .. "CloseButton"])
+>    if close then
+<        or (tcf and rawget(tcf, "CloseButton")) or nil
+>        local before = Y.Skinned(close)
+<    if type(close) == "table" and close.GetObjectType then G.SkinWidget(close, "close", kit) end
++        if before and before.kind == "button" then for _, a in pairs(Y.Arts(close)) do a:Hide() end end
++        pcall(Y.SkinClose, close, kit, { scope = SCOPE })
++    end
+     local title = (tcf and rawget(tcf, "TitleText")) or rawget(win, "TitleText") or rawget(win, "Title")
+         or (name ~= "" and _G[name .. "TitleText"]) or nil
+     if type(title) == "table" and title.SetTextColor then Y.StyleText(title, kit, "text") end
+@@ 980|867
+         local ok, err = pcall(G[spec.extra], win, kit)
+         if not ok then S.Debug("Reskin " .. name .. ": " .. tostring(err)) end
+     end
++    local more = G.EXTRA and G.EXTRA[name]   -- what one window needs besides (SkinWindows.lua)
++    if more then
++        local ok, err = pcall(more, win, kit)
++        if not ok then S.Debug("Reskin " .. name .. ": " .. tostring(err)) end
++    end
+     if name == "EditModeManagerFrame" then pcall(G.EditModeSelections, kit) end
+     if name:match("^StaticPopup%d$") then pcall(G.PopupButtons, win, kit) end
+ end
+@@ 1109|991
+             local ot = ObjType(f)
+             local hasText = Y.TextOf(f) ~= nil
+             local reset = rawget(f, "ResetButton")
+>            if type(reset) == "table" and HasIcon(f) then
+<            if (ot == "Button" or ot == "DropdownButton") and HasIcon(f) and not (hasText and Y.IsModernDropdown(f)) then
++                -- (the filter: its "icon" is the whole of Blizzard's button)
++                pcall(Y.SkinArrow, f, kit, "down", { scope = SCOPE })
++                Y.StripRegion(rawget(f, "Icon") or rawget(f, "icon"), SCOPE)
++            elseif (ot == "Button" or ot == "DropdownButton") and HasIcon(f) and not (hasText and Y.IsModernDropdown(f)) then
+                 IconButton(f, kit)
+             elseif Y.IsModernDropdown(f) or Y.IsOldDropdown(f) then
+                 G.SkinWidget(f, "dropdown", kit)
+@@ 1146|1024
+     -- (never inside the show itself: OnShow runs inside the game's ShowUIPanel, and art made
+     -- there taints the rest of the panel layout. Next frame, then once more for late rows.)
+     win:HookScript("OnShow", function(self)
++        S.After(0, function() if self:IsShown() and S.Stack then S.Stack.Window(self) end end)
+         if not G.on then return end
+         S.After(0, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
+         S.After(0.05, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
+@@ 1247|1124
+             if n:find("highlight", 1, true) or atlas:find("highlight", 1, true) or atlas:find("hilight", 1, true) then
+                 Y.StripRegion(r, SCOPE)
+             end
+>        elseif ot == "FontString" and not m then
+<        elseif ot == "FontString" then
+>            Y.StyleText(r, kit, nil)   -- (the texts of the new menus refuse another font)
+<            Y.StyleText(r, kit, nil)
+         end
+     end
+     if b.GetHighlightTexture then
+@file Addon/Stack.lua|changed|22|1
+@@ 11|11
+ local St = {}
+ S.Stack = St
+ 
++-- Windows (Formalize's own, those of a design, and the game's) all lie in one strata, and each is the game's "top level":
++-- the one used last is on top of all others, the one before it next, and so on down.
++local LOWER = { BACKGROUND = true, LOW = true, MEDIUM = true, HIGH = true }
++function St.Window(w)
++    if type(w) ~= "table" or not w.SetFrameStrata then return end
++    if InCombatLockdown and InCombatLockdown() and w.IsProtected and w:IsProtected() then return end
++    local ok, s = pcall(w.GetFrameStrata, w)
++    if not ok or not LOWER[s] then return end   -- (a question, a full screen map: over everything anyway)
++    pcall(function()
++        if s ~= "HIGH" then w:SetFrameStrata("HIGH") end
++        if w.SetToplevel then w:SetToplevel(true) end
++        if w.Raise then w:Raise() end
++    end)
++end
++function St.IsWindow(f)
++    local p = f.FormalizeDef
++    return type(p) == "table" and (p.settings or p.offscreen) and not f.FormalizeSkin or false
++end
++
+ local useCounter = 0
+ local START, LIMIT = 20, 9800
+ 
+@@ 65|46
+ function St.Parents()
+     local out = {}
+     for _, layout in ipairs(S.layouts or {}) do
+>        -- (a window skin lies at the level of its window, Skins.lua: never moved here)
+<        for _, f in ipairs(layout.frames or {}) do out[#out + 1] = f end
++        for _, f in ipairs(layout.frames or {}) do if not f.FormalizeSkin then out[#out + 1] = f end end
+     end
+     return out
+ end
+@@ 134|114
+     useCounter = useCounter + 1
+     f.FormalizeUsed = useCounter
+     St.Restack()
++    if St.IsWindow(f) and f:IsShown() then St.Window(f) end
+ end
+ 
+ -- Hooks: every parent is touched when clicked; opening one by key touches it too.
+@file Addon/Style.lua|changed|244|55
+@@ 92|92
+ 
+ -- The kit's colours (r, g, b, a). which = "accent" | "text" | "muted".
+ local DEFAULT_COLORS = { accent = { 0.21, 0.65, 0.67, 1 }, text = { 0.92, 0.94, 0.96, 1 }, muted = { 0.58, 0.63, 0.69, 1 } }
++-- What the player chose for a UI (UiTab.lua): its accent, and how solid its backgrounds are.
++Y.accents = setmetatable({}, { __mode = "k" })   -- layout -> { r, g, b }
++Y.solid = setmetatable({}, { __mode = "k" })     -- layout -> 0..1
++Y.BACKS = { panel = true, inset = true, titlebar = true, menu = true, tooltip = true, row = true, ["row.alt"] = true, slot = true }
++
+ function Y.Color(kit, which)
+     local d = DEFAULT_COLORS[which] or DEFAULT_COLORS.text
++    if which == "accent" then
++        local c = Y.accents[type(kit) == "table" and kit.layout or 0]
++        if c then return c[1], c[2], c[3], 1 end
++    end
+     return ParseColor(type(kit) == "table" and kit[which] or nil, d[1], d[2], d[3], d[4])
+ end
+ 
+@@ 149|140
+                 local iw, ih = tonumber(i.w or i[3]), tonumber(i.h or i[4])
+                 if x and y and iw and ih then part.inner = { x = x, y = y, w = iw, h = ih } end
+             end
++            if type(p.tint) == "string" then part.tint = p.tint end   -- (white pictures, coloured by Paint)
+             if type(p.mask) == "string" and p.mask ~= "" then part.mask = AssetPath(layout, p.mask) end
+             local n = p.nine
+             if type(n) == "table" and type(n.file) == "string" then
+@@ 369|359
+     tooltip = { bg = { 0.05, 0.06, 0.08, 0.94 }, edge = { 0.26, 0.29, 0.34, 1 } },
+     row = { bg = { 1, 1, 1, 0.05 } },
+     ["row.alt"] = { bg = { 1, 1, 1, 0.09 } },
+>    close = { bg = { 0.42, 0.10, 0.10, 0.92 }, edge = { 0.62, 0.22, 0.22, 1 } },   -- (its X: Draw)
+<    close = { bg = { 0.42, 0.10, 0.10, 0.92 }, edge = { 0.62, 0.22, 0.22, 1 }, glyph = "close" },
+ }
+ Y.FLAT = FLAT
+ 
+@@ 380|370
+     return t
+ end
+ 
+>-- A small sign made of lines: "down", "up", "left", "right" (a caret), "close" (an X), "plus", "minus".
+<-- A small glyph drawn with two rotated bars: "down", "up", "left", "right", "close".
++local SIGNS = {
++    down = { { -0.36, 0.18, 0, -0.18 }, { 0, -0.18, 0.36, 0.18 } }, up = { { -0.36, -0.18, 0, 0.18 }, { 0, 0.18, 0.36, -0.18 } },
++    right = { { -0.18, 0.36, 0.18, 0 }, { 0.18, 0, -0.18, -0.36 } }, left = { { 0.18, 0.36, -0.18, 0 }, { -0.18, 0, 0.18, -0.36 } },
++    close = { { -0.36, -0.36, 0.36, 0.36 }, { -0.36, 0.36, 0.36, -0.36 } },
++    plus = { { -0.36, 0, 0.36, 0 }, { 0, -0.36, 0, 0.36 } }, minus = { { -0.36, 0, 0.36, 0 } },
++}
+ function Y.Glyph(host, kind, r, g, b, a, sizeFrac)
+-    local list = {}
+     local holder = CreateFrame("Frame", nil, host)
+     own[holder] = true
+     holder:SetPoint("CENTER", host, "CENTER", 0, 0)
+     holder:SetFrameLevel(host:GetFrameLevel() + 1)
+>    local spec, list, fs = SIGNS[kind] or SIGNS.down, {}, nil
+<    local function size()
++    if holder.CreateLine then
++        for i in ipairs(spec) do
++            local t = holder:CreateLine(nil, "OVERLAY")
++            own[t] = true
++            t:SetColorTexture(r, g, b, a or 1)
++            list[i] = t
++        end
++    else
++        fs = holder:CreateFontString(nil, "OVERLAY")
++        own[fs] = true
++        fs:SetPoint("CENTER")
++    end
++    local function place()
+         local w, h = host:GetWidth() or 0, host:GetHeight() or 0
++        if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then w, h = 16, 16 end
+         local s = math.max(4, math.min(w, h) * (sizeFrac or 0.5))
+         holder:SetSize(s, s)
+>        for i, t in ipairs(list) do
+<        return s
+>            local q = spec[i]
+<    end
+>            t:SetThickness(math.max(1.2, s * 0.14))
+<    local s = size()
+>            t:SetStartPoint("CENTER", holder, q[1] * s, q[2] * s)
+<    local rot = {
+>            t:SetEndPoint("CENTER", holder, q[3] * s, q[4] * s)
+<        down = { { -0.18, 0.1, -45 }, { 0.18, 0.1, 45 } }, up = { { -0.18, -0.1, 45 }, { 0.18, -0.1, -45 } },
+>        end
+<        right = { { -0.1, 0.18, -45 }, { -0.1, -0.18, 45 } }, left = { { 0.1, 0.18, 45 }, { 0.1, -0.18, -45 } },
+>        if fs then
+<        close = { { 0, 0, 45 }, { 0, 0, -45 } },
+>            fs:SetFont(DEFAULT_FONT, math.max(8, s), "OUTLINE")
+<    }
+>            fs:SetText(({ down = "v", up = "^", left = "<", right = ">", close = "x", plus = "+", minus = "-" })[kind] or "v")
+<    local spec = rot[kind] or rot.down
+>            fs:SetTextColor(r, g, b, a or 1)
+<    local okRot = true
+>        end
+<    for i, sp in ipairs(spec) do
+-        local t = Tex(holder, "OVERLAY", 7, r, g, b, a or 1)
+-        local len = kind == "close" and 1.0 or 0.62
+-        t:SetSize(s * len, math.max(1, s * 0.16))
+-        t:SetPoint("CENTER", holder, "CENTER", sp[1] * s, sp[2] * s)
+-        if not (t.SetRotation and pcall(t.SetRotation, t, math.rad(sp[3]))) then okRot = false end
+-        list[i] = t
+-    end
+-    if not okRot then
+-        for _, t in ipairs(list) do t:Hide() end
+-        local fs = holder:CreateFontString(nil, "OVERLAY")
+-        own[fs] = true
+-        fs:SetFont(DEFAULT_FONT, math.max(8, s), "OUTLINE")
+-        fs:SetPoint("CENTER")
+-        fs:SetText(({ down = "v", up = "^", left = "<", right = ">", close = "x" })[kind] or "v")
+-        fs:SetTextColor(r, g, b, a or 1)
+-        list[#list + 1] = fs
+-    end
+-    if host.HookScript and host.GetObjectType then
+-        pcall(host.HookScript, host, "OnSizeChanged", function()
+-            local s2 = size()
+-            for i, sp in ipairs(spec) do
+-                local t = list[i]
+-                if t and t.SetSize and t:GetObjectType() == "Texture" then
+-                    t:SetSize(s2 * (kind == "close" and 1.0 or 0.62), math.max(1, s2 * 0.16))
+-                    t:ClearAllPoints()
+-                    t:SetPoint("CENTER", holder, "CENTER", sp[1] * s2, sp[2] * s2)
+-                end
+-            end
+-        end)
+     end
++    place()
++    if host.HookScript and host.GetObjectType then pcall(host.HookScript, host, "OnSizeChanged", place) end
+     return holder
+ end
+ 
+@@ 479|477
+         regions[#regions + 1] = t
+     end
+     if spec.glyph then
+>        local tr, tg, tb = Y.Color(kit, "accent")
+<        local tr, tg, tb = Y.Color(kit, spec.glyph == "close" and "text" or "accent")
+>        local g = Y.Glyph(art, spec.glyph, tr, tg, tb, 1, 0.5)
+<        local g = Y.Glyph(art, spec.glyph, tr, tg, tb, 1, spec.glyph == "close" and 0.45 or 0.5)
+         regions[#regions + 1] = g
+     end
+     return regions
+ end
+ 
++-- The accent and the solidness the player chose, on art that is already there.
++local function Paint(art)
++    local info = artInfo[art]
++    if not info or not info.regions then return end
++    local kit, part = info.kit, info.drawn
++    local p = type(kit) == "table" and kit.parts and kit.parts[part]
++    if p and p.tint and not info.flat then
++        local r, g, b = Y.Color(kit, "accent")
++        if not Y.accents[kit.layout or 0] then r, g, b = ParseColor(p.tint, r, g, b, 1) end
++        for _, t in ipairs(info.regions) do if t.SetVertexColor then pcall(t.SetVertexColor, t, r, g, b) end end
++    end
++    if Y.BACKS[part] then
++        local a = Y.solid[type(kit) == "table" and kit.layout or 0] or 1
++        for _, t in ipairs(info.regions) do if t.SetAlpha then pcall(t.SetAlpha, t, a) end end
++    end
++end
++
+ -- Fills `art` with the kit's picture for `part` (nine-slice / one SVG) or the flat look.
+ local function Draw(art, part, kit)
+     local info = artInfo[art]
+>    if info.kit == kit and info.regions and info.drawn == part and not info.again then return end
+<    if info.kit == kit and info.regions and info.drawn == part then return end
++    info.again = nil
+     for _, r in ipairs(info.regions or {}) do pcall(r.Hide, r) end
+     info.regions, info.layout = nil, nil
+     local p = type(kit) == "table" and type(kit.parts) == "table" and kit.parts[part] or nil
+@@ 525|505
+             end
+         end
+     end
++    info.flat = not info.regions
+     if not info.regions then
+         info.regions = DrawFlat(art, part, kit)
+         info.layout = info.regions.layout
+     end
+     info.kit, info.drawn = kit, part
++    Paint(art)
++    -- every close button there is gets its X here, on the one button that closes
++    if part == "close" and not info.sign then
++        local r, g, b = Y.Color(kit, "text")
++        info.sign = Y.Glyph(art, "close", r, g, b, 1, 0.5)
++    end
++end
++-- After the player changed the accent or the solidness: all art there is.
++function Y.Repaint()
++    for art, info in pairs(artInfo) do
++        if info.flat and info.drawn then
++            info.again = true
++            pcall(Draw, art, info.drawn, info.kit)
++            if info.layout then pcall(info.layout) end
++        else pcall(Paint, art) end
++    end
+ end
+ 
+ local function SetLevel(art, frame, part, opts)
+@@ 826|789
+     Y.StripRegion(o, scope)
+ end
+ 
++-- A piece of a window's frame, or a real part of it that only shares its name (ChatConfigChatSettingsLeft holds the chat
++-- settings)? A frame is art when nothing in it can be used or read.
++local CONTROL = { Button = true, CheckButton = true, EditBox = true, Slider = true, ScrollFrame = true, StatusBar = true, DropdownButton = true }
++local function IsArt(o, depth)
++    if IsRegion(o) then return true end
++    if type(o) ~= "table" or not o.GetObjectType then return false end
++    if CONTROL[o:GetObjectType()] then return false end
++    if o.GetRegions then
++        for _, r in ipairs({ o:GetRegions() }) do
++            if r.GetObjectType and r:GetObjectType() == "FontString" then return false end
++        end
++    end
++    if o.GetChildren and (depth or 0) < 3 then
++        for _, c in ipairs({ o:GetChildren() }) do if not own[c] and not IsArt(c, (depth or 0) + 1) then return false end end
++    end
++    return true
++end
++Y.IsArt = IsArt
++local SIDES = { Left = true, Right = true, Middle = true, Mid = true }   -- (only ever textures: frames of these names are content)
++
+ local function DoStrip(frame, opts)
+     local scope = opts.scope or "own"
+     -- the frame's own textures
+@@ 858|801
+         local o = frame[k]
+         if type(o) == "table" and o ~= frame and not (o.GetObjectType and o:GetObjectType() == "FontString") then
+             -- (a "Border"/"Header" that is a real control frame with buttons is not art)
+>            if IsArt(o) then StripObj(o, opts, scope)
+<            if IsRegion(o) or not (o.GetObjectType and (o:GetObjectType() == "Button" or o:GetObjectType() == "CheckButton")) then
+>            elseif stripped[o] then Y.Unstrip(o) end   -- (filled only after it was first seen)
+<                StripObj(o, opts, scope)
+-            end
+         end
+     end
+     for _, k in ipairs(INSET_KEYS) do
+@@ 875|819
+     if name then
+         for _, s in ipairs(NAME_SUFFIX) do
+             local o = _G[name .. s]
+>            if type(o) == "table" and o ~= frame and (IsRegion(o) or not SIDES[s]) then
+<            if type(o) == "table" and o ~= frame then
+>                if IsArt(o) then StripObj(o, opts, scope)
+<                if IsRegion(o) or not (o.GetObjectType and (o:GetObjectType() == "Button" or o:GetObjectType() == "CheckButton")) then
+>                elseif stripped[o] then Y.Unstrip(o) end
+<                    StripObj(o, opts, scope)
+-                end
+             end
+         end
+     end
+@@ 1005|950
+     Y.Apply(b, "close", kit, { scope = opts.scope, size = { s, s } })
+     Y.Apply(b, "button.hover", kit, { scope = opts.scope, size = { s, s }, hidden = true, levelOffset = 0 })
+     Feedback(b, "close", "button.hover")
++    -- (level with the button itself: over whatever else lies there)
++    local x = Y.Art(b, "close")
++    local ok, lvl = pcall(b.GetFrameLevel, b)
++    if x and ok and type(lvl) == "number" then x:SetFrameLevel(lvl) end
+ end
+ 
+ -- Small arrow buttons (scroll bar steppers, slider steppers).
+@@ 1541|1482
+     end
+ end
+ 
++-- A control with an icon that opens a page (the side tabs of the character, professions and quest windows): the icon
++-- on a slot of the kit, bright with the kit's border while its page is open. The rest of its art goes.
++local iconTabs = setmetatable({}, weak)   -- tab -> its icon
++local function IconTabOn(tab)
++    for _, k in ipairs({ "SelectedTexture", "Selected", "TabGlow", "SelectedGlow" }) do
++        local t = rawget(tab, k)
++        if type(t) == "table" and t.IsShown then
++            local ok, v = pcall(t.IsShown, t)
++            if ok then return v == true end
++        end
++    end
++    local hider = rawget(tab, "Hider")   -- (the paper doll's: a shade over the ones not chosen)
++    if type(hider) == "table" and hider.IsShown then
++        local ok, v = pcall(hider.IsShown, hider)
++        if ok then return v ~= true end
++    end
++    if tab.GetChecked then return Checked(tab) end
++    return Y.TabSelected(tab)
++end
++Y.IconTabOn = IconTabOn
++local function IconTab(tab)
++    local s, icon = skinned[tab], iconTabs[tab]
++    if not s or not icon then return end
++    local on, sel = ScopeOn(s.scope), IconTabOn(tab)
++    local line = Y.Art(tab, "slot.border") or Y.Art(tab, "button.hover")
++    if line then line:SetShown(on and sel) end
++    if on and icon.SetVertexColor then
++        local v = sel and 1 or 0.6
++        pcall(icon.SetVertexColor, icon, v, v, v)
++    end
++end
++function Y.UpdateIconTabs() for tab in pairs(iconTabs) do pcall(IconTab, tab) end end
++function Y.SkinIconTab(tab, kit, opts)
++    opts = opts or {}
++    local icon = rawget(tab, "Icon") or rawget(tab, "icon")
++    local name = tab.GetName and tab:GetName()
++    if type(icon) ~= "table" and name then icon = _G[name .. "Icon"] end
++    if type(icon) ~= "table" then return end
++    Mark(tab, "icontab", kit, opts)
++    iconTabs[tab] = icon
++    local portrait = rawget(tab, "Portrait") or rawget(tab, "portrait")
++    for _, r in ipairs({ tab:GetRegions() }) do
++        if r ~= icon and r ~= portrait and r.GetObjectType and r:GetObjectType() == "Texture" then Y.StripRegion(r, opts.scope) end
++    end
++    local w, h = Size(icon)
++    if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then w, h = 0, 0 end
++    local side = math.max(24, math.min(math.max(w, h) > 0 and math.max(w, h) or 30, 44)) + 8
++    local at = { "CENTER", icon, "CENTER", 0, 0 }
++    local line = type(kit) == "table" and kit.parts and kit.parts["slot.border"] and "slot.border" or "button.hover"
++    Y.Apply(tab, "slot", kit, { scope = opts.scope, size = { side, side }, point = at, levelOffset = -1 })
++    Y.Apply(tab, line, kit, { scope = opts.scope, size = { side, side }, point = at, levelOffset = 0, hidden = true })
++    if not hooked[tab] then
++        hooked[tab] = true
++        local later = function() S.After(0, Y.UpdateIconTabs) end
++        for _, sc in ipairs({ "OnShow", "OnMouseUp", "OnClick" }) do pcall(tab.HookScript, tab, sc, later) end
++        for _, k in ipairs({ "SelectedTexture", "Selected", "TabGlow", "SelectedGlow", "Hider" }) do
++            local t = rawget(tab, k)
++            if type(t) == "table" and hooksecurefunc then
++                for _, m in ipairs({ "Show", "Hide", "SetShown" }) do
++                    if t[m] then pcall(hooksecurefunc, t, m, function() IconTab(tab) end) end
++                end
++            end
++        end
++        if tab.SetChecked and hooksecurefunc then pcall(hooksecurefunc, tab, "SetChecked", function() IconTab(tab) end) end
++        pcall(tab.HookScript, tab, "OnEnter", function(self)
++            local s = skinned[self]
++            if s and ScopeOn(s.scope) then pcall(icon.SetVertexColor, icon, 1, 1, 1) end
++        end)
++        pcall(tab.HookScript, tab, "OnLeave", function(self) IconTab(self) end)
++    end
++    IconTab(tab)
++end
++
++-- The game writes for parchment: dark ink, also inside a text itself. On a dark kit it takes the kit's text colour,
++-- and again whenever the game sets it.
++local readable = setmetatable({}, weak)   -- text -> scope
++function Y.Readable(fs, kit, scope)
++    if type(fs) ~= "table" or not fs.GetText then return end
++    local r, g, b = Y.Color(kit, "text")
++    if 0.3 * r + 0.59 * g + 0.11 * b < 0.5 then return end   -- (a light kit keeps dark text)
++    local first, busy = not readable[fs], false
++    readable[fs] = scope or "own"
++    local function fix(self)
++        if busy or not readable[self] or not ScopeOn(readable[self]) then return end
++        busy = true
++        local ok, text = pcall(self.GetText, self)
++        if ok and type(text) == "string" and not (issecretvalue and issecretvalue(text)) then
++            local new = text:gsub("|c[fF][fF](%x%x)(%x%x)(%x%x)", function(cr, cg, cb)
++                local v = 0.3 * tonumber(cr, 16) + 0.59 * tonumber(cg, 16) + 0.11 * tonumber(cb, 16)
++                if v < 110 then return string.format("|cff%02x%02x%02x", r * 255, g * 255, b * 255) end
++            end)
++            if new ~= text then pcall(self.SetText, self, new) end
++        end
++        pcall(self.SetTextColor, self, r, g, b)
++        busy = false
++    end
++    fix(fs)
++    if first and hooksecurefunc then
++        for _, m in ipairs({ "SetText", "SetTextColor", "SetFormattedText" }) do
++            if fs[m] then pcall(hooksecurefunc, fs, m, fix) end
++        end
++    end
++end
++
++-- One line of a list that can be clicked (an answer to somebody, a quest): its icon and its text without a box, and a
++-- soft bar under the mouse.
++function Y.SkinRow(row, kit, opts)
++    opts = opts or {}
++    Mark(row, "row", kit, opts)
++    if row.GetHighlightTexture then
++        local ok, t = pcall(row.GetHighlightTexture, row)
++        if ok and type(t) == "table" then Y.StripRegion(t, opts.scope) end
++    end
++    Y.Apply(row, "menu.highlight", kit, { scope = opts.scope, hidden = true })
++    for _, r in ipairs({ row:GetRegions() }) do
++        if r.GetObjectType and r:GetObjectType() == "FontString" then Y.Readable(r, kit, opts.scope) end
++    end
++    if not hooked[row] then
++        hooked[row] = true
++        pcall(row.HookScript, row, "OnEnter", function(self)
++            local h, s = Y.Art(self, "menu.highlight"), skinned[self]
++            if h and s and ScopeOn(s.scope) then h:Show() end
++        end)
++        pcall(row.HookScript, row, "OnLeave", function(self)
++            local h = Y.Art(self, "menu.highlight")
++            if h then h:Hide() end
++        end)
++    end
++end
++
+ -- Re-applies a widget's skin with another kit (design switched).
+ function Y.Reskin(w, kit, opts)
+     local s = skinned[w]
+     if not s then return end
+     local fn = ({ button = Y.SkinButton, close = Y.SkinClose, slot = Y.SkinSlot, check = Y.SkinCheckButton,
+         slider = Y.SkinSlider, tab = Y.SkinTab, dropdown = Y.SkinDropdown, editbox = Y.SkinEditBox,
+>        scrollbar = Y.SkinScrollBar, icontab = Y.SkinIconTab, row = Y.SkinRow })[s.kind]
+<        scrollbar = Y.SkinScrollBar })[s.kind]
+     if fn then fn(w, kit, opts or { scope = s.scope }) end
+ end
+@file Addon/UiTab.lua|changed|93|6
+@@ 148|148
+             end
+         end
+     end
+>    do
+<    if has.accent then
+         local list = {}
+         for i, a in ipairs(U.ACCENTS) do list[i] = { value = a.value, label = a.label } end
+         Define(layout, "accent", { kind = "choice", default = "design", choices = list, label = "Accent colour" })
+     end
+>    Define(layout, "panel", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Background opacity" })
+<    if has.panel then Define(layout, "panel", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Background opacity" }) end
+     Define(layout, "fade", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Opacity out of combat" })
+     if units then Define(layout, "unitscale", { kind = "number", default = 1, min = 0.7, max = 1.4, step = 0.05, format = "percent", label = "Size of the unit frames" }) end
+     if bars > 1 then Define(layout, "bars", { kind = "number", default = bars, min = 1, max = bars, step = 1, label = "Action bars shown" }) end
+@@ 300|300
+     for _, a in ipairs(U.ACCENTS) do if a.value == v then return a[1], a[2], a[3] end end
+ end
+ 
++-- The backgrounds of a Widget: pictures marked as one, and those that lie behind its texts, bars or controls.
++local backs = setmetatable({}, { __mode = "k" })   -- parent table -> { [layer] = true }
++local FRONT = { accent = true, decor = true, portrait = true, percent = true, numbers = true, details = true }
++local HOLDS = { list = true, page = true, scroll = true, box = true, area = true }
++function U.Backs(p)
++    if backs[p] then return backs[p] end
++    local out = {}
++    backs[p] = out
++    local layers = type(p.layers) == "table" and p.layers or {}
++    for i, l in ipairs(layers) do
++        local kind = tostring(l.kind or "shape"):lower()
++        local c = type(l.control) == "table" and tostring(l.control.kind or ""):lower() or nil
++        local id = tostring(l.id or l.name or ""):lower()
++        if l.part == "panel" then out[l] = true
++        elseif kind == "shape" and not FRONT[l.part or ""] and (c == nil or HOLDS[c]) and not id:find("^close") then
++            -- (in a game window everything in front is the game's own: there its background, title bar and inset count)
++            if c or (p.skin and (id == "window" or id:find("title_bar", 1, true) or id:find("inset", 1, true))) then out[l] = true end
++            local x, y, w, h = tonumber(l.x) or 0, tonumber(l.y) or 0, tonumber(l.w) or 0, tonumber(l.h) or 0
++            for k = i + 1, #layers do
++                local q = layers[k]
++                if tostring(q.kind or "shape"):lower() ~= "shape" or type(q.control) == "table" then
++                    local qx, qy = tonumber(q.x) or 0, tonumber(q.y) or 0
++                    if qx >= x - 1 and qy >= y - 1 and qx + (tonumber(q.w) or 0) <= x + w + 1 and qy + (tonumber(q.h) or 0) <= y + h + 1 then
++                        out[l] = true
++                        break
++                    end
++                end
++            end
++        end
++    end
++    return out
++end
++
+ local function Tint(fr, r, g, b, depth)
+     for _, t in ipairs({ fr:GetRegions() }) do
+         if t.SetVertexColor and not (t.IsObjectType and t:IsObjectType("FontString")) then
+@@ 351|318
+ function U.Apply(layout)
+     if type(layout.ui) ~= "table" then return end
+     local r, g, b = AccentColor(layout)
++    local solid = tonumber(U.Get(layout, "panel")) or 1
++    local Y = S.Style
++    local kit = Y and Y.KitOf and Y.KitOf(layout)
++    local ar, ag, ab
++    if kit then ar, ag, ab = S.Render.ParseColor(kit.accent, 0, 0, 0) end
++    if Y and Y.Repaint then   -- the style kit: windows, menus, tooltips and controls
++        Y.accents[layout] = r and { r, g, b } or nil
++        Y.solid[layout] = solid < 1 and solid or nil
++        Y.Repaint()
++    end
+     for _, f in ipairs(layout.frames or {}) do
+         for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
+             local l = lf.FormalizeLayerDef
+             local part = type(l) == "table" and l.part
+>            local text = type(l) == "table" and l.kind == "text" and lf.FormalizeFS
+<            if part == "accent" then
++            if text and ar and l.color then   -- (a text in the design's accent)
++                local tr, tg, tb = S.Render.ParseColor(l.color, 1, 1, 1)
++                if math.abs(tr - ar) + math.abs(tg - ag) + math.abs(tb - ab) < 0.02 then text:SetTextColor(r or tr, g or tg, b or tb) end
++            end
++            if type(l) == "table" and l.tint then S.Render.Tint(lf, r, g, b)
++            elseif part == "accent" then
+                 if r or lf.FormalizeUiTinted then
+                     Tint(lf, r, g, b, 0)
+                     lf.FormalizeUiTinted = r ~= nil
+                 end
+>            end
+<            elseif part then
+>            if lf.FormalizeBackArt and solid ~= (lf.FormalizeBackSolid or 1) then
+<                local v = U.Get(layout, part)
+>                lf.FormalizeBackSolid = solid
+<                local k = part == "panel" and (tonumber(v) or 1) or (v == false and 0 or 1)
++                S.Render.BackArt(lf)
++            end
++            local back = type(l) == "table" and U.Backs(f.FormalizeDef or {})[l]
++            if back or (part and part ~= "accent") then
++                local k = back and solid or (U.Get(layout, part) == false and 0 or 1)
+                 if k ~= (lf.FormalizeUiAlpha or 1) then
+                     lf.FormalizeUiAlpha = k
+                     S.Render.LayerAlpha(lf)
+@@ 443|389
+     watch:SetScript("OnEvent", function() if S.built then U.Auto() end end)
+ end
+ 
++-- The layout asked for at the first login (and the one of the game's own bars, BarLayout.lua) and the layout of the design
++-- are one choice: where a design has a layout of that name, changing one changes the other.
++local BARS = { blizzard = "blizzard", ["stacked narrow"] = "narrow", ["stacked wide"] = "wide" }
++local linking = false
++function U.FollowBars(v)
++    if linking or not C or v == nil or v == "" then return end
++    linking = true
++    for _, layout in ipairs(S.layouts or {}) do
++        if type(layout.ui) == "table" and S.IsActive(layout) then
++            U.Prepare(layout)
++            for _, e in ipairs(type(layout.layouts) == "table" and layout.layouts or {}) do
++                if BARS[tostring(e.name or ""):lower()] == v and tostring(U.LayoutId(layout)) ~= tostring(e.id) then
++                    pcall(C.Set, U.Key(layout, "layout"), tostring(e.id))
++                end
++            end
++        end
++    end
++    linking = false
++end
++local function LeadBars(layout)
++    if linking or not C or not C.Def("bars.layout") then return end
++    local id = tostring(U.LayoutId(layout))
++    for _, e in ipairs(type(layout.layouts) == "table" and layout.layouts or {}) do
++        local v = tostring(e.id) == id and BARS[tostring(e.name or ""):lower()]
++        if v and C.Get("bars.layout") ~= v then
++            linking = true
++            pcall(C.Set, "bars.layout", v)
++            linking = false
++        end
++    end
++end
++
+ function U.Changed(layout, what)
++    if what == "layout" then LeadBars(layout) end
+     if not S.built or not S.IsActive(layout) then return end
+     if what == "auto" or what:find("^in_") or what:find("^role_") then
+         U.Auto(true)
+@file Addon/UnitTooltip.lua|changed|22|0
+@@ 90|90
+     if T.shownFor == f and GameTooltip then GameTooltip:Hide() end
+     T.shownFor = nil
+ end
++-- A frame that is hidden, moved or covered while the pointer is on it never says that the pointer left (a pet that
++-- is dismissed, for one): its tooltip would stay until the next one. So it is looked at while one of ours is up.
++function T.Watch()
++    local f = T.shownFor
++    if not f then return false end
++    local tip = GameTooltip
++    local owner = tip and tip.GetOwner and Call(tip.GetOwner, tip)
++    if owner and owner ~= f then T.shownFor = nil return false end   -- (somebody else's by now)
++    local ok, over = pcall(f.IsMouseOver, f)
++    local vis = f.IsVisible == nil or f:IsVisible()
++    if (ok and not over) or not vis or not Call(UnitExists, f.FormalizeUnit) then T.Hide(f) return true end
++    return false
++end
++do
++    local watch, since = CreateFrame("Frame"), 0
++    watch:SetScript("OnUpdate", function(_, dt)
++        since = since + (dt or 0)
++        if since < 0.1 then return end
++        since = 0
++        if T.shownFor then pcall(T.Watch) end
++    end)
++end
+ 
+ -- every unit frame, as it is built (after UnitExtras' own step)
+ local hooked = setmetatable({}, { __mode = "k" })

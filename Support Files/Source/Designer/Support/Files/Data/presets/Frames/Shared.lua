@@ -34,6 +34,12 @@ function xp_strip(S, L, x0, y0, x1, y1)
     L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
     L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
 end
+-- the target's buffs, where the player has the experience: icons in a row, those you cast ringed in the accent
+-- (Auras.lua). No plate: it is only as long as there are buffs.
+function buff_strip(L, x0, y0, x1, size)
+    local n = floor((x1 - x0 + 3) / (size + 3))
+    L[#L + 1] = aura_icons("Target Buffs", x0, y0, n, size)[1]
+end
 -- bars under each other, what they say in a column beside them (never on them), the spell's icon before the cast bar.
 -- make(y0, y1) -> x0, x1 of the lane; draw(x0, y0, x1, y1) -> nodes, start, end
 function lanes(L, S, unit, o, top, bottom, size, make, draw, pw)

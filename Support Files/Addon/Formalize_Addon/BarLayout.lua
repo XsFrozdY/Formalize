@@ -308,7 +308,10 @@ function B.Choose()
 end
 
 if C then
-    C.OnChange("bars.layout", function() B.Apply() end)
+    C.OnChange("bars.layout", function()
+        if S.UiTab and S.UiTab.FollowBars then S.UiTab.FollowBars(C.Get("bars.layout")) end
+        B.Apply()
+    end)
     C.OnChange("bars.rows", function() B.Apply() end)
 end
 local prevApply = S.ApplyActive

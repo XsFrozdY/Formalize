@@ -10,6 +10,8 @@ local Call, Num = X.Call, X.Num
 if S.Config then
     S.Config.Define("nameplates.show", { kind = "choice", default = "both", label = "Name plates show", section = "unitframes", combat = true,
         choices = { { value = "both", label = "Name and bar" }, { value = "name", label = "Name only" }, { value = "bar", label = "Bar only" } } })
+    S.Config.Define("nameplates.namesize", { kind = "number", default = 1, min = 0.5, max = 3, step = 0.05, format = "percent", label = "Size of the names", section = "unitframes", combat = true })
+    S.Config.Define("nameplates.barsize", { kind = "number", default = 1, min = 0.5, max = 3, step = 0.05, format = "percent", label = "Size of the bars", section = "unitframes", combat = true })
     S.Config.Define("nameplates.classcolor", { kind = "bool", default = true, label = "Name plates in class colours", section = "unitframes", combat = true })
 end
 local REACTION = { { 0.85, 0.2, 0.2 }, { 0.85, 0.2, 0.2 }, { 0.9, 0.45, 0.15 }, { 0.95, 0.85, 0.2 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 }, { 0.3, 0.8, 0.3 } }
@@ -44,13 +46,16 @@ X.Define("nameplate", {
             f:SetSize(e.w, e.h)
             f:SetPoint("CENTER", plate, "CENTER")
             if e.l.svg then S.Render.BuildShape(f, e.layout, e.l) end
+            f.top = CreateFrame("Frame", nil, plate)   -- (the name has a size of its own)
+            f.top:SetSize(1, 1)
+            f.top:SetPoint("BOTTOM", f, "TOP", 0, 1)
             f.fill = f:CreateTexture(nil, "ARTWORK", nil, 2)
             f.fill:SetColorTexture(1, 1, 1, 0.85)
             f.fill:SetPoint("TOPLEFT", 2, -2)
             f.fill:SetPoint("BOTTOMLEFT", 2, 2)
             if S.Style and S.Style.MaskShape then S.Style.MaskShape(f.fill, f, S.Style.Kit and S.Style.Kit(e.layout)) end
-            f.name = X.Text({ lf = f, opts = e.opts }, 10)
-            f.name:SetPoint("BOTTOM", f, "TOP", 0, 1)
+            f.name = X.Text({ lf = f.top, opts = e.opts }, 10)
+            f.name:SetPoint("BOTTOM", f.top, "BOTTOM", 0, 0)
             looks[plate] = f
             return f
         end
@@ -62,6 +67,9 @@ X.Define("nameplate", {
             local cur, max = Num(Call(UnitHealth, unit)), Num(Call(UnitHealthMax, unit))
             local frac = (cur and max and max > 0) and cur / max or 1
             local show = S.Config and S.Config.Get("nameplates.show") or "both"
+            f:SetScale(tonumber(S.Config and S.Config.Get("nameplates.barsize")) or 1)
+            f.top:SetScale(tonumber(S.Config and S.Config.Get("nameplates.namesize")) or 1)
+            f.top:Show()
             f.fill:SetWidth(math.max(1, (e.w - 4) * frac))
             local r, g, b = X.PlateColor(unit)
             if r then f.fill:SetVertexColor(r, g, b) else f.fill:SetVertexColor(S.Render.HealthRGB(frac)) end
@@ -78,11 +86,20 @@ X.Define("nameplate", {
             if type(unit) ~= "string" or not unit:find("^nameplate") then return end
             if event == "NAME_PLATE_UNIT_REMOVED" then
                 local plate = C_NamePlate and Call(C_NamePlate.GetNamePlateForUnit, unit)
-                if plate and looks[plate] then looks[plate]:Hide() end
+                if plate and looks[plate] then looks[plate]:Hide() looks[plate].top:Hide() looks[plate].unit = nil end
                 if plate and plate.UnitFrame then pcall(plate.UnitFrame.SetAlpha, plate.UnitFrame, 1) end
                 return
             end
             Draw(unit)
         end)
+        -- a setting changed: every plate on the screen again
+        e.redraw = function() for _, f in pairs(looks) do if f.unit and f:IsShown() then pcall(Draw, f.unit) end end end
+        X.plates = X.plates or {}
+        X.plates[#X.plates + 1] = e
     end,
 })
+if S.Config and S.Config.OnChange then
+    for _, k in ipairs({ "nameplates.show", "nameplates.namesize", "nameplates.barsize", "nameplates.classcolor" }) do
+        S.Config.OnChange(k, function() for _, e in ipairs(X.plates or {}) do e.redraw() end end)
+    end
+end

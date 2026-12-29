@@ -245,6 +245,44 @@ function K.Cover(f, t)
     f:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", r, -b)
 end
 
+-- The close button a window of the game has (an X, not the button with "Close" written on it), or nil.
+function K.CloseOf(t)
+    local n = t.GetName and t:GetName()
+    local function key(o, k) return type(o) == "table" and rawget(o, k) or nil end
+    local bf, tc = key(t, "BorderFrame"), key(t, "TitleContainer")
+    local tc2 = key(bf, "TitleContainer")
+    for _, b in ipairs({ key(t, "ClosePanelButton") or false, key(t, "CloseButton") or false, n and _G[n .. "CloseButton"] or false,
+        key(tc, "CloseButton") or false, key(bf, "CloseButton") or false, key(tc2, "CloseButton") or false }) do
+        if type(b) == "table" and b.GetObjectType and not G.HasWords(b) then return b end
+    end
+end
+
+-- A window without one gets ours, which closes it. Questions and rolls have none: those are answered.
+local NOCLOSE = { "popup", "dialog", "roll", "ready", "queue", "ghost", "ticket", "talking", "toast", "editmode", "bonus", "split" }
+function K.OwnClose(f, t)
+    if t.FormalizeWindow then return end
+    local n = (t.GetName and t:GetName() or ""):lower()
+    for _, w in ipairs(NOCLOSE) do if n:find(w, 1, true) then return end end
+    local b = f.FormalizeOwnClose
+    if K.CloseOf(t) then if b then b:Hide() end return end
+    if not b then
+        b = CreateFrame("Button", nil, f)
+        if S.Style then S.Style.Own(b) end
+        b:SetSize(22, 22)
+        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -9, -9)
+        b:SetScript("OnClick", function()
+            local win = f.FormalizeSkinTarget
+            if not win or (InCombatLockdown() and win.IsProtected and win:IsProtected()) then return end
+            if type(HideUIPanel) == "function" then pcall(HideUIPanel, win) end
+            if win:IsShown() then pcall(win.Hide, win) end
+        end)
+        f.FormalizeOwnClose = b
+    end
+    b:SetFrameLevel(math.min(9990, t:GetFrameLevel() + 60))
+    if S.Style then S.Style.Apply(b, "close", S.Style.KitOf(f.FormalizeLayout) or G.Kit(), { scope = "skin", level = b:GetFrameLevel() }) end
+    b:Show()
+end
+
 function K.Attach(f)
     local t = f.FormalizeSkinTarget
     if not f.FormalizeSkinOn or not t then return end
@@ -256,6 +294,7 @@ function K.Attach(f)
     end
     local ok = pcall(function()
         if f:GetParent() ~= t then f:SetParent(t) end
+        f:SetClampedToScreen(false)   -- (it goes where its window goes, over the edge of the screen too)
         f:SetScale(1)
         K.Cover(f, t)
         f:SetFrameStrata(t:GetFrameStrata())
@@ -266,10 +305,48 @@ function K.Attach(f)
     if f.FormalizeDef.skin.strip ~= false then Strip(f, true) end
     f.FormalizeOn = true
     f:Show()
+    K.OwnClose(f, t)
+    f.FormalizeBy = f:GetFrameLevel() - t:GetFrameLevel()
     -- a Formalize window: its plain style-kit panel steps aside for the design
     if t.FormalizeWindow and t.SetDesigned then pcall(t.SetDesigned, t, true) end
     -- the design draws this window's background: the generic kit panel steps aside
     if G.on then pcall(G.Reskin, t) end
+end
+
+-- A design's art stays with its window: another window opened, clicked or raised can leave it behind (hidden, in another
+-- layer, under the window's own level). Looked at a few times a second, and put back.
+function K.Lost(f, t)
+    if not t:IsShown() then return false end
+    if f:GetParent() ~= t or not f:IsShown() or f:GetFrameStrata() ~= t:GetFrameStrata() then return true end
+    local by = f:GetFrameLevel() - t:GetFrameLevel()
+    return f.FormalizeBy ~= nil and by ~= f.FormalizeBy
+end
+function K.Keep()
+    if InCombatLockdown() then return 0 end
+    local n = 0
+    for t, f in pairs(owners) do
+        if f.FormalizeSkinOn and f.FormalizeOn then
+            local ok, lost = pcall(K.Lost, f, t)
+            local now = GetTime and GetTime() or 0
+            if ok and lost and now >= (f.FormalizeAgain or 0) then
+                K.Attach(f)
+                n = n + 1
+                -- (one that will not stay: tried again now and then, not all the time)
+                local ok2, still = pcall(K.Lost, f, t)
+                f.FormalizeAgain = ok2 and still and now + 5 or nil
+            end
+        end
+    end
+    return n
+end
+do
+    local watch, since = CreateFrame("Frame"), 0
+    watch:SetScript("OnUpdate", function(_, dt)
+        since = since + (dt or 0)
+        if since < 0.2 then return end
+        since = 0
+        K.Keep()
+    end)
 end
 
 local skinHooked = setmetatable({}, { __mode = "k" })   -- (no keys written into Blizzard windows)
@@ -492,6 +569,29 @@ local function ArrowDir(c)
     return nil
 end
 
+-- Does a button say something ("Close", "Accept")?
+function G.HasWords(b)
+    local fs = St().TextOf(b)
+    if not fs or not fs.GetText then return false end
+    local ok, t = pcall(fs.GetText, fs)
+    if ok and issecretvalue and issecretvalue(t) then return true end
+    return ok and type(t) == "string" and t:find("%a%a") ~= nil
+end
+-- A tab that is an icon (the side tabs of the character, professions and quest windows, the paper doll's tabs).
+local function IsIconTab(c, n, key)
+    local icon = rawget(c, "Icon") or rawget(c, "icon") or (n ~= "" and _G[n .. "Icon"])
+    if type(icon) ~= "table" or rawget(c, "LeftActive") or rawget(c, "ActiveLeft") or HasTriple(c) then return false end
+    if rawget(c, "SelectedTexture") or rawget(c, "TabGlow") then return n:find("Tab") ~= nil or key:find("tab", 1, true) ~= nil or rawget(c, "TabGlow") ~= nil end
+    return n:match("Tab%d*$") ~= nil or key:match("tab%d*$") ~= nil
+end
+-- A line of a list: an icon and a text, much wider than high.
+local function IsRow(c)
+    if not G.HasWords(c) then return false end
+    local ok, w, h = pcall(function() return c:GetWidth(), c:GetHeight() end)
+    if not ok or type(w) ~= "number" or type(h) ~= "number" or (issecretvalue and (issecretvalue(w) or issecretvalue(h))) then return false end
+    return w > 80 and w > h * 2
+end
+
 -- What kind of control a child frame is (nil = a plain container).
 function G.Classify(c)
     local Y = St()
@@ -499,6 +599,7 @@ function G.Classify(c)
     if not ot then return nil end
     local n = NameOf(c) or ""
     local key = (Y.DebugName(c):match("([^%.]+)$") or ""):lower()
+    if (ot == "Button" or ot == "CheckButton" or ot == "Frame") and IsIconTab(c, n, key) then return "icontab" end
     if ot == "CheckButton" then
         if n:match("Tab%d*$") then return "tab" end
         if HasIcon(c) then return "slot" end
@@ -515,14 +616,16 @@ function G.Classify(c)
         return "statusbar"
     elseif ot == "Button" or ot == "DropdownButton" then
         if Y.IsModernDropdown(c) then return "dropdown" end
-        if n:match("CloseButton$") or key == "closebutton" then return "close" end
+        if n:match("CloseButton$") or key == "closebutton" or key == "closepanelbutton" then return G.HasWords(c) and "button" or "close" end
+        if key == "maximizebutton" or n:match("MaximizeButton$") then return "arrowup" end
+        if key == "minimizebutton" or n:match("MinimizeButton$") then return "arrowdown" end
         if rawget(c, "LeftActive") or rawget(c, "MiddleActive") or rawget(c, "ActiveLeft") or n:match("Tab%d+$")
             or (n ~= "" and type(_G[n .. "LeftDisabled"]) == "table") then
             return "tab"
         end
         local dir = ArrowDir(c)
         if dir then return "arrow" .. dir end
-        if HasIcon(c) then return "slot" end
+        if HasIcon(c) then return IsRow(c) and "row" or "slot" end
         if Y.TextOf(c) and (HasTriple(c) or ButtonArt(c)) then return "button" end
         return nil
     elseif ot == "Frame" then
@@ -539,7 +642,8 @@ function G.Classify(c)
 end
 
 local SKIN = { tab = "SkinTab", check = "SkinCheckButton", slot = "SkinSlot", scrollbar = "SkinScrollBar",
-    slider = "SkinSlider", editbox = "SkinEditBox", dropdown = "SkinDropdown", close = "SkinClose", button = "SkinButton" }
+    slider = "SkinSlider", editbox = "SkinEditBox", dropdown = "SkinDropdown", close = "SkinClose", button = "SkinButton",
+    icontab = "SkinIconTab", row = "SkinRow" }
 
 -- A bar inside a window (skill ranks, reputation, casts, loot roll timers, the breath bar): a dark
 -- groove behind it to read it against, a plain fill in the colour the game gave it, no frame art.
@@ -573,6 +677,8 @@ local OWN = {
     statusbar = function(c, kit) G.StatusBar(c, kit) end,
     arrowleft = function(c, kit, o) St().SkinArrow(c, kit, "left", o) end,
     arrowright = function(c, kit, o) St().SkinArrow(c, kit, "right", o) end,
+    arrowup = function(c, kit, o) St().SkinArrow(c, kit, "up", o) end,
+    arrowdown = function(c, kit, o) St().SkinArrow(c, kit, "down", o) end,
 }
 
 function G.SkinWidget(c, kind, kit)
@@ -589,6 +695,9 @@ function G.SkinWidget(c, kind, kit)
         local ok, err = pcall(fn, c, kit, { scope = SCOPE })
         if not ok then S.Debug("Reskin " .. tostring(kind) .. ": " .. tostring(err)) end
     end
+    -- the X that clears a filter
+    local reset = rawget(c, "ResetButton")
+    if kind ~= "close" and type(reset) == "table" and reset.GetObjectType then G.SkinWidget(reset, "close", kit) end
 end
 
 -- Decoration textures of a plain container (by name; anonymous textures may be content).
@@ -597,7 +706,7 @@ local DECOR = { "bg", "background", "border", "frame", "corner", "edge", "divide
 -- Unnamed art is known by its picture: the parts the game builds its frames from.
 local ART_FILES = { "nineslice", "ui-frame", "uiframe", "ui%-background", "framegeneral", "parchment", "questbg", "scrollframe%-border", "tooltip%-border",
     "dialogframe", "dialogbox", "corner", "marble", "stonebackground", "woodframe", "metalframe", "tilestreak", "insetframe", "divider", "filigree",
-    "%-border", "border%-", "_border", "%-bg", "bg%-", "_bg", "backgroundtile", "%-background", "background%-", "shadow" }
+    "%-border", "border%-", "recipe%-background", "professions%-background", "spellbook%-background", "questlog%-frame", "questdetails", "_border", "%-bg", "bg%-", "_bg", "backgroundtile", "%-background", "background%-", "shadow" }
 local function ArtFile(r)
     local s = ""
     for _, get in ipairs({ "GetAtlas", "GetTexture" }) do
@@ -729,6 +838,7 @@ function G.SkinTree(frame, kit)
         return
     end
     if kind == "scrollbox" then G.HookScrollBox(frame) end
+    if kind == nil then G.Container(frame) end   -- (a line of a list: its own art too)
     G.Walk(frame, kit, 0)
 end
 
@@ -851,9 +961,12 @@ function G.Reskin(win)
         end
     end
     local tcf = type(rawget(af, "TitleContainer")) == "table" and rawget(af, "TitleContainer") or nil
-    local close = rawget(af, "CloseButton") or rawget(win, "CloseButton") or (name ~= "" and _G[name .. "CloseButton"])
-        or (tcf and rawget(tcf, "CloseButton")) or nil
-    if type(close) == "table" and close.GetObjectType then G.SkinWidget(close, "close", kit) end
+    local close = K.CloseOf(win)
+    if close then
+        local before = Y.Skinned(close)
+        if before and before.kind == "button" then for _, a in pairs(Y.Arts(close)) do a:Hide() end end
+        pcall(Y.SkinClose, close, kit, { scope = SCOPE })
+    end
     local title = (tcf and rawget(tcf, "TitleText")) or rawget(win, "TitleText") or rawget(win, "Title")
         or (name ~= "" and _G[name .. "TitleText"]) or nil
     if type(title) == "table" and title.SetTextColor then Y.StyleText(title, kit, "text") end
@@ -865,6 +978,11 @@ function G.Reskin(win)
     end
     if spec.extra and G[spec.extra] then
         local ok, err = pcall(G[spec.extra], win, kit)
+        if not ok then S.Debug("Reskin " .. name .. ": " .. tostring(err)) end
+    end
+    local more = G.EXTRA and G.EXTRA[name]   -- what one window needs besides (SkinWindows.lua)
+    if more then
+        local ok, err = pcall(more, win, kit)
         if not ok then S.Debug("Reskin " .. name .. ": " .. tostring(err)) end
     end
     if name == "EditModeManagerFrame" then pcall(G.EditModeSelections, kit) end
@@ -991,7 +1109,11 @@ function G.WorldMap(win, kit)
             local ot = ObjType(f)
             local hasText = Y.TextOf(f) ~= nil
             local reset = rawget(f, "ResetButton")
-            if (ot == "Button" or ot == "DropdownButton") and HasIcon(f) and not (hasText and Y.IsModernDropdown(f)) then
+            if type(reset) == "table" and HasIcon(f) then
+                -- (the filter: its "icon" is the whole of Blizzard's button)
+                pcall(Y.SkinArrow, f, kit, "down", { scope = SCOPE })
+                Y.StripRegion(rawget(f, "Icon") or rawget(f, "icon"), SCOPE)
+            elseif (ot == "Button" or ot == "DropdownButton") and HasIcon(f) and not (hasText and Y.IsModernDropdown(f)) then
                 IconButton(f, kit)
             elseif Y.IsModernDropdown(f) or Y.IsOldDropdown(f) then
                 G.SkinWidget(f, "dropdown", kit)
@@ -1024,6 +1146,7 @@ function G.Track(win)
     -- (never inside the show itself: OnShow runs inside the game's ShowUIPanel, and art made
     -- there taints the rest of the panel layout. Next frame, then once more for late rows.)
     win:HookScript("OnShow", function(self)
+        S.After(0, function() if self:IsShown() and S.Stack then S.Stack.Window(self) end end)
         if not G.on then return end
         S.After(0, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
         S.After(0.05, function() if G.on and self:IsShown() then pcall(G.Reskin, self) end end)
@@ -1124,8 +1247,8 @@ local function MenuItem(b, kit, m)
             if n:find("highlight", 1, true) or atlas:find("highlight", 1, true) or atlas:find("hilight", 1, true) then
                 Y.StripRegion(r, SCOPE)
             end
-        elseif ot == "FontString" then
-            Y.StyleText(r, kit, nil)
+        elseif ot == "FontString" and not m then
+            Y.StyleText(r, kit, nil)   -- (the texts of the new menus refuse another font)
         end
     end
     if b.GetHighlightTexture then

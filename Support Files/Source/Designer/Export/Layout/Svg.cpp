@@ -219,13 +219,13 @@ std::wstring PolySvg(const std::vector<std::pair<const Shape*, const Poly*>>& pi
     return SvgDocument(w, h, defs, body);
 }
 
-std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring&) {
+std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& how) {
     FZ_TRACE();
     std::wstring defs, body;
     int counter = 0;
     const fz::look::Fx fx = mode == 0 ? LayerLook(l.item) : fz::look::Fx{};
     for (const Shape* s : l.shapes) {
-        body += LookBehind(fx, *s, l.x0, l.y0);
+        if (how != L"flat") body += LookBehind(fx, *s, l.x0, l.y0);
         body += ShapeElements(*s, l.x0, l.y0, defs, counter, mode);
         body += LookOnTop(fx, *s, l.x0, l.y0, defs, counter);
     }

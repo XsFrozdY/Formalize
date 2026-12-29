@@ -2459,6 +2459,7 @@ end
 function B.BuildLayer(lf, layout, l, preview, kind)
     if S.Render and S.Render.MakeVector then
         local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
+        lf.FormalizeBackArt = back
         if back then back:SetAllPoints(lf) end
     end
     if preview then return end

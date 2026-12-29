@@ -15,7 +15,7 @@ namespace fz { struct Shape; }
 
 namespace fz::look {
 
-constexpr int kSteps = 4;
+constexpr int kSteps = 8;
 
 // Screen: 1 - (1 - below) * (1 - colour). The game's pictures have no such blend mode, but the same
 // result is ordinary blending with a changed colour: as opaque as it is bright (exact for greys and

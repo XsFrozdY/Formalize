@@ -83,18 +83,41 @@ bool ReadFile(const std::wstring& p, std::string& out) {
     return true;
 }
 
+// Another program (a virus scanner, the game, a backup) often holds a file for a moment: that is waited out, for up to a
+// second, before a file counts as one that can't be written.
+bool WaitWhileInUse(int& tries) {
+    const DWORD e = GetLastError();
+    if ((e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_USER_MAPPED_FILE) || tries >= 12) return false;
+    Sleep(static_cast<DWORD>(10 + 13 * tries++));
+    return true;
+}
+
+bool MoveOver(const std::wstring& from, const std::wstring& to) {
+    int tries = 0;
+    BOOL moved = FALSE;
+    do moved = MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    while (!moved && WaitWhileInUse(tries));
+    return moved != FALSE;
+}
+
 bool WriteFileAtomic(const std::wstring& p, const std::string& data) {
     FZ_TRACE();
     EnsureDir(Parent(p));
     std::wstring tmp = p + L".fztmp";
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    int tries = 0;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    do h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    while (h == INVALID_HANDLE_VALUE && WaitWhileInUse(tries));
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
     BOOL ok = data.empty() ? TRUE : WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr);
     FlushFileBuffers(h);
     CloseHandle(h);
     if (!ok || put != data.size()) { DeleteFileW(tmp.c_str()); return false; }
-    if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    BOOL moved = FALSE;
+    do moved = MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    while (!moved && WaitWhileInUse(tries));
+    if (!moved) {
         DeleteFileW(tmp.c_str());
         return false;
     }

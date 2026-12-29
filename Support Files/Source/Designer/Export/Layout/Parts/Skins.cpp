@@ -182,7 +182,7 @@ std::vector<std::wstring> ReplacedFrames(const OutParent& p) {
     if (t == L"micro menu" || hasRole(Role::MicroMenu)) AddUnique(out, {L"MicroMenuContainer", L"MicroMenu", L"MicroButtonAndBagsBar"});
     if (hasRole(Role::Bags)) AddUnique(out, {L"BagsBar"});
     if (t == L"cast bar") AddUnique(out, {L"PlayerCastingBarFrame", L"CastingBarFrame"});
-    if (t == L"xp bar") {
+    if (t == L"xp bar" || hasSource(L"uf.player.xp")) {
         AddUnique(out, {L"MainStatusTrackingBarContainer", L"SecondaryStatusTrackingBarContainer",
                         L"StatusTrackingBarManager", L"MainMenuExpBar", L"ReputationWatchBar", L"MainMenuBarMaxLevelBar"});
     }

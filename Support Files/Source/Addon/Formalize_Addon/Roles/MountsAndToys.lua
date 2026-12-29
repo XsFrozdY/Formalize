@@ -61,6 +61,8 @@ X.Define("mounts", {
                 b:SetPoint("LEFT", e.lf, "LEFT", 2 + (i - 1) * (size + 2), 0)
                 Tip(b, function(t) t:AddLine(tostring(m.name)) end)
             end
+            local n = math.min(max, #list)
+            if S.After then S.After(0, function() pcall(X.Fit, e.lf, n > 0 and n * (size + 2) + 2 or 0, e.h) end) end
         end)
     end,
 })

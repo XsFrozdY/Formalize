@@ -118,9 +118,9 @@ bar.bg:SetColorTexture(0.05, 0.06, 0.09, 0.8)
 bar.route = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 bar.route:SetPoint("BOTTOM", bar, "TOP", 0, 2)
 bar.time = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-bar.time:SetPoint("RIGHT", bar, "LEFT", -6, 0)
+bar.time:SetPoint("TOP", bar, "BOTTOM", 0, -3)
 bar.place = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-bar.place:SetPoint("TOP", bar, "BOTTOM", 0, -2)
+bar.place:SetPoint("TOP", bar.time, "BOTTOM", 0, -2)
 bar.ticks = {}
 bar.leave = CreateFrame("Button", nil, bar)
 bar.leave:SetSize(44, 16)
@@ -144,15 +144,69 @@ function F.DesignHasBar()
     return false
 end
 
+-- A design's own bar says nothing: what it needs to say stands over and under it.
+local words
+function F.DesignBar()
+    for _, w in ipairs(S.Bindings and S.Bindings.all or {}) do
+        if w.source == "travel.flight" and w.frame and not w.frame.FormalizeDisabled and (not w.layout or not S.IsActive or S.IsActive(w.layout))
+            and w.frame.IsVisible and w.frame:IsVisible() then return w.frame end
+    end
+end
+local function Words(bar)
+    if not words then
+        words = CreateFrame("Frame", nil, UIParent)
+        for i, size in ipairs({ 12, 12, 11 }) do
+            local fs = words:CreateFontString(nil, "OVERLAY")
+            fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
+            words[i] = fs
+        end
+        words[3]:SetTextColor(0.75, 0.78, 0.84)
+        F.words = words
+    end
+    if words.bar ~= bar then
+        words.bar = bar
+        words:SetParent(bar)
+        words:SetAllPoints(bar)
+        words:SetFrameLevel(bar:GetFrameLevel() + 30)
+        words[1]:ClearAllPoints(); words[1]:SetPoint("BOTTOM", bar, "TOP", 0, 4)
+        words[2]:ClearAllPoints(); words[2]:SetPoint("TOP", bar, "BOTTOM", 0, -4)
+        words[3]:ClearAllPoints(); words[3]:SetPoint("TOP", words[2], "BOTTOM", 0, -2)
+    end
+    return words
+end
+
 local function Clock(s)
     s = math.max(0, math.floor(s + 0.5))
     return ("%d:%02d"):format(math.floor(s / 60), s % 60)
 end
 
+-- "1:20 of 3:25 flown   2:05 left   39%"
+function F.Said(cur, total, learned)
+    return ("%s of %s flown   %s left%s   %d%%"):format(Clock(cur), Clock(total), Clock(total - cur), learned and "" or " (estimated)",
+        math.floor((total > 0 and cur / total or 0) * 100 + 0.5))
+end
+-- The last stop passed and the next one, at 0..1 of the way.
+function F.Places(frac)
+    local passed, nextStop
+    for _, st in ipairs(F.route and F.route.stops or {}) do
+        if st.at <= frac then passed = st.name elseif not nextStop then nextStop = st.name end
+    end
+    return passed, nextStop
+end
 -- What the bar shows now (nil when hidden): { left, route, passed, next }
 function F.Update()
     local cur, total = F.Progress()
     local wantBar = cur and not (C and C.Get("flight.native") == false) and not F.DesignHasBar()
+    local own = cur and not wantBar and F.DesignBar()
+    if words then words:SetShown(own and true or false) end
+    if own then
+        local r, t, done = F.route, Words(own), total > 0 and cur / total or 0
+        local passed, nextStop = F.Places(done)
+        t[1]:SetText(tostring(r.from) .. " > " .. tostring(r.to))
+        t[2]:SetText(F.Said(cur, total, r.learned))
+        t[3]:SetText((passed and ("Passed " .. passed) or "") .. (nextStop and ((passed and "   " or "") .. "Next " .. nextStop) or ""))
+        t:Show()
+    end
     if not wantBar then
         bar:Hide()
         F.shown = nil
@@ -163,7 +217,7 @@ function F.Update()
     bar:SetValue(cur)
     local routeText = tostring(r.from) .. " > " .. tostring(r.to)
     bar.route:SetText(routeText)
-    bar.time:SetText(Clock(total - cur) .. (r.learned and "" or " (estimated)"))
+    bar.time:SetText(F.Said(cur, total, r.learned))
     local frac = total > 0 and cur / total or 0
     local passed, nextStop
     for _, t in pairs(bar.ticks) do t:Hide() end

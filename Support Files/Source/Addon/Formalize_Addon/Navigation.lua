@@ -75,6 +75,32 @@ mapxy.text:SetPoint("CENTER")
 mapxy:Hide()
 N.mapFrame = mapxy
 
+-- Does somebody else write coordinates on the world map already (another addon, the design)? Then ours step aside: two on
+-- top of each other can't be read. Looked for once a second while the map is open.
+local OTHERS = { "CoordsForever", "Leatrix_Maps", "Mapster", "MapCoords", "Coordinates", "TomTom" }
+local function Coordinates(o, depth)
+    if o == mapxy or (o.IsVisible and not o:IsVisible()) then return false end
+    for _, r in ipairs({ o:GetRegions() }) do
+        if r.GetObjectType and r:GetObjectType() == "FontString" and r:IsVisible() then
+            local ok, t = pcall(r.GetText, r)
+            if ok and type(t) == "string" and not (S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(t))
+                and t:find("%d+[%.,]%d+%s*[,;/|x ]%s*%d+[%.,]%d+") then return true end
+        end
+    end
+    if depth < 4 then for _, c in ipairs({ o:GetChildren() }) do if Coordinates(c, depth + 1) then return true end end end
+    return false
+end
+function N.OthersThere()
+    local now = GetTime and GetTime() or 0
+    if N.looked and now - N.looked < 1 then return N.others end
+    N.looked, N.others = now, false
+    local ok, yes = pcall(Coordinates, _G.WorldMapFrame, 0)
+    if ok and yes then N.others = true return true end
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    for _, n in ipairs(OTHERS) do if n ~= "TomTom" and Call(loaded, n) then N.others = true end end
+    return N.others
+end
+
 function N.Update()
     -- speed
     local pct = On("nav.speed") and N.SpeedPercent()
@@ -92,7 +118,7 @@ function N.Update()
     N.speedShown = speed:IsShown() and pct or nil
     -- map
     local wm = _G.WorldMapFrame
-    if On("nav.mapxy") and wm and wm.IsShown and wm:IsShown() then
+    if On("nav.mapxy") and wm and wm.IsShown and wm:IsShown() and not N.OthersThere() then
         mapxy:ClearAllPoints()
         mapxy:SetPoint("BOTTOM", wm, "BOTTOM", 0, 6)
         local px, py = N.PlayerXY()

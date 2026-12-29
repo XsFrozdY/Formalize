@@ -133,6 +133,25 @@ function M.Fit(id)
     if fx and fy then return fx, fy end
 end
 
+-- The flight points on the screen: { x, y } from the host's top left, and the lowest level any of them has.
+function M.Points(host, fm)
+    local out, low = {}, nil
+    local function add(b)
+        if type(b) ~= "table" or not b.IsShown or not b:IsShown() then return end
+        local x, y = b:GetCenter()
+        local l, t = host:GetLeft(), host:GetTop()
+        if not x or not l or not t then return end
+        local k = b:GetEffectiveScale() / math.max(0.001, host:GetEffectiveScale())
+        out[#out + 1] = { x * k - l, t - y * k }
+        low = math.min(low or 99999, b:GetFrameLevel())
+    end
+    for i = 1, tonumber(Call(NumTaxiNodes)) or 0 do add(_G["TaxiButton" .. i]) end
+    if type(fm) == "table" and fm.EnumeratePinsByTemplate then
+        pcall(function() for pin in fm:EnumeratePinsByTemplate("FlightMap_FlightPointPinTemplate") do add(pin) end end)
+    end
+    return out, low
+end
+
 local pins = {}
 M.pins = pins
 local function Pin(i, parent)
@@ -146,6 +165,8 @@ local function Pin(i, parent)
         p.text:SetText("?")
         Own(p); Own(p.text)
         p:EnableMouse(true)
+        -- (only the pointer over it counts: a click goes to the flight point there)
+        if p.SetMouseClickEnabled then p:SetMouseClickEnabled(false) end
         p:SetScript("OnEnter", function(self)
             if not GameTooltip or not self.titles then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -177,16 +198,23 @@ function M.DrawQuests()
             local w, h = host:GetWidth(), host:GetHeight()
             -- (the modern map's sheet is larger than the window: marks keep their size on screen)
             local scale = host:GetEffectiveScale() / math.max(0.001, UIParent:GetEffectiveScale())
+            local points, low = M.Points(host, fm)
+            local under = math.max(host:GetFrameLevel() + 1, math.min(host:GetFrameLevel() + 40, (low or 1000) - 1))
             for _, q in ipairs(M.Quests(id)) do
                 local x, y = fx(q.x), fy(q.y)
                 if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
                     n = n + 1
                     local p = Pin(n, host)
-                    p:SetFrameLevel(host:GetFrameLevel() + 40)
+                    p:SetFrameLevel(under)   -- (always behind the flight points: those are what the map is for)
                     local k = scale > 0 and scale < 1 and 1 / scale or 1
                     p:SetScale(k)
                     p:ClearAllPoints()
-                    p:SetPoint("CENTER", host, "TOPLEFT", x * w / k, -y * h / k)
+                    -- on a flight point: beside it, so both are seen
+                    local px, py = x * w, y * h
+                    for _, a in ipairs(points) do
+                        if math.abs(a[1] - px) < 14 * k and math.abs(a[2] - py) < 14 * k then px, py = a[1] + 16 * k, a[2] - 14 * k break end
+                    end
+                    p:SetPoint("CENTER", host, "TOPLEFT", px / k, -py / k)
                     p.titles, p.done = q.titles, q.done
                     if q.done then p.text:SetTextColor(1, 0.82, 0) else p.text:SetTextColor(0.7, 0.7, 0.7) end
                     p:Show()

@@ -31,7 +31,7 @@ local function BuildCastIcon(lf, layout, l, unit, preview)
         return
     end
     lf:Hide()
-    S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = lf,
+    S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = lf, poll = "fast", always = true,
         events = S.Bindings.CAST_EVENTS,
         clear = function() lf:Hide() end,
         update = function(w)

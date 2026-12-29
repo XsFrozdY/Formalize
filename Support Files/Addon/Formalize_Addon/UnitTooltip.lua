@@ -90,6 +90,28 @@ function T.Hide(f)
     if T.shownFor == f and GameTooltip then GameTooltip:Hide() end
     T.shownFor = nil
 end
+-- A frame that is hidden, moved or covered while the pointer is on it never says that the pointer left (a pet that
+-- is dismissed, for one): its tooltip would stay until the next one. So it is looked at while one of ours is up.
+function T.Watch()
+    local f = T.shownFor
+    if not f then return false end
+    local tip = GameTooltip
+    local owner = tip and tip.GetOwner and Call(tip.GetOwner, tip)
+    if owner and owner ~= f then T.shownFor = nil return false end   -- (somebody else's by now)
+    local ok, over = pcall(f.IsMouseOver, f)
+    local vis = f.IsVisible == nil or f:IsVisible()
+    if (ok and not over) or not vis or not Call(UnitExists, f.FormalizeUnit) then T.Hide(f) return true end
+    return false
+end
+do
+    local watch, since = CreateFrame("Frame"), 0
+    watch:SetScript("OnUpdate", function(_, dt)
+        since = since + (dt or 0)
+        if since < 0.1 then return end
+        since = 0
+        if T.shownFor then pcall(T.Watch) end
+    end)
+end
 
 -- every unit frame, as it is built (after UnitExtras' own step)
 local hooked = setmetatable({}, { __mode = "k" })

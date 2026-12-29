@@ -2,6 +2,7 @@
 #include "Core/Trace.h"
 #include "Doc/Shape.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace fz::look {
@@ -52,6 +53,7 @@ Fx Read(const std::function<std::string(const std::string&)>& prop) {
 
 double StepWidth(double size, int k) { return 2 * size * k / kSteps; }
 // The steps stack, so each is fainter than the whole: the overlap near the edge adds up to about `alpha`.
-float StepAlpha(float alpha, int) { return std::min(1.f, alpha * 1.6f / kSteps); }
+// (As four steps of 0.4 x alpha once were, each now in two: the same look, a smoother edge.)
+float StepAlpha(float alpha, int) { return 1 - std::sqrt(1 - std::clamp(alpha * 0.4f, 0.f, 1.f)); }
 
 } // namespace fz::look

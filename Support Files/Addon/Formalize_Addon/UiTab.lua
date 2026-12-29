@@ -148,12 +148,12 @@ function U.Prepare(layout)
             end
         end
     end
-    if has.accent then
+    do
         local list = {}
         for i, a in ipairs(U.ACCENTS) do list[i] = { value = a.value, label = a.label } end
         Define(layout, "accent", { kind = "choice", default = "design", choices = list, label = "Accent colour" })
     end
-    if has.panel then Define(layout, "panel", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Background opacity" }) end
+    Define(layout, "panel", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Background opacity" })
     Define(layout, "fade", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Opacity out of combat" })
     if units then Define(layout, "unitscale", { kind = "number", default = 1, min = 0.7, max = 1.4, step = 0.05, format = "percent", label = "Size of the unit frames" }) end
     if bars > 1 then Define(layout, "bars", { kind = "number", default = bars, min = 1, max = bars, step = 1, label = "Action bars shown" }) end
@@ -300,6 +300,39 @@ local function AccentColor(layout)
     for _, a in ipairs(U.ACCENTS) do if a.value == v then return a[1], a[2], a[3] end end
 end
 
+-- The backgrounds of a Widget: pictures marked as one, and those that lie behind its texts, bars or controls.
+local backs = setmetatable({}, { __mode = "k" })   -- parent table -> { [layer] = true }
+local FRONT = { accent = true, decor = true, portrait = true, percent = true, numbers = true, details = true }
+local HOLDS = { list = true, page = true, scroll = true, box = true, area = true }
+function U.Backs(p)
+    if backs[p] then return backs[p] end
+    local out = {}
+    backs[p] = out
+    local layers = type(p.layers) == "table" and p.layers or {}
+    for i, l in ipairs(layers) do
+        local kind = tostring(l.kind or "shape"):lower()
+        local c = type(l.control) == "table" and tostring(l.control.kind or ""):lower() or nil
+        local id = tostring(l.id or l.name or ""):lower()
+        if l.part == "panel" then out[l] = true
+        elseif kind == "shape" and not FRONT[l.part or ""] and (c == nil or HOLDS[c]) and not id:find("^close") then
+            -- (in a game window everything in front is the game's own: there its background, title bar and inset count)
+            if c or (p.skin and (id == "window" or id:find("title_bar", 1, true) or id:find("inset", 1, true))) then out[l] = true end
+            local x, y, w, h = tonumber(l.x) or 0, tonumber(l.y) or 0, tonumber(l.w) or 0, tonumber(l.h) or 0
+            for k = i + 1, #layers do
+                local q = layers[k]
+                if tostring(q.kind or "shape"):lower() ~= "shape" or type(q.control) == "table" then
+                    local qx, qy = tonumber(q.x) or 0, tonumber(q.y) or 0
+                    if qx >= x - 1 and qy >= y - 1 and qx + (tonumber(q.w) or 0) <= x + w + 1 and qy + (tonumber(q.h) or 0) <= y + h + 1 then
+                        out[l] = true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
 local function Tint(fr, r, g, b, depth)
     for _, t in ipairs({ fr:GetRegions() }) do
         if t.SetVertexColor and not (t.IsObjectType and t:IsObjectType("FontString")) then
@@ -318,18 +351,39 @@ end
 function U.Apply(layout)
     if type(layout.ui) ~= "table" then return end
     local r, g, b = AccentColor(layout)
+    local solid = tonumber(U.Get(layout, "panel")) or 1
+    local Y = S.Style
+    local kit = Y and Y.KitOf and Y.KitOf(layout)
+    local ar, ag, ab
+    if kit then ar, ag, ab = S.Render.ParseColor(kit.accent, 0, 0, 0) end
+    if Y and Y.Repaint then   -- the style kit: windows, menus, tooltips and controls
+        Y.accents[layout] = r and { r, g, b } or nil
+        Y.solid[layout] = solid < 1 and solid or nil
+        Y.Repaint()
+    end
     for _, f in ipairs(layout.frames or {}) do
         for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
             local l = lf.FormalizeLayerDef
             local part = type(l) == "table" and l.part
-            if part == "accent" then
+            local text = type(l) == "table" and l.kind == "text" and lf.FormalizeFS
+            if text and ar and l.color then   -- (a text in the design's accent)
+                local tr, tg, tb = S.Render.ParseColor(l.color, 1, 1, 1)
+                if math.abs(tr - ar) + math.abs(tg - ag) + math.abs(tb - ab) < 0.02 then text:SetTextColor(r or tr, g or tg, b or tb) end
+            end
+            if type(l) == "table" and l.tint then S.Render.Tint(lf, r, g, b)
+            elseif part == "accent" then
                 if r or lf.FormalizeUiTinted then
                     Tint(lf, r, g, b, 0)
                     lf.FormalizeUiTinted = r ~= nil
                 end
-            elseif part then
-                local v = U.Get(layout, part)
-                local k = part == "panel" and (tonumber(v) or 1) or (v == false and 0 or 1)
+            end
+            if lf.FormalizeBackArt and solid ~= (lf.FormalizeBackSolid or 1) then
+                lf.FormalizeBackSolid = solid
+                S.Render.BackArt(lf)
+            end
+            local back = type(l) == "table" and U.Backs(f.FormalizeDef or {})[l]
+            if back or (part and part ~= "accent") then
+                local k = back and solid or (U.Get(layout, part) == false and 0 or 1)
                 if k ~= (lf.FormalizeUiAlpha or 1) then
                     lf.FormalizeUiAlpha = k
                     S.Render.LayerAlpha(lf)
@@ -389,7 +443,40 @@ if CreateFrame then
     watch:SetScript("OnEvent", function() if S.built then U.Auto() end end)
 end
 
+-- The layout asked for at the first login (and the one of the game's own bars, BarLayout.lua) and the layout of the design
+-- are one choice: where a design has a layout of that name, changing one changes the other.
+local BARS = { blizzard = "blizzard", ["stacked narrow"] = "narrow", ["stacked wide"] = "wide" }
+local linking = false
+function U.FollowBars(v)
+    if linking or not C or v == nil or v == "" then return end
+    linking = true
+    for _, layout in ipairs(S.layouts or {}) do
+        if type(layout.ui) == "table" and S.IsActive(layout) then
+            U.Prepare(layout)
+            for _, e in ipairs(type(layout.layouts) == "table" and layout.layouts or {}) do
+                if BARS[tostring(e.name or ""):lower()] == v and tostring(U.LayoutId(layout)) ~= tostring(e.id) then
+                    pcall(C.Set, U.Key(layout, "layout"), tostring(e.id))
+                end
+            end
+        end
+    end
+    linking = false
+end
+local function LeadBars(layout)
+    if linking or not C or not C.Def("bars.layout") then return end
+    local id = tostring(U.LayoutId(layout))
+    for _, e in ipairs(type(layout.layouts) == "table" and layout.layouts or {}) do
+        local v = tostring(e.id) == id and BARS[tostring(e.name or ""):lower()]
+        if v and C.Get("bars.layout") ~= v then
+            linking = true
+            pcall(C.Set, "bars.layout", v)
+            linking = false
+        end
+    end
+end
+
 function U.Changed(layout, what)
+    if what == "layout" then LeadBars(layout) end
     if not S.built or not S.IsActive(layout) then return end
     if what == "auto" or what:find("^in_") or what:find("^role_") then
         U.Auto(true)

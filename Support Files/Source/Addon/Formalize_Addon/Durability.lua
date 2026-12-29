@@ -1,7 +1,7 @@
 -- Formalize: durability (checklist 4.23). Native: works without any design.
 --   * instead of the game's armour figure, a small bar per gear slot (head ... ranged) under the
 --     minimap, green > yellow > red, shown while anything is at 50 % or less (or always, with
---     durability.always); the game's figure is made see-through (nothing else about it changes). A worn part
+--     durability.always); the game's figure is made see-through (nothing else about it changes). Every part
 --     has its item's icon under its bar, never on it
 --   * the same thin bar along the bottom of each slot on the character sheet
 --   * a repair reminder in chat when the worst item drops to 25 % (once per drop) and at a vendor
@@ -40,36 +40,27 @@ function D.Icon(slot)
 end
 
 -- Where a row of bars and icons goes in w x h: a list of { slot, frac, bar = { x, y, w, h }, icon = { x, y, size } or nil }
--- (x, y from the bottom left). Each worn part (below 100 %) has its icon beside its bar, under it or to the left,
--- whichever leaves the larger icon. Where all of them would leave no room for icons, only the worn parts are there.
-D.MIN_ICON = 10
+-- (x, y from the bottom left). Each part has its icon beside its bar, under it or to the left, whichever leaves the
+-- larger icon.
 function D.Arrange(fr, w, h)
-    local all, worn = {}, {}
+    local list = {}
     for _, s in ipairs(D.SLOTS) do
         local f = fr[s[1]]
-        if f then all[#all + 1] = { slot = s[1], frac = f }; if f < 1 then worn[#worn + 1] = all[#all] end end
+        if f then list[#list + 1] = { slot = s[1], frac = f } end
     end
-    local gap
-    local function size(list)
-        gap = math.min(2, 0.15 * w / math.max(1, #list))
-        local cw = (w - gap * (#list - 1)) / math.max(1, #list)
-        local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
-        if under >= beside then return under, false, cw end
-        return beside, true, cw
-    end
-    local list = all
-    local icon, side, cw = size(list)
-    if #worn > 0 and #worn < #all and icon < D.MIN_ICON then list = worn; icon, side, cw = size(list) end
+    local gap = math.min(2, 0.15 * w / math.max(1, #list))
+    local cw = (w - gap * (#list - 1)) / math.max(1, #list)
+    local under, beside = math.min(cw, h * 0.6 - 1, 24), math.min(h, cw * 0.6 - 1, 24)
+    local side = beside > under
+    local icon = math.max(1, side and beside or under)
     for i, e in ipairs(list) do
         local x = (i - 1) * (cw + gap)
-        local has = e.frac < 1
-        if #worn == 0 then e.bar = { x, 0, cw, h }
-        elseif side then
+        if side then
             e.bar = { x + cw * 0.6, 0, cw * 0.4, h }
-            if has then e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon } end
+            e.icon = { x + (cw * 0.6 - 1 - icon) / 2, (h - icon) / 2, icon }
         else
             e.bar = { x, icon + 1, cw, h - icon - 1 }
-            if has then e.icon = { x + (cw - icon) / 2, 0, icon } end
+            e.icon = { x + (cw - icon) / 2, 0, icon }
         end
     end
     return list
@@ -151,7 +142,7 @@ function D.Update()
         else
             bar.fill:Hide(); bar.bg:SetAlpha(0.25)
         end
-        local picture = f and f < 1 and D.Icon(s[1])
+        local picture = f and D.Icon(s[1])
         if picture then bar.icon:SetTexture(picture) end
         bar.icon:SetShown(picture and true or false)
         local sb = on and SheetBar(s[2])

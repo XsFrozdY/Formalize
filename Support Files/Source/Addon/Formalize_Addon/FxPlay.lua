@@ -242,6 +242,8 @@ local function Own(lf, back, seen)
         return
     end
     if lf.FormalizeArt then lf.FormalizeArt:SetAlpha(a) end
+    local turns = lf.FormalizeTurns
+    if turns then turns[turns.shown]:SetAlpha(a) end
     local pics = lf.FormalizeFrames
     if pics and pics[pics.shown] then pics[pics.shown]:SetAlpha(a) end
 end
@@ -284,7 +286,26 @@ local function Put(st, x, y, w, h, turn, r, g, b, a)
     t:ClearAllPoints()
     t:SetPoint("CENTER", st.at, "TOPLEFT", x, -y)
     t:SetSize(math.max(0.5, w), math.max(0.5, h))
-    if t.SetRotation then t:SetRotation(-turn) end
+    if t.SetRotation then t:SetRotation(-turn)
+    elseif st.fx.look == "streak" or st.fx.what == "sparks" or st.fx.what == "rain" and N(st.v.snow) ~= 1 then
+        local ln = st.lines and st.lines[i]
+        if not ln and st.host.CreateLine then
+            st.lines = st.lines or {}
+            ln = st.host:CreateLine(nil, "OVERLAY")
+            ln:SetColorTexture(1, 1, 1, 1)
+            st.lines[i] = ln
+        end
+        if ln then
+            local dx, dy = math.sin(turn) * h / 2, math.cos(turn) * h / 2
+            ln:SetThickness(math.max(1, w))
+            ln:SetStartPoint("TOPLEFT", st.at, x - dx, -y - dy)
+            ln:SetEndPoint("TOPLEFT", st.at, x + dx, -y + dy)
+            ln:SetVertexColor(r, g, b)
+            ln:SetAlpha(math.min(1, a))
+            t:SetAlpha(0)
+            return
+        end
+    end
     t:SetVertexColor(r, g, b)
     t:SetAlpha(math.min(1, a))
     local glow = N(st.v.halo) / 100
@@ -423,6 +444,7 @@ local function Particles(st, ms, on)
     end
     for i = st.n + 1, st.last or 0 do
         if st.pool[i] then st.pool[i]:SetAlpha(0) end
+        if st.lines and st.lines[i] then st.lines[i]:SetAlpha(0) end
         if st.halos and st.halos[i] then st.halos[i]:SetAlpha(0) end
     end
     st.last = st.n

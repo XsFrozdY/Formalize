@@ -11,6 +11,25 @@ local R = S.Render
 local St = {}
 S.Stack = St
 
+-- Windows (Formalize's own, those of a design, and the game's) all lie in one strata, and each is the game's "top level":
+-- the one used last is on top of all others, the one before it next, and so on down.
+local LOWER = { BACKGROUND = true, LOW = true, MEDIUM = true, HIGH = true }
+function St.Window(w)
+    if type(w) ~= "table" or not w.SetFrameStrata then return end
+    if InCombatLockdown and InCombatLockdown() and w.IsProtected and w:IsProtected() then return end
+    local ok, s = pcall(w.GetFrameStrata, w)
+    if not ok or not LOWER[s] then return end   -- (a question, a full screen map: over everything anyway)
+    pcall(function()
+        if s ~= "HIGH" then w:SetFrameStrata("HIGH") end
+        if w.SetToplevel then w:SetToplevel(true) end
+        if w.Raise then w:Raise() end
+    end)
+end
+function St.IsWindow(f)
+    local p = f.FormalizeDef
+    return type(p) == "table" and (p.settings or p.offscreen) and not f.FormalizeSkin or false
+end
+
 local useCounter = 0
 local START, LIMIT = 20, 9800
 
@@ -46,7 +65,8 @@ end
 function St.Parents()
     local out = {}
     for _, layout in ipairs(S.layouts or {}) do
-        for _, f in ipairs(layout.frames or {}) do out[#out + 1] = f end
+        -- (a window skin lies at the level of its window, Skins.lua: never moved here)
+        for _, f in ipairs(layout.frames or {}) do if not f.FormalizeSkin then out[#out + 1] = f end end
     end
     return out
 end
@@ -114,6 +134,7 @@ function St.Touch(f)
     useCounter = useCounter + 1
     f.FormalizeUsed = useCounter
     St.Restack()
+    if St.IsWindow(f) and f:IsShown() then St.Window(f) end
 end
 
 -- Hooks: every parent is touched when clicked; opening one by key touches it too.

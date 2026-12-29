@@ -255,7 +255,7 @@ void AddAddonCheckSteps() {
         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\ButtonActions.cpp");
         std::vector<RunJob> jobs;
         std::vector<std::string> names;
-        for (const wchar_t* t : { L"check_render", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+        for (const wchar_t* t : { L"check_render", L"check_ingame", L"check_ingameart", L"check_ingamewindows", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
             const std::wstring out = paths::Join(S.folder, std::wstring(L"whole_") + t + L".txt");
             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";

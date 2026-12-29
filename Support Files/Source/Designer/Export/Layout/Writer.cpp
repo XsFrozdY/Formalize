@@ -19,6 +19,7 @@
 #endif
 #include <windows.h>
 #include "Core/Trace.h"
+#include "Core/Paths.h"
 #include "Anim/Trigger.h"
 #include "Anim/Logic.h"
 #include "Store/Signing.h"
@@ -87,7 +88,10 @@ bool ReadWholeFile(const std::wstring& path, std::string& bytes, uint64_t limit)
 
 bool WriteWholeFile(const std::wstring& path, const std::string& bytes) {
     FZ_TRACE();
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    int tries = 0;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    do f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    while (f == INVALID_HANDLE_VALUE && fz::paths::WaitWhileInUse(tries));
     if (f == INVALID_HANDLE_VALUE) return false;
     bool ok = true;
     size_t done = 0;
@@ -403,6 +407,13 @@ std::wstring List(const std::vector<std::wstring>& v) {
     return s + (v.empty() ? L"}" : L" }");
 }
 
+// Whether it turns in game: by itself, an Effect, its Widget or something it hangs on.
+bool Turns(const OutLayer& l, const OutParent& p) {
+    FZ_TRACE();
+    const std::wstring all = AnimLua(l.item) + GroupsLua(l.item, 0, 0) + AnimLua(p.item) + GroupsLua(p.item, 0, 0);
+    return all.find(L"rotation = {") != std::wstring::npos || (l.item && (L";" + l.item->Prop(L"fx.list")).find(L";spin:") != std::wstring::npos);
+}
+
 struct Files {
     std::vector<std::pair<std::wstring, std::wstring>> list;   // path relative to the design folder -> content
     std::vector<std::pair<std::wstring, std::string>> binary;  // 2.4.0: pictures that are not text (the slot mask TGA)
@@ -419,6 +430,81 @@ struct Recolored {
     }
 };
 
+// Where every colour of a picture is a shade of the UI's accent, its files are written white (each shade as a grey) and
+// the addon colours them: the accent colour chosen in game then reaches every one of them. A picture in one colour only
+// takes it too when that is the accent itself, however pale, or when it is marked as an accent part (`marked`).
+std::wstring TintFiles(std::vector<std::pair<std::wstring, std::wstring>>& list, size_t from, const std::wstring& accent, bool* soft, bool marked) {
+    FZ_TRACE();
+    struct Hsv { double h = 0, s = 0, v = 0; };
+    auto hsv = [](const std::wstring& hex) {
+        double c[3];
+        for (int i = 0; i < 3; ++i) c[i] = static_cast<double>(std::wcstol(hex.substr(static_cast<size_t>(i) * 2, 2).c_str(), nullptr, 16));
+        const double hi = std::max({c[0], c[1], c[2]}), lo = std::min({c[0], c[1], c[2]}), d = hi - lo;
+        Hsv o{0, hi > 0 ? d / hi : 0, hi};
+        if (d > 0) o.h = hi == c[0] ? 60 * (c[1] - c[2]) / d : hi == c[1] ? 120 + 60 * (c[2] - c[0]) / d : 240 + 60 * (c[0] - c[1]) / d;
+        return o;
+    };
+    if (accent.size() != 7 || from >= list.size()) return L"";
+    Hsv own = hsv(accent.substr(1));
+    std::wstring base = accent;   // what white stands for
+    auto blank = [](const std::wstring& svg) { return svg.find(L"fill-opacity=\"0.004\"") != std::wstring::npos; };   // (an empty nine-slice piece)
+    if (own.v < 60) return L"";
+    const std::wstring mark = L"=\"#";
+    std::wstring only;   // the one colour of all its files, or "-"
+    for (size_t i = from; i < list.size(); ++i) {
+        const std::wstring &f = list[i].first, &svg = list[i].second;
+        if (f.find(L"-x") != std::wstring::npos || f.find(L"-p") != std::wstring::npos || f.find(L"-h") != std::wstring::npos) continue;
+        if (f.find(L"-g") != std::wstring::npos || blank(svg)) continue;
+        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
+            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
+            const std::wstring c = svg.substr(at + 2, 7);
+            only = only.empty() || Lower(only) == Lower(c) ? c : L"-";
+            if (marked && hsv(c.substr(1)).v > own.v * 1.02) { base = c; own = hsv(c.substr(1)); }   // (a paler shade is its brightest)
+        }
+    }
+    const bool single = only.size() == 7 && (marked || Lower(only) == Lower(accent)) && hsv(only.substr(1)).v >= 60;
+    if (!single && own.s < (marked ? 0.2 : 0.35)) return L"";
+    auto all = [&](const std::wstring& svg) {
+        int n = 0;
+        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
+            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
+            if (single && Lower(svg.substr(at + 2, 7)) == Lower(only)) { ++n; continue; }
+            const Hsv c = hsv(svg.substr(at + 3, 6));
+            double turn = std::fabs(c.h - own.h);
+            turn = std::min(turn, 360 - turn);
+            if (turn > (marked ? 12 : 8) || c.s < (marked ? 0.25 : 0.35) || c.v > own.v * 1.02) return 0;
+            ++n;
+        }
+        return n;
+    };
+    auto grey = [&](std::wstring& svg) {
+        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
+            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
+            wchar_t t[8];
+            const unsigned g = static_cast<unsigned>(std::clamp(static_cast<int>(std::lround(255 * hsv(svg.substr(at + 3, 6)).v / (single ? hsv(only.substr(1)).v : own.v))), 0, 255));
+            std::swprintf(t, 8, L"%02X%02X%02X", g, g, g);
+            svg.replace(at + 3, 6, t);
+        }
+    };
+    auto kind = [](const std::wstring& f, const wchar_t* k) { return f.find(k) != std::wstring::npos; };
+    auto effect = [&](const std::wstring& f) { return kind(f, L"-x") || kind(f, L"-p") || kind(f, L"-h"); };   // colours of their own
+    bool some = false, softs = true, anySoft = false;
+    for (size_t i = from; i < list.size(); ++i) {
+        const std::wstring& f = list[i].first;
+        const std::wstring& svg = list[i].second;
+        if (effect(f)) continue;
+        if (kind(f, L"-g")) { anySoft = true; softs = softs && all(svg) > 0; continue; }
+        if (svg.find(mark) == std::wstring::npos || blank(svg)) continue;
+        if (!all(svg)) return L"";
+        some = true;
+    }
+    if (!some) return L"";
+    for (size_t i = from; i < list.size(); ++i)
+        if (!effect(list[i].first) && (softs || !kind(list[i].first, L"-g"))) grey(list[i].second);
+    if (soft) *soft = anySoft && softs;
+    return single ? only : base;
+}
+
 // Decides the part files of every layer and renders them.
 void MakeParts(Design& d, Files& files) {
     FZ_TRACE();
@@ -426,6 +512,7 @@ void MakeParts(Design& d, Files& files) {
     for (OutParent& p : d.parents) {
         for (OutLayer& l : p.layers) {
             std::wstring base = L"parts/" + p.id + L"_" + l.id;
+            const size_t before = files.list.size();
             int w = l.x1 - l.x0, h = l.y1 - l.y0;
             (void)w; (void)h;
             if (l.item && !l.shapes.empty()) {   // its Effects: pictures and particles; the same ones are written once
@@ -567,7 +654,9 @@ void MakeParts(Design& d, Files& files) {
                 continue;
             }
             l.svg = base + L".svg";
-            files.list.push_back({l.svg, LayerSvg(l, 0, L"")});
+            files.list.push_back({l.svg, LayerSvg(l, 0, L"flat")});
+            if (!l.nine.on) MakeSoft(l, base, files.list);
+            if (l.role == Role::Picture && !l.nine.on && l.item && l.item->frames.empty() && Turns(l, p)) MakeTurns(l, base, files.list);
             if (l.role == Role::Picture && l.item && !l.item->frames.empty() && !l.nine.on) {
                 l.framesSvg = base + L"-f%02d.svg";   // "-": see below
                 OutLayer f = l;
@@ -575,7 +664,7 @@ void MakeParts(Design& d, Files& files) {
                     f.shapes = { &l.item->frames[k] };
                     wchar_t num[8];
                     std::swprintf(num, 8, L"%02d", static_cast<int>(k + 1));
-                    files.list.push_back({base + L"-f" + num + L".svg", LayerSvg(f, 0, L"")});
+                    files.list.push_back({base + L"-f" + num + L".svg", LayerSvg(f, 0, L"flat")});
                 }
             }
             if (l.nine.on) {   // 2.3.0: shape layers of a parent with stretch = fit
@@ -583,6 +672,7 @@ void MakeParts(Design& d, Files& files) {
                 l.nine.file = base + L"_9-%d.svg";
                 for (int k = 1; k <= 9; ++k) files.list.push_back({base + L"_9-" + I(k) + L".svg", NinePieceSvg(l, l.nine, k)});
             }
+            if (l.role == Role::Picture && !d.uiName.empty()) l.tint = TintFiles(files.list, before, d.style.accent, &l.tintSoft, l.uiPart == L"accent");
         }
         if (p.type == L"Player Frame" && p.any) {   // the combat flash: the Widget's own outline
             std::vector<const OutLayer*> seen;
@@ -598,12 +688,14 @@ void MakeParts(Design& d, Files& files) {
     for (StylePart& sp : d.style.parts) {
         const OutLayer& l = d.parents[sp.parent].layers[sp.layer];
         const std::wstring base = L"parts/style_" + sp.name;
+        const size_t before = files.list.size();
         sp.svg = base + L".svg";
-        files.list.push_back({sp.svg, LayerSvg(l, 0, L"")});
+        files.list.push_back({sp.svg, LayerSvg(l, 0, L"flat")});
         if (sp.nine.on) {
             sp.nine.file = base + L"_%d.svg";
             for (int k = 1; k <= 9; ++k) files.list.push_back({base + L"_" + I(k) + L".svg", NinePieceSvg(l, sp.nine, k)});
         }
+        sp.tint = TintFiles(files.list, before, d.style.accent, nullptr, false);
         if (!sp.mask.empty()) files.binary.push_back({sp.mask, MaskTga(l)});   // 2.4.0: the slot mask
     }
 }
@@ -826,8 +918,17 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
     if (l.alpha < 1) s += L", alpha = " + Num3(std::max(0.0, l.alpha));
     if (std::string b = LayerLook(l.item).blend; !b.empty() && b != "SCREEN") s += L", blend = " + LuaString(fz::Widen(b));   // ADD, MOD, ALPHAKEY, DISABLE
     if (!l.uiPart.empty()) s += L", part = " + LuaString(l.uiPart);   // what its UI's settings do with it
+    if (!l.tint.empty()) s += L", tint = " + LuaString(l.tint);   // white pictures, coloured in game (R.Tint)
     if (!l.collapse.empty()) s += L", collapse = " + LuaString(l.collapse);   // 2.4.0
     if (l.disabled) s += L", disabled = true";
+    if (!l.softSvg.empty()) {   // its drop shadow and outer glow (R.Soft)
+        s += L"," + ind + L"soft = { svg = " + LuaString(l.softSvg) + L", a = {";
+        for (double a : l.softAlpha) s += L" " + Num3(a) + L",";
+        s += l.tintSoft ? L" }, tint = true }" : L" } }";
+    }
+    if (l.turnCount > 0)   // itself turned (R.Turns)
+        s += L"," + ind + L"turns = { svg = " + LuaString(l.turnSvg) + L", n = " + I(l.turnCount) + L", round = " + fz::Widen(fz::FormatNumber(l.turnRound, 6)) + L", w = " + I(l.turnSide) +
+             L", x = " + Num(l.turnX) + L", y = " + Num(l.turnY) + L" }";
     if (std::wstring a = AnimLua(l.item, l.framesSvg); !a.empty()) s += L"," + ind + a;
     if (const std::wstring gs = GroupsLua(l.item, p.x0, p.y0); !gs.empty()) s += L"," + ind + L"links = {" + gs + L" }";
     if (std::wstring a = FxLua(l); !a.empty()) s += L"," + ind + a;
@@ -876,6 +977,7 @@ std::wstring LayoutLua(const Design& d, const std::wstring& stamp, long long uni
             if (sp.nine.on) s += L",\n                " + NineLua(sp.nine);
             if (sp.hasInner) s += L",\n                inner = { x = " + I(sp.inner[0]) + L", y = " + I(sp.inner[1]) + L", w = " + I(sp.inner[2]) + L", h = " + I(sp.inner[3]) + L" }";
             if (!sp.mask.empty()) s += L", mask = " + LuaString(sp.mask);
+            if (!sp.tint.empty()) s += L", tint = " + LuaString(sp.tint);
             s += L" },\n";
         }
         s += L"        },\n";

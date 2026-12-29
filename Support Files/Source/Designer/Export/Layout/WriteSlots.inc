@@ -122,7 +122,7 @@ bool WriteExportLua(const std::wstring& addon, std::vector<std::wstring>& names)
     }
     std::wstring tmp = addon + L"\\Export.lua.fztmp";
     if (WriteWholeFile(tmp, ToUtf8(all)) &&
-        MoveFileExW(tmp.c_str(), (addon + L"\\Export.lua").c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        fz::paths::MoveOver(tmp, addon + L"\\Export.lua"))
         return true;
     DeleteFileW(tmp.c_str());   // (no half-written leftovers)
     return false;
@@ -200,7 +200,7 @@ bool WriteDesign(const Design& source, const std::wstring& addonPath, std::wstri
     const bool hadOld = GetFileAttributesW(designLua.c_str()) != INVALID_FILE_ATTRIBUTES;
     if (hadOld) CopyFileW(designLua.c_str(), backup.c_str(), FALSE);
     if (!WriteWholeFile(designLua + L".fztmp", ToUtf8(lua)) ||
-        !MoveFileExW((designLua + L".fztmp").c_str(), designLua.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        !fz::paths::MoveOver(designLua + L".fztmp", designLua)) {
         DeleteFileW((designLua + L".fztmp").c_str());
         DeleteFileW(backup.c_str());
         report = L"Could not write the design into " + addonPath + L"\\Slots\\designs. The design in game is unchanged.";

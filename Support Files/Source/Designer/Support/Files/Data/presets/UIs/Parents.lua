@@ -50,7 +50,7 @@ function ui_parents(S, U, title)
     if U.bowed then   -- round the character, the same in every layout
         at("Player Frame", "*", 648, 366, 100); at("Pet Frame", "*", 546, 474, 100)
         at("Target Frame", "*", 1082, 366, 100); at("Target of Target", "*", 1282, 392, 100); at("Focus Frame", "*", 1282, 552, 100)
-        at("Focus Target", "*", 1240, 736, 100)
+        at("Focus Target", "*", 1240, 768, 100)
     elseif U.healer then
         for _, l in ipairs({ "Stacked Narrow", "Stacked Wide" }) do at("Raid Frames", l, 125, 262, 104) end
         at("Raid Frames", "Blizzard", 150, 290, 104); at("Party Frames", "*", nil, nil, nil, false)

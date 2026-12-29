@@ -12,6 +12,7 @@ local C = S.Config
 -- A setting for one part only (Parts.lua offers it there): not listed as a general one as well.
 H.OWN = { ["unitframes.flash.from"] = true, ["unitframes.flash.full"] = true, ["unitframes.incomingheal"] = true, ["unitframes.shield"] = true, ["unitframes.lowglow"] = true, ["unitframes.lowsound"] = true,
     ["unitframes.healthgradient"] = true, ["unitframes.powercolor"] = true, ["unitframes.emptybehind"] = true, ["unitframes.classcolors"] = true,
+    ["nameplates.namesize"] = true, ["nameplates.barsize"] = true,
     ["names.format"] = true, ["castbar.lag"] = true, ["castbar.spark"] = true, ["xp.rested"] = true, ["xp.segments"] = true, ["threat.aggroglow"] = true }
 
 -- kind of Component -> its settings ("chat.*" = every setting that starts so)
@@ -284,7 +285,27 @@ function H.WidgetItems(f)
         row.lock = function() return A.Fixed(f, name) end
         out[#out + 1] = row
     end
-    field({ kind = "number", label = "Size", min = 0.5, max = 2, step = 0.01, percent = true }, "size", 1)
+    local plates, info = false, {}
+    for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
+        local l = lf.FormalizeLayerDef or {}
+        if tostring(l.kind or ""):lower() == "nameplate" then plates = true end
+        if S.InfoStrip and S.InfoStrip.What(l) then info[#info + 1] = lf end
+    end
+    if plates then   -- (they stand over the units: the Widget's own size changes nothing there)
+        out[#out + 1] = H.Item("nameplates.namesize")
+        out[#out + 1] = H.Item("nameplates.barsize")
+        head("Its place in the Designer")
+    end
+    if #info > 1 and S.InfoStrip.IsStrip(f) then
+        table.insert(out, 1, { kind = "heading", label = "What it shows" })
+        for i, lf in ipairs(info) do
+            local l = lf.FormalizeLayerDef
+            table.insert(out, 1 + i, { kind = "bool", label = S.InfoStrip.What(l), get = function() return not (P.Of(f, l) or {}).off end,
+                set = function(v) return P.Set(f, l, "off", not v and true or nil) end,
+                changed = function() return (P.Of(f, l) or {}).off ~= nil end, reset = function() return P.Set(f, l, "off", nil) end })
+        end
+    end
+    if not plates then field({ kind = "number", label = "Size", min = 0.5, max = 2, step = 0.01, percent = true }, "size", 1) end
     -- (a Widget turns only when every part of it can)
     local turns, stretches, bars, texts, shapes = true, true, false, false, false
     for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do

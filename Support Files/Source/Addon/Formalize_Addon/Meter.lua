@@ -1322,6 +1322,7 @@ end
 function M.Build(lf, layout, l, preview, ctx)
     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
     if back then back:SetAllPoints(lf) end
+    lf.FormalizeBackArt = back
     local mode = tostring(l.mode or "damage"):lower()
     local legacy = mode == "threat" and "threat" or nil
     if not VALID[mode] then mode = "damage" end
@@ -1342,7 +1343,7 @@ function M.Build(lf, layout, l, preview, ctx)
     m.segment = M.Segment()
     local msg = lf:CreateFontString(nil, "OVERLAY")
     msg:SetFont(FONT, 12, "OUTLINE")
-    msg:SetPoint("CENTER", lf, "CENTER")
+    msg:SetPoint("TOP", lf, "TOP", 0, -3)
     msg:SetTextColor(0.7, 0.75, 0.8, 1)
     m.msg = msg
     M.Layout(m)
@@ -1388,6 +1389,10 @@ function M.Build(lf, layout, l, preview, ctx)
             end
         end
         msg:SetText(#rows == 0 and (message or "") or "")
+        if not preview and S.Extras and S.Extras.Fit then
+            local tall = tonumber(l.h) or lf:GetHeight()
+            pcall(S.Extras.Fit, lf, tonumber(l.w) or lf:GetWidth(), tall / n * math.max(1, math.min(n, #rows)), true)
+        end
     end
 
     lf:EnableMouse(true)

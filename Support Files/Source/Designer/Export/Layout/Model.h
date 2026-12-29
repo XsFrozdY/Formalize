@@ -227,6 +227,13 @@ struct OutLayer {
     // Files (relative to the design folder)
     std::wstring healSvg, absorbSvg, lagSvg, restedSvg;   // overlays of a bar without slices
     std::wstring framesSvg;             // "parts/.._f%02d.svg": item->frames
+    std::wstring turnSvg;               // "parts/..-t%02d.svg": itself at even steps of its turn (TurnSvg.cpp)
+    int turnCount = 0, turnSide = 0;    // how many, and how wide and high each is
+    double turnRound = 360, turnX = 0, turnY = 0;   // they cover so many degrees; their middle, from the layer's
+    std::wstring softSvg;               // "parts/..-g%02d.svg": its drop shadow and outer glow, widest first
+    std::vector<double> softAlpha;      // the opacity of each
+    std::wstring tint;                  // its pictures are written white and coloured in game: the UI's accent ("#RRGGBB")
+    bool tintSoft = false;              // softSvg too
     std::vector<std::wstring> fxSvg;    // item->fx: a pattern per set of pictures, then a file per kind of particle
     std::wstring svg, bgSvg, lineSvg, slicePattern, healPattern, absorbPattern, lagPattern, restedPattern;
 };
@@ -286,6 +293,7 @@ struct StylePart {
     int w = 0, h = 0;
     NineSlice nine;                     // stretchable parts only
     std::wstring svg;
+    std::wstring tint;                  // as OutLayer::tint
     bool derived = false;               // worked out from the Settings Window controls (no style.part in the design)
     // 2.4.0: the slot part: the largest upright rectangle inside its shape (part pixels) and a 64x64 mask picture
     bool hasInner = false;
@@ -425,7 +433,10 @@ std::wstring ShapeElements(const Shape& s, double ox, double oy, std::wstring& d
 std::wstring SvgDocument(int w, int h, const std::wstring& defs, const std::wstring& body);
 std::wstring PolySvg(const std::vector<std::pair<const Shape*, const Poly*>>& pieces, double ox, double oy, int w,
                      int h, const std::wstring& solidColor);   // solidColor empty = the shape's own fill
-std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& tint);   // mode as above; tint for bg
+std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& how);   // mode as above; how = "flat": without its drop shadow and outer glow
+// A Component that turns, and its drop shadow and outer glow, as pictures of their own (TurnSvg.cpp).
+void MakeTurns(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files);
+void MakeSoft(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files);
 // 2.3.0: piece 1..9 of a nine-slice cut of the layer's picture (the same drawing, cut with a viewBox sub-rectangle).
 std::wstring NinePieceSvg(const OutLayer& l, const NineSlice& n, int piece);
 

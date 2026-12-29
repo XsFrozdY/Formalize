@@ -19,6 +19,9 @@ end
 if S.Config then
     S.Config.Define("auras.mine", { kind = "bool", default = true, label = "Player / party / raid frames: only your buffs and debuffs you can remove", section = "unitframes", combat = true })
 end
+if S.Config then
+    S.Config.Define("auras.own", { kind = "bool", default = true, label = "Mark the buffs you cast on others", section = "unitframes", combat = true })
+end
 W.secureAuras = setmetatable({}, { __mode = "k" })   -- secure cancel button -> { unit, filter, parentType }
 function W.FrameFilter(filter, unit, parentType)
     local pt = tostring(parentType or ""):lower()
@@ -89,6 +92,27 @@ function W.WeaponEnchants()
 end
 W.WEAPON_RGB = { 0.55, 0.25, 0.85 }
 
+-- Did the player (or the player's pet) put aura i on the unit?
+function W.AuraMine(unit, i, filter)
+    local yes
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+        if not ok or type(d) ~= "table" then return false end
+        yes = d.isFromPlayerOrPlayerPet
+        if type(yes) == "nil" then yes = d.sourceUnit end
+        if (type(yes) == "nil" or IsSecret(yes)) and C_UnitAuras.IsAuraFilteredOutByInstanceID and d.auraInstanceID then
+            local okF, out = pcall(C_UnitAuras.IsAuraFilteredOutByInstanceID, unit, d.auraInstanceID, filter .. "|PLAYER")
+            if okF and not IsSecret(out) then return out == false end
+        end
+    else
+        local fn = UnitAura
+        local ok, _, _, _, _, _, _, source = pcall(fn or function() end, unit, i, filter)
+        yes = ok and source or nil
+    end
+    if type(yes) == "nil" or IsSecret(yes) then return false end
+    return yes == true or yes == "player" or yes == "pet" or yes == "vehicle"
+end
+
 function W.FormatTime(left)
     if left >= 3600 then return string.format("%dh", math.floor(left / 3600 + 0.5)) end
     if left >= 60 then return string.format("%dm", math.floor(left / 60 + 0.5)) end
@@ -109,6 +133,7 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
     local parentType = ctx and ctx.parentType
     local function Query(u) return W.FrameFilter(filter, u or unit, parentType) end
     local cancel = unit == "player" and filter == "HELPFUL"
+    local marks = unit ~= "player" and filter == "HELPFUL"
     local icons = {}
     for i = 1, n do
         local b
@@ -248,6 +273,33 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
         elseif ic.shade then
             ic.shade:Hide()
         end
+        -- one you cast on somebody else: a ring in the UI's accent lies over it, with a glow inside
+        local mine = marks and Setting("auras.own", true) ~= false and W.AuraMine(u, ic.index, Query(u))
+        if mine and not ic.own then
+            local o = CreateFrame("Frame", nil, ic.holder)
+            o:SetPoint("TOPLEFT", ic.holder, "TOPLEFT", -1, 1)
+            o:SetPoint("BOTTOMRIGHT", ic.holder, "BOTTOMRIGHT", 1, -1)
+            o:SetFrameLevel(ic.holder:GetFrameLevel() + 2)   -- (over the icon, under its numbers)
+            ic.own, o.sides = o, {}
+            local thick = math.max(2, math.floor(h / 9 + 0.5))
+            for s, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+                local t = o:CreateTexture(nil, "OVERLAY")
+                t:SetPoint(p[1], o, p[1])
+                t:SetPoint(p[2], o, p[2])
+                if s < 3 then t:SetHeight(thick) else t:SetWidth(thick) end
+                o.sides[s] = t
+            end
+            o.glow = o:CreateTexture(nil, "ARTWORK")
+            o.glow:SetAllPoints(o)
+        end
+        if mine then
+            local r, g, b = S.Render.KitAccent(S.Render.Kit(layout))
+            if S.Style and S.Style.Color then r, g, b = S.Style.Color(S.Render.Kit(layout), "accent") end
+            for _, t in ipairs(ic.own.sides) do t:SetColorTexture(r, g, b, 1) end
+            ic.own.glow:SetColorTexture(r, g, b, 0.18)
+        end
+        ic.mine = mine
+        if ic.own then ic.own:SetShown(mine) end
         ic.holder:Show()
         if not ic.button.FormalizeSecure then ic.button:Show() end
     end
@@ -625,7 +677,10 @@ end
 
 -- bars or icons for a layer: the setting buffs.style once the player picked it, else the layer's
 -- `style`; exports from before 0.5.0 (no style) keep icons unless the box holds 3 bar rows.
-function W.AuraStyle(l, lf)
+-- (the row of icons on a unit frame stays one: that setting is for the buff and debuff bars)
+function W.AuraStyle(l, lf, parentType)
+    local pt = tostring(parentType or ""):lower()
+    if pt:find("frame", 1, true) and l.style == "icons" then return "icons" end
     if S.Render and S.Render.SettingChosen and S.Render.SettingChosen("buffs.style") then
         local s = Setting("buffs.style", "bars")
         if s == "bars" or s == "icons" then return s end
@@ -637,7 +692,7 @@ end
 
 -- Shows the layer's current style (built the first time it is needed; waits for the end of combat).
 function W.ShowAuraStyle(st)
-    local style = W.AuraStyle(st.l, st.lf)
+    local style = W.AuraStyle(st.l, st.lf, st.ctx and st.ctx.parentType)
     local cols = style == "bars" and tonumber(Setting("buffs.columns", 1)) == 2 and 2 or 1
     local key = cols == 2 and "bars2" or style
     if st.key == key then return end

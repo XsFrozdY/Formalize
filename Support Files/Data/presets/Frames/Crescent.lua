@@ -46,6 +46,7 @@ function crescent(S, unit, o)
     L[#L + 1] = spell_icon(W - 126, b, 16, unit)
     L[#L + 1] = label("Cast Name Text", W - 106, b, W - 34, b + 16, tok(unit, "cast"), 11, "LEFT", CAST)
     L[#L + 1] = label("Cast Time Text", W - 34, b, W - 2, b + 16, tok(unit, "cast.time"), 11, "RIGHT", CAST)
+    if unit == "target" then buff_strip(L, W - 155, b + 20, W - 2, 19) end
     if o.elite then L[#L + 1] = rank_icon("Elite Icon", left + 14, y + 26, 9, unit) end
     L = finish(S, L, unit, o)
     return o.flip and mirrored(L, W / 2) or L

@@ -19,6 +19,8 @@ std::wstring Parent(const std::wstring& p);
 
 bool ReadFile(const std::wstring& p, std::string& out);
 // Writes through a temporary file and swaps it in, so a failed write keeps the old file.
+bool WaitWhileInUse(int& tries);   // after a failed file call: true = another program holds it, waited a moment, try again
+bool MoveOver(const std::wstring& from, const std::wstring& to);   // replaces `to`, waiting while it is in use
 bool WriteFileAtomic(const std::wstring& p, const std::string& data);
 // Writes only when the file doesn't exist yet (defaults never overwrite user files).
 bool WriteIfMissing(const std::wstring& p, const std::string& data);

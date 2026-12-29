@@ -159,7 +159,7 @@ function T.CloseButton(f, kit, level)
     close:SetSize(22, 22)
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
     close:SetFrameLevel(level)
-    if not S.Tabs.Art(close, "close", kit) then
+    if not S.Tabs.Art(close, "close", kit) and not (S.Style and S.Style.Apply(close, "close", kit)) then
         local fs = S.Tabs.Text(close, 14, kit)
         fs:SetPoint("CENTER")
         fs:SetText("x")
@@ -193,7 +193,8 @@ local function Fallback()
     local f = CreateFrame("Frame", "FormalizeSettingsWindow", UIParent)
     f:SetSize(W, H)
     f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
+    f:SetFrameStrata("HIGH")
+    if f.SetToplevel then f:SetToplevel(true) end
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -238,6 +239,7 @@ local function ShowDesigned(f)
     EnsurePanel(f)
     S.Render.Position(f)
     f:Show()
+    if S.Stack then S.Stack.Touch(f) end
     f.FormalizePanel.Refresh()
 end
 

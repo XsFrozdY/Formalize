@@ -53,7 +53,9 @@ local function AssetPath(layout, file)
 end
 R.AssetPath = AssetPath
 
--- tex: as a texture, which can also turn, blend and take a colour (a vector object can't).
+-- tex: as a texture, which can also turn and blend (a vector object can't). Not every client draws a picture file on a
+-- texture: then, or when the file fails there, it is a vector object like all others. Never a coloured box instead.
+R.client = { texture = 0, textureFailed = 0 }   -- what this client did (saved for /flz report, Diag.lua)
 local function MakeVector(host, layout, file, drawLayer, tex)
     if type(file) ~= "string" or file == "" then return nil end
     if not host.CreateVectorGraphics then
@@ -62,9 +64,25 @@ local function MakeVector(host, layout, file, drawLayer, tex)
     end
     local vg
     local q = host.FormalizeQ   -- (inside a turned bar: a vector object can't turn, a texture can)
-    if tex or q then vg = host:CreateTexture(nil, drawLayer or "ARTWORK") if not vg.SetSVG then vg:Hide() vg = nil end end
-    vg = vg or host:CreateVectorGraphics(nil, drawLayer or "ARTWORK")
-    local ok, loaded = pcall(vg.SetSVG, vg, AssetPath(layout, file))
+    local path = AssetPath(layout, file)
+    local ok, loaded
+    if (tex or q) and R.client.textureFailed < 3 then
+        vg = host:CreateTexture(nil, drawLayer or "ARTWORK")
+        if vg.SetSVG then
+            vg:SetSize(32, 32)   -- (a texture without a size has nothing to draw into)
+            ok, loaded = pcall(vg.SetSVG, vg, path)
+        end
+        if ok and loaded == true then R.client.texture = R.client.texture + 1
+        else
+            R.client.textureFailed, R.client.answer = R.client.textureFailed + 1, tostring(ok) .. " " .. tostring(loaded)
+            vg:Hide()
+            vg = nil
+        end
+    end
+    if not vg then
+        vg = host:CreateVectorGraphics(nil, drawLayer or "ARTWORK")
+        ok, loaded = pcall(vg.SetSVG, vg, path)
+    end
     if not ok or loaded == false then
         vg:Hide()
         S.Warn("svg:" .. layout.folder .. file, "Could not load " .. file .. " from " .. layout.folder
@@ -92,6 +110,84 @@ function R.TurnDir(q, dir)
     return dir
 end
 R.MakeVector = MakeVector
+
+-- The background a working part draws for itself (a meter, a list, a bar of buttons): there or not, and as solid as the
+-- player made all backgrounds (UiTab.lua).
+function R.BackArt(lf, there)
+    local back = lf.FormalizeBackArt
+    if there ~= nil then lf.FormalizeBackGone = not there or nil end
+    if back and back.SetAlpha then back:SetAlpha(lf.FormalizeBackGone and 0 or lf.FormalizeBackSolid or 1) end
+end
+
+-- A Component's drop shadow and outer glow: one solid picture per step, each with its own opacity, behind its picture.
+function R.Soft(lf, layout, l)
+    local soft = l.soft
+    if type(soft) ~= "table" or type(soft.svg) ~= "string" or type(soft.a) ~= "table" then return end
+    local pics = {}
+    for k = 1, math.min(32, #soft.a) do
+        local pic = MakeVector(lf, layout, soft.svg:format(k), "BACKGROUND")
+        if pic then
+            if pic.SetDrawLayer then pcall(pic.SetDrawLayer, pic, "BACKGROUND", -8) end
+            pic:SetAllPoints(lf)
+            pic:SetAlpha(tonumber(soft.a[k]) or 0)
+            pics[#pics + 1] = pic
+        end
+    end
+    lf.FormalizeSoft = pics
+end
+
+-- A Component drawn in the UI's accent: its pictures are white and take the accent the player chose, or the design's own.
+function R.Tint(lf, r, g, b)
+    local l = lf.FormalizeLayerDef
+    if not (l and l.tint) then return end
+    if not r then r, g, b = ParseColor(l.tint, 1, 1, 1) end
+    local function color(o) if o and o.SetVertexColor then pcall(o.SetVertexColor, o, r, g, b) end end
+    color(lf.FormalizeArt)
+    for _, list in ipairs({ lf.FormalizeFrames or {}, lf.FormalizeTurns or {}, lf.FormalizeNine or {}, type(l.soft) == "table" and l.soft.tint and lf.FormalizeSoft or {} }) do
+        for _, o in ipairs(list) do color(o) end
+    end
+end
+
+-- A Component that turns: itself at even steps of its turn, one shown at a time (R.ShowTurn, by Anim.lua).
+function R.Turns(lf, layout, l)
+    local t = l.turns
+    if type(t) ~= "table" or type(t.svg) ~= "string" or not lf.FormalizeArt then return end
+    local w, h, side = tonumber(l.w) or 1, tonumber(l.h) or 1, tonumber(t.w) or 1
+    local pics = { round = tonumber(t.round) or 360, shown = 1 }
+    for k = 1, math.min(72, tonumber(t.n) or 0) do
+        local pic = MakeVector(lf, layout, t.svg:format(k), "ARTWORK")
+        if not pic then return end
+        pic:SetAlpha(k == 1 and 1 or 0)
+        pics[k] = pic
+    end
+    if #pics == 0 then return end
+    local function place()
+        local kw, kh = (lf:GetWidth() or w) / w, (lf:GetHeight() or h) / h
+        if issecretvalue and (issecretvalue(kw) or issecretvalue(kh)) then kw, kh = 1, 1 end
+        for _, pic in ipairs(pics) do
+            pic:ClearAllPoints()
+            pic:SetPoint("CENTER", lf, "CENTER", (tonumber(t.x) or 0) * kw, -(tonumber(t.y) or 0) * kh)
+            pic:SetSize(math.max(1, side * kw), math.max(1, side * kh))
+        end
+    end
+    place()
+    lf:HookScript("OnSizeChanged", place)
+    lf.FormalizeArt:Hide()
+    lf.FormalizeTurns = pics
+end
+-- rad: turned so far clockwise.
+function R.ShowTurn(lf, rad)
+    local pics = lf.FormalizeTurns
+    if not pics then return false end
+    local share = math.deg(rad) / pics.round
+    local k = math.floor((share - math.floor(share)) * #pics + 0.5) % #pics + 1
+    if k ~= pics.shown then
+        pics[pics.shown]:SetAlpha(0)
+        pics[k]:SetAlpha(1)
+        pics.shown = k
+    end
+    return true
+end
 
 local function MakeBox(host, color, drawLayer)
     local t = host:CreateTexture(nil, drawLayer or "ARTWORK")
@@ -263,7 +359,7 @@ R.AddToggle = AddToggle
 -- player set for this one part comes on top (Anim.PlaceUser).
 function R.LayerAlpha(lf)
     local l = lf.FormalizeLayerDef or {}
-    local a = lf.FormalizeToggledOff and 0 or (tonumber(l.alpha) or 1) * (lf.FormalizeUiAlpha or 1)
+    local a = (lf.FormalizeToggledOff or lf.FormalizeEmpty) and 0 or (tonumber(l.alpha) or 1) * (lf.FormalizeUiAlpha or 1)
     if lf.FormalizeAnim then lf.FormalizeAnim.alpha = a end
     if lf.FormalizeUser and S.Parts then S.Parts.Place(lf) else lf:SetAlpha(a) end
 end
@@ -309,6 +405,7 @@ function R.Layer(layout, parentFrame, p, l, level, unit, ctx)
     if not preview and S.Parts and S.Parts.Quarter then lf.FormalizeQ = S.Parts.Quarter(parentFrame, p, l) end
     ctx.parentDef = ctx.parentDef or p
 
+    R.Soft(lf, layout, l)
     local kind = tostring(l.kind or "shape"):lower()
     local build = R.KINDS[kind]   -- (Kinds\: a file each)
     if build then
@@ -490,6 +587,9 @@ function R.ReplacesOf(p)
         for _, n in ipairs(names or {}) do
             if type(n) == "string" and not seen[n] then seen[n] = true; list[#list + 1] = n end
         end
+    end
+    for _, l in ipairs(type(p.layers) == "table" and p.layers or {}) do   -- (experience in any Widget: the game's own bar goes)
+        if tostring(l.source or "") == "uf.player.xp" then add(TYPE_REPLACES["xp bar"]) break end
     end
     if type(p.replaces) == "table" then add(p.replaces) elseif type(p.replaces) == "string" then add({ p.replaces }) end
     if p.hideOthers == nil then
@@ -1030,6 +1130,17 @@ local function BuildOne(layout, p, index, unit, cell, cellX, cellY, remap, holde
     local root = S.RootFor(layout)
     local castParent = IsCastParent(p)
     local skin = type(p.skin) == "table"
+    -- A game window has its own close button, which works and takes the design's look (Style.lua Y.SkinClose):
+    -- the one drawn in the design is only there to look at in the Designer, so it is never made.
+    if skin and type(p.layers) == "table" and not p.FormalizeNoClose then
+        p.FormalizeNoClose = true
+        local rest = {}
+        for _, l in ipairs(p.layers) do
+            local n = tostring(l.id or l.name or ""):lower()
+            if not (n:find("^close") or l.action == "close") then rest[#rest + 1] = l end
+        end
+        p.layers = rest
+    end
     -- Unit frames are clickable: left-click targets the unit, right-click opens its menu.
     local f
     if unit and p.click ~= false and not castParent and not skin then
@@ -1055,7 +1166,7 @@ local function BuildOne(layout, p, index, unit, cell, cellX, cellY, remap, holde
         R.conditional[#R.conditional + 1] = f
     end
     f.FormalizeLayerFrames = {}
-    pcall(f.SetFrameStrata, f, p.strata or (p.settings and "DIALOG") or "MEDIUM")
+    pcall(f.SetFrameStrata, f, p.strata or ((p.settings or p.offscreen) and not skin and "HIGH") or "MEDIUM")
     f:SetSize(p.w or 100, p.h or 100)
     f:SetMovable(true)
     f:SetClampedToScreen(true)

@@ -8,6 +8,7 @@ local NUMBER_FONT = "Fonts\\ARIALN.TTF"
 local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret(v) end
 local function Vector(lf, layout, l)
     local back = S.Render.MakeVector(lf, layout, l.svg, "BACKGROUND")
+    lf.FormalizeBackArt = back
     if back then back:SetAllPoints(lf) end
     return back
 end

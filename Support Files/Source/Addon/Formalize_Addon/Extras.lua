@@ -51,6 +51,10 @@ function X.Rows(e, count, size)
     end
     rows.Fill = function(list)
         for i = 1, #rows do rows[i]:SetText(list[i] or "") end
+        if not e.preview then
+            local n = math.min(#rows, #list)
+            pcall(X.Fit, e.lf, e.w, n > 0 and n * (h + 3) + 4 or 0)
+        end
     end
     return rows
 end
@@ -171,9 +175,65 @@ function X.Listen(e, events, handler)
     return f
 end
 
+-- The backgrounds of a Widget are as large as what stands on them: w x h is what the layer `lf` holds now. The pictures
+-- that lie behind it grow and shrink with it, what stands beside or under it moves along, and with nothing in it
+-- (w or h 0) they are gone. A Widget in the lower half of the screen grows upwards, one in the right half to the left.
+-- keep: the layer itself keeps its box (it is laid out for the largest size).
+function X.Fit(lf, w, h, keep)
+    local f, l = lf:GetParent(), lf.FormalizeLayerDef
+    local p = f and f.FormalizeDef
+    if type(p) ~= "table" or type(l) ~= "table" or not f.FormalizeLayerFrames or f.FormalizeSkin or lf.FormalizeUser then return false end
+    if InCombatLockdown() and ((f.IsProtected and f:IsProtected()) or (lf.IsProtected and lf:IsProtected())) then return false end
+    local lx, ly, lw, lh = tonumber(l.x) or 0, tonumber(l.y) or 0, tonumber(l.w) or 0, tonumber(l.h) or 0
+    local none = w <= 0 or h <= 0
+    local ok, cx, cy = pcall(f.GetCenter, f)
+    local k = f:GetEffectiveScale() / math.max(0.001, UIParent:GetEffectiveScale())
+    local up = ok and cy ~= nil and cy * k < (UIParent:GetHeight() or 0) / 2 or false
+    local left = ok and cx ~= nil and cx * k > (UIParent:GetWidth() or 0) / 2 or false
+    local key = table.concat({ math.floor(w + 0.5), math.floor(h + 0.5), tostring(up), tostring(left) }, " ")
+    if lf.FormalizeFit == key then return true end
+    lf.FormalizeFit = key
+    local dw, dh = none and 0 or w - lw, none and 0 or h - lh
+    local ox, oy = left and -dw or 0, up and dh or 0
+    local rest = false   -- does the Widget hold anything else that says something?
+    for _, q in ipairs(f.FormalizeLayerFrames) do
+        local d = q.FormalizeLayerDef or {}
+        if q ~= lf and tostring(d.kind or "shape"):lower() ~= "shape" then rest = true end
+    end
+    for _, q in ipairs(f.FormalizeLayerFrames) do
+        local d = q.FormalizeLayerDef or {}
+        local x, y, qw, qh = tonumber(d.x) or 0, tonumber(d.y) or 0, tonumber(d.w) or 0, tonumber(d.h) or 0
+        local shape = tostring(d.kind or "shape"):lower() == "shape"
+        local px, py = x + ox, -y + oy
+        if q == lf then
+            if not keep then q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh)) end
+        elseif shape and x <= lx + 1 and x + qw >= lx + lw - 1 and y <= ly + 1 and y + qh >= ly + lh - 1 then
+            q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh))
+        else
+            if shape and qw > lw * 0.6 then q:SetWidth(math.max(1, qw + dw)) end     -- (a line across it)
+            if x >= lx + lw - 1 then px = px + dw end
+            if y >= ly + lh - 1 then py = py - dh end
+        end
+        q:ClearAllPoints()
+        q:SetPoint("TOPLEFT", f, "TOPLEFT", px, py)
+        if shape and not rest then
+            q.FormalizeEmpty = none or nil
+            S.Render.LayerAlpha(q)
+        end
+    end
+    local back = lf.FormalizeBackArt   -- (its own background, where the layer keeps its box)
+    if back and back.SetPoint then
+        back:ClearAllPoints()
+        back:SetPoint("TOPLEFT", lf, "TOPLEFT", 0, 0)
+        back:SetPoint("BOTTOMRIGHT", lf, "TOPLEFT", math.max(1, w), -math.max(1, h))
+        S.Render.BackArt(lf, not none)
+    end
+    return true
+end
+
 function X.Build(kind, lf, layout, l, preview, ctx, unit)
     local spec = X.kinds[kind]
-    if l.svg then S.Render.BuildShape(lf, layout, l) end
+    if l.svg then S.Render.BuildShape(lf, layout, l); lf.FormalizeBackArt = lf.FormalizeArt end
     local e = { kind = kind, lf = lf, layout = layout, l = l, opts = type(l.opts) == "table" and l.opts or {}, unit = unit,
                 preview = preview, ctx = ctx, w = lf:GetWidth(), h = lf:GetHeight() }
     lf.FormalizeExtra = e

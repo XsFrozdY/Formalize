@@ -28,8 +28,8 @@ function places_small(at)
         ["Player Frame"] = { 176, 470, 80 }, ["Target Frame"] = { 864, 470, 80 }, ["Pet Frame"] = { 176, 432, 80 }, ["Target of Target"] = { 952, 432, 80 }, ["Micro Menu"] = { 1148, 554, 40 }, ["Bag Bar"] = { 1148, 530, 40 },
         ["Stance Bar"] = { 440, 604, 58 }, ["Pet Bar"] = { 440, 580, 58 }, Threat = { 650, 606, 60 }, ["Party Frames"] = { 2, 2, 85 } })
     set("Blizzard", { Chat = { 2, 580, 61 }, Meter = { 1050, 580, 61 }, ["Action Bar 1"] = { 236, 676, 80 }, ["Action Bar 2"] = { 236, 631, 80 }, ["Action Bar 3"] = { 642, 631, 80 }, ["Action Bar 4"] = { 236, 586, 80 },
-        ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 88, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 128, 80 }, ["Focus Target"] = { 444, 128, 80 },
-        ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 444, 168, 45 },
+        ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 120, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 164, 80 }, ["Focus Target"] = { 448, 164, 80 },
+        ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 448, 206, 45 },
         ["Info Strip"] = { 616, 176, 26, false }, ["Raid Cooldowns"] = { 616, 4, 48, false }, ["Raid Tools"] = { 616, 76, 38 }, Durability = { 616, 92, 58 }, ["Diminishing Returns"] = { 616, 120, 58 },
         ["Name Plates"] = { 740, 168, 100 }, ["Flight Progress"] = { 738, 131, 54 }, ["Crafting Progress"] = { 738, 141, 54 } })
 end

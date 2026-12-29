@@ -227,7 +227,7 @@ function P.Place(lf)
     local f = lf.FormalizeHolder
     if not f or not S.Anim then return end
     S.Anim.PlaceUser(lf, f, f.FormalizeDef, lf.FormalizeLayerDef, lf.FormalizeUser, lf.FormalizeWhole,
-        lf.FormalizeToggledOff and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1), P.Wide(f))
+        (lf.FormalizeToggledOff or lf.FormalizeEmpty) and 0 or (tonumber(lf.FormalizeLayerDef.alpha) or 1) * (lf.FormalizeUiAlpha or 1), P.Wide(f))
 end
 -- How much wider and higher the player made the whole Widget, or nil.
 function P.Wide(f)
@@ -257,6 +257,13 @@ function P.Apply(lf, f)
     end
     lf.FormalizeUser, lf.FormalizeWidened = user, wide ~= nil
     P.Place(lf)
+    -- in front of or behind the other parts of its Widget: whole steps (each part has 12 levels of its own)
+    local by = math.floor(tonumber(o.layer) or 0)
+    by = by * 12 + (by > 0 and 1 or by < 0 and -1 or 0)
+    if by ~= (lf.FormalizeLayerBy or 0) then
+        lf:SetFrameLevel(math.max(1, math.min(9990, lf:GetFrameLevel() + by - (lf.FormalizeLayerBy or 0))))
+        lf.FormalizeLayerBy = by
+    end
     if lf.FormalizeBar then
         SizeBar(lf, (o.w or 1) * (wide and wide[1] or 1), (o.h or 1) * (wide and wide[2] or 1))
         R.BackAlpha(lf.FormalizeBar)
@@ -444,6 +451,7 @@ function P.Items(f, lf)
     if P.CanTurn(l) then add({ kind = "number", label = "Rotation", min = -180, max = 180, step = 1, unit = "°" }, "r", 0)
     elseif base == "bar" then add({ kind = "number", label = "Rotation (in quarters, after a /reload)", min = -180, max = 180, step = 90, unit = "°" }, "r", 0) end
     add({ kind = "number", label = "Opacity", min = 0, max = 1, step = 0.01, percent = true }, "a", 1)
+    add({ kind = "number", label = "Layer (more: in front, less than 0: behind)", min = -20, max = 20, step = 1 }, "layer", 0)
 
     if base == "bar" then
         local w, bound = lf.FormalizeBar or {}, lf.FormalizeBound or {}

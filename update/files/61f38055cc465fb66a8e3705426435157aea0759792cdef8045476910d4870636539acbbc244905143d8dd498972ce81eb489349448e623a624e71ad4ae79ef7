@@ -1,0 +1,621 @@
+@file Designer/Core/Paths.cpp|changed|25|2
+@@ 83|83
+     return true;
+ }
+ 
++// Another program (a virus scanner, the game, a backup) often holds a file for a moment: that is waited out, for up to a
++// second, before a file counts as one that can't be written.
++bool WaitWhileInUse(int& tries) {
++    const DWORD e = GetLastError();
++    if ((e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION && e != ERROR_USER_MAPPED_FILE) || tries >= 12) return false;
++    Sleep(static_cast<DWORD>(10 + 13 * tries++));
++    return true;
++}
++
++bool MoveOver(const std::wstring& from, const std::wstring& to) {
++    int tries = 0;
++    BOOL moved = FALSE;
++    do moved = MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
++    while (!moved && WaitWhileInUse(tries));
++    return moved != FALSE;
++}
++
+ bool WriteFileAtomic(const std::wstring& p, const std::string& data) {
+     FZ_TRACE();
+     EnsureDir(Parent(p));
+     std::wstring tmp = p + L".fztmp";
+>    int tries = 0;
+<    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
++    HANDLE h = INVALID_HANDLE_VALUE;
++    do h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
++    while (h == INVALID_HANDLE_VALUE && WaitWhileInUse(tries));
+     if (h == INVALID_HANDLE_VALUE) return false;
+     DWORD put = 0;
+     BOOL ok = data.empty() ? TRUE : WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr);
+     FlushFileBuffers(h);
+     CloseHandle(h);
+     if (!ok || put != data.size()) { DeleteFileW(tmp.c_str()); return false; }
+>    BOOL moved = FALSE;
+<    if (!MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
++    do moved = MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
++    while (!moved && WaitWhileInUse(tries));
++    if (!moved) {
+         DeleteFileW(tmp.c_str());
+         return false;
+     }
+@file Designer/Core/Paths.h|changed|2|0
+@@ 19|19
+ 
+ bool ReadFile(const std::wstring& p, std::string& out);
+ // Writes through a temporary file and swaps it in, so a failed write keeps the old file.
++bool WaitWhileInUse(int& tries);   // after a failed file call: true = another program holds it, waited a moment, try again
++bool MoveOver(const std::wstring& from, const std::wstring& to);   // replaces `to`, waiting while it is in use
+ bool WriteFileAtomic(const std::wstring& p, const std::string& data);
+ // Writes only when the file doesn't exist yet (defaults never overwrite user files).
+ bool WriteIfMissing(const std::wstring& p, const std::string& data);
+@file Designer/Doc/LookFx.cpp|changed|3|1
+@@ 2|2
+ #include "Core/Trace.h"
+ #include "Doc/Shape.h"
+ #include <algorithm>
++#include <cmath>
+ #include <cstdlib>
+ 
+ namespace fz::look {
+@@ 53|52
+ 
+ double StepWidth(double size, int k) { return 2 * size * k / kSteps; }
+ // The steps stack, so each is fainter than the whole: the overlap near the edge adds up to about `alpha`.
+>// (As four steps of 0.4 x alpha once were, each now in two: the same look, a smoother edge.)
+<float StepAlpha(float alpha, int) { return std::min(1.f, alpha * 1.6f / kSteps); }
++float StepAlpha(float alpha, int) { return 1 - std::sqrt(1 - std::clamp(alpha * 0.4f, 0.f, 1.f)); }
+ 
+ } // namespace fz::look
+@file Designer/Doc/LookFx.h|changed|1|1
+@@ 15|15
+ 
+ namespace fz::look {
+ 
+>constexpr int kSteps = 8;
+<constexpr int kSteps = 4;
+ 
+ // Screen: 1 - (1 - below) * (1 - colour). The game's pictures have no such blend mode, but the same
+ // result is ordinary blending with a changed colour: as opaque as it is bright (exact for greys and
+@file Designer/Export/Layout/Model.h|changed|12|1
+@@ 227|227
+     // Files (relative to the design folder)
+     std::wstring healSvg, absorbSvg, lagSvg, restedSvg;   // overlays of a bar without slices
+     std::wstring framesSvg;             // "parts/.._f%02d.svg": item->frames
++    std::wstring turnSvg;               // "parts/..-t%02d.svg": itself at even steps of its turn (TurnSvg.cpp)
++    int turnCount = 0, turnSide = 0;    // how many, and how wide and high each is
++    double turnRound = 360, turnX = 0, turnY = 0;   // they cover so many degrees; their middle, from the layer's
++    std::wstring softSvg;               // "parts/..-g%02d.svg": its drop shadow and outer glow, widest first
++    std::vector<double> softAlpha;      // the opacity of each
++    std::wstring tint;                  // its pictures are written white and coloured in game: the UI's accent ("#RRGGBB")
++    bool tintSoft = false;              // softSvg too
+     std::vector<std::wstring> fxSvg;    // item->fx: a pattern per set of pictures, then a file per kind of particle
+     std::wstring svg, bgSvg, lineSvg, slicePattern, healPattern, absorbPattern, lagPattern, restedPattern;
+ };
+@@ 293|286
+     int w = 0, h = 0;
+     NineSlice nine;                     // stretchable parts only
+     std::wstring svg;
++    std::wstring tint;                  // as OutLayer::tint
+     bool derived = false;               // worked out from the Settings Window controls (no style.part in the design)
+     // 2.4.0: the slot part: the largest upright rectangle inside its shape (part pixels) and a 64x64 mask picture
+     bool hasInner = false;
+@@ 433|425
+ std::wstring SvgDocument(int w, int h, const std::wstring& defs, const std::wstring& body);
+ std::wstring PolySvg(const std::vector<std::pair<const Shape*, const Poly*>>& pieces, double ox, double oy, int w,
+                      int h, const std::wstring& solidColor);   // solidColor empty = the shape's own fill
+>std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& how);   // mode as above; how = "flat": without its drop shadow and outer glow
+<std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& tint);   // mode as above; tint for bg
++// A Component that turns, and its drop shadow and outer glow, as pictures of their own (TurnSvg.cpp).
++void MakeTurns(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files);
++void MakeSoft(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files);
+ // 2.3.0: piece 1..9 of a nine-slice cut of the layer's picture (the same drawing, cut with a viewBox sub-rectangle).
+ std::wstring NinePieceSvg(const OutLayer& l, const NineSlice& n, int piece);
+ 
+@file Designer/Export/Layout/Parts/Skins.cpp|changed|1|1
+@@ 182|182
+     if (t == L"micro menu" || hasRole(Role::MicroMenu)) AddUnique(out, {L"MicroMenuContainer", L"MicroMenu", L"MicroButtonAndBagsBar"});
+     if (hasRole(Role::Bags)) AddUnique(out, {L"BagsBar"});
+     if (t == L"cast bar") AddUnique(out, {L"PlayerCastingBarFrame", L"CastingBarFrame"});
+>    if (t == L"xp bar" || hasSource(L"uf.player.xp")) {
+<    if (t == L"xp bar") {
+         AddUnique(out, {L"MainStatusTrackingBarContainer", L"SecondaryStatusTrackingBarContainer",
+                         L"StatusTrackingBarManager", L"MainMenuExpBar", L"ReputationWatchBar", L"MainMenuBarMaxLevelBar"});
+     }
+@file Designer/Export/Layout/Svg.cpp|changed|2|2
+@@ 219|219
+     return SvgDocument(w, h, defs, body);
+ }
+ 
+>std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring& how) {
+<std::wstring LayerSvg(const OutLayer& l, int mode, const std::wstring&) {
+     FZ_TRACE();
+     std::wstring defs, body;
+     int counter = 0;
+     const fz::look::Fx fx = mode == 0 ? LayerLook(l.item) : fz::look::Fx{};
+     for (const Shape* s : l.shapes) {
+>        if (how != L"flat") body += LookBehind(fx, *s, l.x0, l.y0);
+<        body += LookBehind(fx, *s, l.x0, l.y0);
+         body += ShapeElements(*s, l.x0, l.y0, defs, counter, mode);
+         body += LookOnTop(fx, *s, l.x0, l.y0, defs, counter);
+     }
+@file Designer/Export/Layout/TurnSvg.cpp|new|139|0
+@@ 1|0
++// The addon export: what the game can't do to a vector picture by itself, written out as pictures.
++//   Turning  a vector object can't turn in game, so a Component that turns is drawn at even steps of its turn
++//            (MakeTurns). A shape that looks the same after 1/n of a turn, such as a gear, needs only that part.
++//   Soft     the drop shadow and the outer glow, one picture a step, each solid: the addon gives every one its own
++//            opacity (MakeSoft), so the edge fades whatever the game makes of an opacity written in a picture.
++#include "Model.h"
++#include "Core/Text.h"
++#include "Core/Trace.h"
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++
++namespace sx {
++
++namespace {
++
++constexpr double kPi = 3.14159265358979323846;
++constexpr int kMostTurns = 72;
++
++Shape Turned(const Shape& s, Pt c, double rad, double dx, double dy) {
++    FZ_TRACE();
++    Shape o = s;
++    const double co = std::cos(rad), si = std::sin(rad);
++    auto go = [&](double& x, double& y) {
++        const double a = x - c.x, b = y - c.y;
++        x = c.x + a * co - b * si + dx;
++        y = c.y + a * si + b * co + dy;
++    };
++    for (Node& n : o.nodes) { go(n.x, n.y); go(n.inX, n.inY); go(n.outX, n.outY); }
++    go(o.fill.x1, o.fill.y1);
++    go(o.fill.x2, o.fill.y2);
++    return o;
++}
++
++double ToSegment(Pt p, Pt a, Pt b) {
++    const double dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
++    const double t = l > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l, 0.0, 1.0) : 0;
++    return std::hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
++}
++
++// How many times in a full turn about c the shapes look the same (1 = only after all of it).
++int Folds(const std::vector<const Shape*>& shapes, Pt c) {
++    FZ_TRACE();
++    int all = 0;
++    for (const Shape* s : shapes) {
++        if (s->hasFill && s->fill.stops.size() >= 2 && s->fill.style != 2) return 1;   // a slanting gradient turns with it
++        if (s->hasFill && s->fill.style == 2 && std::hypot(s->fill.x1 - c.x, s->fill.y1 - c.y) > 0.5) return 1;
++        bool closed = false;
++        const Poly p = Flatten(*s, closed);
++        if (p.size() < 3) return 1;
++        const size_t segs = closed ? p.size() : p.size() - 1;
++        const size_t every = std::max<size_t>(1, p.size() / 160);
++        int found = 1;
++        for (int n = 72; n >= 2 && found == 1; --n) {
++            const double co = std::cos(2 * kPi / n), si = std::sin(2 * kPi / n);
++            bool same = true;
++            for (size_t i = 0; same && i < p.size(); i += every) {
++                const double a = p[i].x - c.x, b = p[i].y - c.y;
++                const Pt q{ c.x + a * co - b * si, c.y + a * si + b * co };
++                double gap = 1e9;
++                for (size_t k = 0; k < segs && gap > 0.3; ++k) gap = std::min(gap, ToSegment(q, p[k], p[(k + 1) % p.size()]));
++                same = gap <= 0.3;
++            }
++            if (same) found = n;
++        }
++        int a = all, b = found;   // several shapes: what they all have in common
++        while (b) { const int t = a % b; a = b; b = t; }
++        all = a;
++        if (all == 1) return 1;
++    }
++    return std::max(1, all);
++}
++
++} // namespace
++
++void MakeTurns(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files) {
++    FZ_TRACE();
++    // about the middle of what is drawn (its box is rounded to whole pixels and has room for a shadow)
++    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, line = 0;
++    std::vector<Poly> flat;
++    for (const Shape* s : l.shapes) {
++        bool closed = false;
++        flat.push_back(Flatten(*s, closed));
++        for (const Pt& p : flat.back()) { x0 = std::min(x0, p.x); y0 = std::min(y0, p.y); x1 = std::max(x1, p.x); y1 = std::max(y1, p.y); }
++        line = std::max(line, s->strokeWidth / 2);
++    }
++    if (x1 < x0) return;
++    const Pt c{ (x0 + x1) / 2, (y0 + y1) / 2 };
++    double reach = 0;
++    for (const Poly& f : flat) for (const Pt& p : f) reach = std::max(reach, std::hypot(p.x - c.x, p.y - c.y));
++    const int folds = Folds(l.shapes, c);
++    // so many that nothing moves more than about 3/4 px from one to the next
++    const int n = std::clamp((int)std::ceil(reach * 2 * kPi / folds / 0.75), 4, kMostTurns);
++    const int side = 2 * (int)std::ceil(reach + line + 1);
++    l.turnRound = 360.0 / folds;
++    l.turnSide = side;
++    l.turnX = c.x - (l.x0 + l.x1) / 2.0;
++    l.turnY = c.y - (l.y0 + l.y1) / 2.0;
++    l.turnCount = n;
++    l.turnSvg = base + L"-t%02d.svg";
++    if (folds < 8) { l.softSvg.clear(); l.softAlpha.clear(); }   // (a shadow stays where it is, which only suits a round shape)
++    for (int k = 0; k < n; ++k) {
++        std::wstring defs, body;
++        int counter = 0;
++        for (const Shape* s : l.shapes)
++            body += ShapeElements(Turned(*s, c, 2 * kPi / folds * k / n, side / 2.0 - c.x, side / 2.0 - c.y), 0, 0, defs, counter, 0);
++        wchar_t num[8];
++        std::swprintf(num, 8, L"%02d", k + 1);
++        files.push_back({ base + L"-t" + num + L".svg", SvgDocument(side, side, defs, body) });
++    }
++}
++
++void MakeSoft(OutLayer& l, const std::wstring& base, std::vector<std::pair<std::wstring, std::wstring>>& files) {
++    FZ_TRACE();
++    const fz::look::Fx fx = LayerLook(l.item);
++    l.softSvg.clear();
++    l.softAlpha.clear();
++    auto pieces = [&](const fz::Color& c, double size, fz::Vec2 o, bool filled) {
++        const std::wstring hex = fz::Widen(c.ToHex(false));
++        for (int k = fz::look::kSteps; k >= 1; --k) {
++            std::wstring body;
++            for (const Shape* s : l.shapes) {
++                if (s->nodes.size() < 2) continue;
++                body += L"  <path d=\"" + PathDataOf(*s, l.x0 - o.x, l.y0 - o.y) + L"\" fill=\"" + (filled && k == 1 && s->closed ? hex : std::wstring(L"none")) +
++                        L"\" stroke=\"" + hex + L"\" stroke-width=\"" + Num(fz::look::StepWidth(size, k)) + L"\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n";
++            }
++            if (body.empty()) continue;
++            l.softAlpha.push_back(fz::look::StepAlpha(c.a, k));
++            wchar_t num[8];
++            std::swprintf(num, 8, L"%02d", (int)l.softAlpha.size());
++            files.push_back({ base + L"-g" + num + L".svg", SvgDocument(l.x1 - l.x0, l.y1 - l.y0, L"", body) });
++        }
++    };
++    if (fx.shadow) pieces(fx.shadowColor, fx.shadowSize, fx.ShadowOffset(), true);
++    if (fx.outer) pieces(fx.outerColor, fx.outerSize, {}, false);
++    if (!l.softAlpha.empty()) l.softSvg = base + L"-g%02d.svg";
++}
++
++} // namespace sx
+@file Designer/Export/Layout/WriteSlots.inc|changed|2|2
+@@ 122|122
+     }
+     std::wstring tmp = addon + L"\\Export.lua.fztmp";
+     if (WriteWholeFile(tmp, ToUtf8(all)) &&
+>        fz::paths::MoveOver(tmp, addon + L"\\Export.lua"))
+<        MoveFileExW(tmp.c_str(), (addon + L"\\Export.lua").c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+         return true;
+     DeleteFileW(tmp.c_str());   // (no half-written leftovers)
+     return false;
+@@ 200|200
+     const bool hadOld = GetFileAttributesW(designLua.c_str()) != INVALID_FILE_ATTRIBUTES;
+     if (hadOld) CopyFileW(designLua.c_str(), backup.c_str(), FALSE);
+     if (!WriteWholeFile(designLua + L".fztmp", ToUtf8(lua)) ||
+>        !fz::paths::MoveOver(designLua + L".fztmp", designLua)) {
+<        !MoveFileExW((designLua + L".fztmp").c_str(), designLua.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+         DeleteFileW((designLua + L".fztmp").c_str());
+         DeleteFileW(backup.c_str());
+         report = L"Could not write the design into " + addonPath + L"\\Slots\\designs. The design in game is unchanged.";
+@file Designer/Export/Layout/Writer.cpp|changed|106|4
+@@ 19|19
+ #endif
+ #include <windows.h>
+ #include "Core/Trace.h"
++#include "Core/Paths.h"
+ #include "Anim/Trigger.h"
+ #include "Anim/Logic.h"
+ #include "Store/Signing.h"
+@@ 88|87
+ 
+ bool WriteWholeFile(const std::wstring& path, const std::string& bytes) {
+     FZ_TRACE();
+>    int tries = 0;
+<    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
++    HANDLE f = INVALID_HANDLE_VALUE;
++    do f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
++    while (f == INVALID_HANDLE_VALUE && fz::paths::WaitWhileInUse(tries));
+     if (f == INVALID_HANDLE_VALUE) return false;
+     bool ok = true;
+     size_t done = 0;
+@@ 407|403
+     return s + (v.empty() ? L"}" : L" }");
+ }
+ 
++// Whether it turns in game: by itself, an Effect, its Widget or something it hangs on.
++bool Turns(const OutLayer& l, const OutParent& p) {
++    FZ_TRACE();
++    const std::wstring all = AnimLua(l.item) + GroupsLua(l.item, 0, 0) + AnimLua(p.item) + GroupsLua(p.item, 0, 0);
++    return all.find(L"rotation = {") != std::wstring::npos || (l.item && (L";" + l.item->Prop(L"fx.list")).find(L";spin:") != std::wstring::npos);
++}
++
+ struct Files {
+     std::vector<std::pair<std::wstring, std::wstring>> list;   // path relative to the design folder -> content
+     std::vector<std::pair<std::wstring, std::string>> binary;  // 2.4.0: pictures that are not text (the slot mask TGA)
+@@ 430|419
+     }
+ };
+ 
++// Where every colour of a picture is a shade of the UI's accent, its files are written white (each shade as a grey) and
++// the addon colours them: the accent colour chosen in game then reaches every one of them. A picture in one colour only
++// takes it too when that is the accent itself, however pale, or when it is marked as an accent part (`marked`).
++std::wstring TintFiles(std::vector<std::pair<std::wstring, std::wstring>>& list, size_t from, const std::wstring& accent, bool* soft, bool marked) {
++    FZ_TRACE();
++    struct Hsv { double h = 0, s = 0, v = 0; };
++    auto hsv = [](const std::wstring& hex) {
++        double c[3];
++        for (int i = 0; i < 3; ++i) c[i] = static_cast<double>(std::wcstol(hex.substr(static_cast<size_t>(i) * 2, 2).c_str(), nullptr, 16));
++        const double hi = std::max({c[0], c[1], c[2]}), lo = std::min({c[0], c[1], c[2]}), d = hi - lo;
++        Hsv o{0, hi > 0 ? d / hi : 0, hi};
++        if (d > 0) o.h = hi == c[0] ? 60 * (c[1] - c[2]) / d : hi == c[1] ? 120 + 60 * (c[2] - c[0]) / d : 240 + 60 * (c[0] - c[1]) / d;
++        return o;
++    };
++    if (accent.size() != 7 || from >= list.size()) return L"";
++    Hsv own = hsv(accent.substr(1));
++    std::wstring base = accent;   // what white stands for
++    auto blank = [](const std::wstring& svg) { return svg.find(L"fill-opacity=\"0.004\"") != std::wstring::npos; };   // (an empty nine-slice piece)
++    if (own.v < 60) return L"";
++    const std::wstring mark = L"=\"#";
++    std::wstring only;   // the one colour of all its files, or "-"
++    for (size_t i = from; i < list.size(); ++i) {
++        const std::wstring &f = list[i].first, &svg = list[i].second;
++        if (f.find(L"-x") != std::wstring::npos || f.find(L"-p") != std::wstring::npos || f.find(L"-h") != std::wstring::npos) continue;
++        if (f.find(L"-g") != std::wstring::npos || blank(svg)) continue;
++        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
++            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
++            const std::wstring c = svg.substr(at + 2, 7);
++            only = only.empty() || Lower(only) == Lower(c) ? c : L"-";
++            if (marked && hsv(c.substr(1)).v > own.v * 1.02) { base = c; own = hsv(c.substr(1)); }   // (a paler shade is its brightest)
++        }
++    }
++    const bool single = only.size() == 7 && (marked || Lower(only) == Lower(accent)) && hsv(only.substr(1)).v >= 60;
++    if (!single && own.s < (marked ? 0.2 : 0.35)) return L"";
++    auto all = [&](const std::wstring& svg) {
++        int n = 0;
++        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
++            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
++            if (single && Lower(svg.substr(at + 2, 7)) == Lower(only)) { ++n; continue; }
++            const Hsv c = hsv(svg.substr(at + 3, 6));
++            double turn = std::fabs(c.h - own.h);
++            turn = std::min(turn, 360 - turn);
++            if (turn > (marked ? 12 : 8) || c.s < (marked ? 0.25 : 0.35) || c.v > own.v * 1.02) return 0;
++            ++n;
++        }
++        return n;
++    };
++    auto grey = [&](std::wstring& svg) {
++        for (size_t at = svg.find(mark); at != std::wstring::npos; at = svg.find(mark, at + 3)) {
++            if (at + 10 > svg.size() || svg[at + 9] != L'"') continue;
++            wchar_t t[8];
++            const unsigned g = static_cast<unsigned>(std::clamp(static_cast<int>(std::lround(255 * hsv(svg.substr(at + 3, 6)).v / (single ? hsv(only.substr(1)).v : own.v))), 0, 255));
++            std::swprintf(t, 8, L"%02X%02X%02X", g, g, g);
++            svg.replace(at + 3, 6, t);
++        }
++    };
++    auto kind = [](const std::wstring& f, const wchar_t* k) { return f.find(k) != std::wstring::npos; };
++    auto effect = [&](const std::wstring& f) { return kind(f, L"-x") || kind(f, L"-p") || kind(f, L"-h"); };   // colours of their own
++    bool some = false, softs = true, anySoft = false;
++    for (size_t i = from; i < list.size(); ++i) {
++        const std::wstring& f = list[i].first;
++        const std::wstring& svg = list[i].second;
++        if (effect(f)) continue;
++        if (kind(f, L"-g")) { anySoft = true; softs = softs && all(svg) > 0; continue; }
++        if (svg.find(mark) == std::wstring::npos || blank(svg)) continue;
++        if (!all(svg)) return L"";
++        some = true;
++    }
++    if (!some) return L"";
++    for (size_t i = from; i < list.size(); ++i)
++        if (!effect(list[i].first) && (softs || !kind(list[i].first, L"-g"))) grey(list[i].second);
++    if (soft) *soft = anySoft && softs;
++    return single ? only : base;
++}
++
+ // Decides the part files of every layer and renders them.
+ void MakeParts(Design& d, Files& files) {
+     FZ_TRACE();
+@@ 512|426
+     for (OutParent& p : d.parents) {
+         for (OutLayer& l : p.layers) {
+             std::wstring base = L"parts/" + p.id + L"_" + l.id;
++            const size_t before = files.list.size();
+             int w = l.x1 - l.x0, h = l.y1 - l.y0;
+             (void)w; (void)h;
+             if (l.item && !l.shapes.empty()) {   // its Effects: pictures and particles; the same ones are written once
+@@ 654|567
+                 continue;
+             }
+             l.svg = base + L".svg";
+>            files.list.push_back({l.svg, LayerSvg(l, 0, L"flat")});
+<            files.list.push_back({l.svg, LayerSvg(l, 0, L"")});
++            if (!l.nine.on) MakeSoft(l, base, files.list);
++            if (l.role == Role::Picture && !l.nine.on && l.item && l.item->frames.empty() && Turns(l, p)) MakeTurns(l, base, files.list);
+             if (l.role == Role::Picture && l.item && !l.item->frames.empty() && !l.nine.on) {
+                 l.framesSvg = base + L"-f%02d.svg";   // "-": see below
+                 OutLayer f = l;
+@@ 664|575
+                     f.shapes = { &l.item->frames[k] };
+                     wchar_t num[8];
+                     std::swprintf(num, 8, L"%02d", static_cast<int>(k + 1));
+>                    files.list.push_back({base + L"-f" + num + L".svg", LayerSvg(f, 0, L"flat")});
+<                    files.list.push_back({base + L"-f" + num + L".svg", LayerSvg(f, 0, L"")});
+                 }
+             }
+             if (l.nine.on) {   // 2.3.0: shape layers of a parent with stretch = fit
+@@ 672|583
+                 l.nine.file = base + L"_9-%d.svg";
+                 for (int k = 1; k <= 9; ++k) files.list.push_back({base + L"_9-" + I(k) + L".svg", NinePieceSvg(l, l.nine, k)});
+             }
++            if (l.role == Role::Picture && !d.uiName.empty()) l.tint = TintFiles(files.list, before, d.style.accent, &l.tintSoft, l.uiPart == L"accent");
+         }
+         if (p.type == L"Player Frame" && p.any) {   // the combat flash: the Widget's own outline
+             std::vector<const OutLayer*> seen;
+@@ 688|598
+     for (StylePart& sp : d.style.parts) {
+         const OutLayer& l = d.parents[sp.parent].layers[sp.layer];
+         const std::wstring base = L"parts/style_" + sp.name;
++        const size_t before = files.list.size();
+         sp.svg = base + L".svg";
+>        files.list.push_back({sp.svg, LayerSvg(l, 0, L"flat")});
+<        files.list.push_back({sp.svg, LayerSvg(l, 0, L"")});
+         if (sp.nine.on) {
+             sp.nine.file = base + L"_%d.svg";
+             for (int k = 1; k <= 9; ++k) files.list.push_back({base + L"_" + I(k) + L".svg", NinePieceSvg(l, sp.nine, k)});
+         }
++        sp.tint = TintFiles(files.list, before, d.style.accent, nullptr, false);
+         if (!sp.mask.empty()) files.binary.push_back({sp.mask, MaskTga(l)});   // 2.4.0: the slot mask
+     }
+ }
+@@ 918|826
+     if (l.alpha < 1) s += L", alpha = " + Num3(std::max(0.0, l.alpha));
+     if (std::string b = LayerLook(l.item).blend; !b.empty() && b != "SCREEN") s += L", blend = " + LuaString(fz::Widen(b));   // ADD, MOD, ALPHAKEY, DISABLE
+     if (!l.uiPart.empty()) s += L", part = " + LuaString(l.uiPart);   // what its UI's settings do with it
++    if (!l.tint.empty()) s += L", tint = " + LuaString(l.tint);   // white pictures, coloured in game (R.Tint)
+     if (!l.collapse.empty()) s += L", collapse = " + LuaString(l.collapse);   // 2.4.0
+     if (l.disabled) s += L", disabled = true";
++    if (!l.softSvg.empty()) {   // its drop shadow and outer glow (R.Soft)
++        s += L"," + ind + L"soft = { svg = " + LuaString(l.softSvg) + L", a = {";
++        for (double a : l.softAlpha) s += L" " + Num3(a) + L",";
++        s += l.tintSoft ? L" }, tint = true }" : L" } }";
++    }
++    if (l.turnCount > 0)   // itself turned (R.Turns)
++        s += L"," + ind + L"turns = { svg = " + LuaString(l.turnSvg) + L", n = " + I(l.turnCount) + L", round = " + fz::Widen(fz::FormatNumber(l.turnRound, 6)) + L", w = " + I(l.turnSide) +
++             L", x = " + Num(l.turnX) + L", y = " + Num(l.turnY) + L" }";
+     if (std::wstring a = AnimLua(l.item, l.framesSvg); !a.empty()) s += L"," + ind + a;
+     if (const std::wstring gs = GroupsLua(l.item, p.x0, p.y0); !gs.empty()) s += L"," + ind + L"links = {" + gs + L" }";
+     if (std::wstring a = FxLua(l); !a.empty()) s += L"," + ind + a;
+@@ 977|876
+             if (sp.nine.on) s += L",\n                " + NineLua(sp.nine);
+             if (sp.hasInner) s += L",\n                inner = { x = " + I(sp.inner[0]) + L", y = " + I(sp.inner[1]) + L", w = " + I(sp.inner[2]) + L", h = " + I(sp.inner[3]) + L" }";
+             if (!sp.mask.empty()) s += L", mask = " + LuaString(sp.mask);
++            if (!sp.tint.empty()) s += L", tint = " + LuaString(sp.tint);
+             s += L" },\n";
+         }
+         s += L"        },\n";
+@file Designer/SelfTestLevels.cpp|changed|1|1
+@@ 255|255
+         const std::wstring build = paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\ButtonActions.cpp");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_render", L"check_ingame", L"check_ingameart", L"check_ingamewindows", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+<        for (const wchar_t* t : { L"check_render", L"check_skins", L"check_buttons", L"check_combat", L"check_taint", L"check_secret", L"check_quests", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_pressed", L"check_ammo", L"check_cooldowns", L"check_leftofone" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(L"whole_") + t + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\" \"" + exported + L"\"";
+             if (std::wstring(t) == L"check_buttons") args += L" \"" + build + L"\"";
+@file Designer/Support/Files/Data/presets/Catalogues/SettingKeys.lua|changed|3|0
+@@ 13|13
+     { "General/Performance mode (for weaker PCs)", "perf.mode", "bool;false" },
+     { "General/Flight progress bar when the design has none", "flight.native", "bool;true" },
+     { "Unit Frames/Name plates show", "nameplates.show", "choice;both;both=Name and bar,name=Name only,bar=Bar only" },
++    { "Unit Frames/Size of the names", "nameplates.namesize", "number;1;0.5;3;0.05" },
++    { "Unit Frames/Size of the bars", "nameplates.barsize", "number;1;0.5;3;0.05" },
+     { "Unit Frames/Name plates in class colours", "nameplates.classcolor", "bool;true" },
+     { "Threat/Threat meter shows", "threat.mode", "choice;design;design=As designed,target=Only active on target,global=Global (every enemy)" },
+     { "Names/Names shown as", "names.format", "choice;full;full=Player Name Both,first=Player Name First,last=Player Name Second" },
+@@ 98|96
+     { "Bags/Location", "bags.location", "choice;bags;bags=Bags,bank=Bank,reagentbank=Reagent bank,keys=Keys,all=All" },
+     { "Action Bars/Include mouse clicks (off: a click acts on release)", "actionbars.mouseclick", "bool;true" },
+     { "Unit Frames/Player  or  party  or  raid frames: only your buffs and debuffs you can remove", "auras.mine", "bool;true" },
++    { "Unit Frames/Mark the buffs you cast on others", "auras.own", "bool;true" },
+     { "Buffs and Debuffs/Style", "buffs.style", "choice;bars;bars=Bars,icons=Icons" },
+     { "Buffs and Debuffs/Sort by", "buffs.sort", "choice;time;time=Time left,name=Name,added=Order added" },
+     { "Quests/Progress bars", "quest.bars", "bool;true" },
+@file Designer/Support/Files/Data/presets/Frames/Crescent.lua|changed|1|0
+@@ 46|46
+     L[#L + 1] = spell_icon(W - 126, b, 16, unit)
+     L[#L + 1] = label("Cast Name Text", W - 106, b, W - 34, b + 16, tok(unit, "cast"), 11, "LEFT", CAST)
+     L[#L + 1] = label("Cast Time Text", W - 34, b, W - 2, b + 16, tok(unit, "cast.time"), 11, "RIGHT", CAST)
++    if unit == "target" then buff_strip(L, W - 155, b + 20, W - 2, 19) end
+     if o.elite then L[#L + 1] = rank_icon("Elite Icon", left + 14, y + 26, 9, unit) end
+     L = finish(S, L, unit, o)
+     return o.flip and mirrored(L, W / 2) or L
+@file Designer/Support/Files/Data/presets/Frames/Frame.lua|changed|4|0
+@@ 7|7
+         if self.base == "Halo" or self.base == "Plume" then xp_strip(self, L, H + 4, H - 19, W, H + 6)   -- beside the rings
+         else xp_strip(self, L, 0, H + 2, W, H + 27) end
+     end
++    if unit == "target" and not o.small then
++        if self.base == "Halo" or self.base == "Plume" then buff_strip(L, H + 8, H - 17, W - 4, 21)
++        else buff_strip(L, 4, H + 4, W - 4, 21) end
++    end
+     if o.small and o.cast then
+         append(L, { glass(self, "Cast Plate", self:box(0, H + 2, W, H + 22), 0.96), self:tbar("Cast Bar", 6, H + 15, W - 6, H + 20, ("uf.%s.cast"):format(unit), CAST, CAST_PROPS),
+             label("Cast Name Text", 10, H + 2, W - 44, H + 14, tok(unit, "cast"), 9, "LEFT"), label("Cast Time Text", W - 42, H + 2, W - 9, H + 14, tok(unit, "cast.time"), 9, "RIGHT") })
+@file Designer/Support/Files/Data/presets/Frames/Shared.lua|changed|6|0
+@@ 34|34
+     L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
+     L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
+ end
++-- the target's buffs, where the player has the experience: icons in a row, those you cast ringed in the accent
++-- (Auras.lua). No plate: it is only as long as there are buffs.
++function buff_strip(L, x0, y0, x1, size)
++    local n = floor((x1 - x0 + 3) / (size + 3))
++    L[#L + 1] = aura_icons("Target Buffs", x0, y0, n, size)[1]
++end
+ -- bars under each other, what they say in a column beside them (never on them), the spell's icon before the cast bar.
+ -- make(y0, y1) -> x0, x1 of the lane; draw(x0, y0, x1, y1) -> nodes, start, end
+ function lanes(L, S, unit, o, top, bottom, size, make, draw, pw)
+@file Designer/Support/Files/Data/presets/UIs/Parents.lua|changed|1|1
+@@ 50|50
+     if U.bowed then   -- round the character, the same in every layout
+         at("Player Frame", "*", 648, 366, 100); at("Pet Frame", "*", 546, 474, 100)
+         at("Target Frame", "*", 1082, 366, 100); at("Target of Target", "*", 1282, 392, 100); at("Focus Frame", "*", 1282, 552, 100)
+>        at("Focus Target", "*", 1240, 768, 100)
+<        at("Focus Target", "*", 1240, 736, 100)
+     elseif U.healer then
+         for _, l in ipairs({ "Stacked Narrow", "Stacked Wide" }) do at("Raid Frames", l, 125, 262, 104) end
+         at("Raid Frames", "Blizzard", 150, 290, 104); at("Party Frames", "*", nil, nil, nil, false)
+@file Designer/Support/Files/Data/presets/UIs/Places.lua|changed|2|2
+@@ 28|28
+         ["Player Frame"] = { 176, 470, 80 }, ["Target Frame"] = { 864, 470, 80 }, ["Pet Frame"] = { 176, 432, 80 }, ["Target of Target"] = { 952, 432, 80 }, ["Micro Menu"] = { 1148, 554, 40 }, ["Bag Bar"] = { 1148, 530, 40 },
+         ["Stance Bar"] = { 440, 604, 58 }, ["Pet Bar"] = { 440, 580, 58 }, Threat = { 650, 606, 60 }, ["Party Frames"] = { 2, 2, 85 } })
+     set("Blizzard", { Chat = { 2, 580, 61 }, Meter = { 1050, 580, 61 }, ["Action Bar 1"] = { 236, 676, 80 }, ["Action Bar 2"] = { 236, 631, 80 }, ["Action Bar 3"] = { 642, 631, 80 }, ["Action Bar 4"] = { 236, 586, 80 },
+>        ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 120, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 164, 80 }, ["Focus Target"] = { 448, 164, 80 },
+<        ["Player Frame"] = { 4, 4, 80 }, ["Target Frame"] = { 256, 4, 80 }, ["Pet Frame"] = { 4, 103, 80 }, ["Target of Target"] = { 344, 88, 80 }, ["Party Frames"] = { 4, 142, 80 }, ["Focus Frame"] = { 256, 128, 80 }, ["Focus Target"] = { 444, 128, 80 },
+>        ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 448, 206, 45 },
+<        ["Raid Frames"] = { 150, 304, 60 }, ["Micro Menu"] = { 642, 680, 61 }, ["Bag Bar"] = { 846, 680, 61 }, ["Stance Bar"] = { 642, 604, 55 }, ["Pet Bar"] = { 642, 580, 55 }, Threat = { 444, 168, 45 },
+         ["Info Strip"] = { 616, 176, 26, false }, ["Raid Cooldowns"] = { 616, 4, 48, false }, ["Raid Tools"] = { 616, 76, 38 }, Durability = { 616, 92, 58 }, ["Diminishing Returns"] = { 616, 120, 58 },
+         ["Name Plates"] = { 740, 168, 100 }, ["Flight Progress"] = { 738, 131, 54 }, ["Crafting Progress"] = { 738, 141, 54 } })
+ end
+@file Designer/Support/Files/Data/setting_keys.txt|changed|3|0
+@@ 13|13
+ General/Performance mode (for weaker PCs)|perf.mode|bool;false
+ General/Flight progress bar when the design has none|flight.native|bool;true
+ Unit Frames/Name plates show|nameplates.show|choice;both;both=Name and bar,name=Name only,bar=Bar only
++Unit Frames/Size of the names|nameplates.namesize|number;1;0.5;3;0.05
++Unit Frames/Size of the bars|nameplates.barsize|number;1;0.5;3;0.05
+ Unit Frames/Name plates in class colours|nameplates.classcolor|bool;true
+ Threat/Threat meter shows|threat.mode|choice;design;design=As designed,target=Only active on target,global=Global (every enemy)
+ Names/Names shown as|names.format|choice;full;full=Player Name Both,first=Player Name First,last=Player Name Second
+@@ 98|96
+ Bags/Location|bags.location|choice;bags;bags=Bags,bank=Bank,reagentbank=Reagent bank,keys=Keys,all=All
+ Action Bars/Include mouse clicks (off: a click acts on release)|actionbars.mouseclick|bool;true
+ Unit Frames/Player  or  party  or  raid frames: only your buffs and debuffs you can remove|auras.mine|bool;true
++Unit Frames/Mark the buffs you cast on others|auras.own|bool;true
+ Buffs and Debuffs/Style|buffs.style|choice;bars;bars=Bars,icons=Icons
+ Buffs and Debuffs/Sort by|buffs.sort|choice;time;time=Time left,name=Name,added=Order added
+ Quests/Progress bars|quest.bars|bool;true
+@file Designer/Support/Files/Data/text_sources.txt|changed|3|0
+@@ 572|572
+ Settings/General/Performance mode (for weaker PCs)|setting:perf.mode|Off
+ Settings/General/Flight progress bar when the design has none|setting:flight.native|On
+ Settings/Unit Frames/Name plates show|setting:nameplates.show|Name and bar
++Settings/Unit Frames/Size of the names|setting:nameplates.namesize|1
++Settings/Unit Frames/Size of the bars|setting:nameplates.barsize|1
+ Settings/Unit Frames/Name plates in class colours|setting:nameplates.classcolor|On
+ Settings/Threat/Threat meter shows|setting:threat.mode|As designed
+ Settings/Names/Names shown as|setting:names.format|Player Name Both
+@@ 657|655
+ Settings/Bags/Location|setting:bags.location|Bags
+ Settings/Action Bars/Include mouse clicks (off: a click acts on release)|setting:actionbars.mouseclick|On
+ Settings/Unit Frames/Player  or  party  or  raid frames: only your buffs and debuffs you can remove|setting:auras.mine|On
++Settings/Unit Frames/Mark the buffs you cast on others|setting:auras.own|On
+ Settings/Buffs and Debuffs/Style|setting:buffs.style|Bars
+ Settings/Buffs and Debuffs/Sort by|setting:buffs.sort|Time left
+ Settings/Quests/Progress bars|setting:quest.bars|On

@@ -20,6 +20,11 @@ end
 local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
 local function Now() return (GetTime and GetTime()) or 0 end
 local function L() return C_LFGList or {} end
+-- A table the game lets addons look into (in some fights it hands out ones that may not even be indexed).
+local function Readable(t)
+    if type(t) ~= "table" or IsSecret(t) then return false end
+    return type(canaccesstable) ~= "function" or canaccesstable(t) and true or false
+end
 
 if C then
     C.Define("lfg.chat", { kind = "bool", default = true, label = "Group Finder also reads the chat channels", section = "social", combat = true })
@@ -58,6 +63,34 @@ G.places = {
 local byWord, byName = {}, {}
 for i, p in ipairs(G.places) do byName[p[1]] = i for k = 5, #p do byWord[p[k]] = i end end
 function G.Place(name) return G.places[byName[name] or 0] end
+
+-- The same places by their map, for a client in any language (Blackrock Spire is two places on one map: by name only).
+local byMap = { [389] = "Ragefire Chasm", [43] = "Wailing Caverns", [36] = "The Deadmines", [33] = "Shadowfang Keep", [48] = "Blackfathom Deeps",
+    [34] = "The Stockade", [90] = "Gnomeregan", [47] = "Razorfen Kraul", [189] = "Scarlet Monastery", [129] = "Razorfen Downs", [70] = "Uldaman",
+    [209] = "Zul'Farrak", [349] = "Maraudon", [109] = "Sunken Temple", [230] = "Blackrock Depths", [429] = "Dire Maul", [289] = "Scholomance",
+    [329] = "Stratholme", [309] = "Zul'Gurub", [509] = "Ruins of Ahn'Qiraj", [409] = "Molten Core", [249] = "Onyxia's Lair", [469] = "Blackwing Lair",
+    [531] = "Temple of Ahn'Qiraj", [533] = "Naxxramas" }
+-- WoW Forever's own dungeons: { map, name, short names ... }. Their levels come from the game (G.LearnLevels).
+local FOREVER = {
+    { 3065, "Hall of Thanes", "thanes" }, { 2959, "City of Dalaran", "dalaran" }, { 2999, "Ruins of Lordaeron", "lordaeron" },
+    { 2998, "Excavation Site: Wetlands", "excavation" }, { 2994, "Alcaz Prison", "alcaz" }, { 2970, "The Drowned City", "drowned" },
+    { 3039, "Krol'dok Stronghold", "krol'dok", "kroldok" }, { 2974, "Blackmaw Hold", "blackmaw" }, { 3001, "The Shaper's Terrace", "shaper's", "shapers" },
+}
+function G.AddForever()
+    for _, d in ipairs(FOREVER) do
+        if not byName[d[2]] then
+            local p = { d[2], 1, 60, 5 }
+            for k = 3, #d do p[#p + 1] = d[k] end
+            G.places[#G.places + 1] = p
+            byName[p[1]], byMap[d[1]] = #G.places, p[1]
+            for k = 5, #p do byWord[p[k]] = #G.places end
+        end
+    end
+end
+do
+    local toc = type(GetBuildInfo) == "function" and select(4, GetBuildInfo())
+    if type(toc) == "number" and toc >= 16000 and toc < 20000 then G.AddForever() end
+end
 
 -------------------------------------------------------------------- reading a line
 local ROLE_WORDS = { tank = "TANK", tanks = "TANK", healer = "HEALER", healers = "HEALER", heal = "HEALER", heals = "HEALER", heala = "HEALER",
@@ -113,18 +146,31 @@ function G.Heard(text, who, channel)
     return r
 end
 
--- The game's own listings: every category is asked for once a click ("Search again").
+-- The game's own listings: every category is asked for once a click ("Search again"). The game shuts out who asks too
+-- often, so there is a rest after each search and a longer one after a refused one.
+local REST, REST_REFUSED = 2, 6
+G.nextSearch = 0
 function G.Search()
     local api = L()
     local cats = Call(api.GetAvailableCategories)
-    if type(cats) ~= "table" or not api.Search or #cats == 0 then return false end
+    if not Readable(cats) or not api.Search or #cats == 0 then return false, "This client has no group listings: the chat channels are read." end
+    local wait = G.nextSearch - Now()
+    if wait > 0 then return false, ("Search again in %d seconds."):format(math.ceil(wait)) end
     G.category = ((G.category or 0) % #cats) + 1
-    return (pcall(api.Search, cats[G.category], 0, 0))
+    local cat = cats[G.category]
+    local acts = Call(api.GetAvailableActivities, cat)
+    G.nextSearch = Now() + REST
+    if not pcall(api.Search, cat, 0, 0, nil, false, nil, Readable(acts) and acts or nil) then return false, "The game didn't take the search." end
+    return true, "Asking the game's finder..."
 end
 
 function G.PlaceOfActivity(id)
+    if IsSecret(id) or id == nil then return nil end
     local info = Call(L().GetActivityInfoTable, id)
-    local name = type(info) == "table" and (info.shortName or info.fullName)
+    if not Readable(info) then return nil end
+    local map, name = info.mapID, info.shortName
+    if type(map) == "number" and not IsSecret(map) and byMap[map] then return byMap[map], info end
+    if type(name) ~= "string" or IsSecret(name) or name == "" then name = info.fullName end
     if type(name) ~= "string" or IsSecret(name) or name == "" then return nil end
     local low = name:lower()
     for _, p in ipairs(G.places) do
@@ -133,27 +179,64 @@ function G.PlaceOfActivity(id)
     return name, info
 end
 
+-- The levels the game suggests for each place (they differ between the game's versions).
+function G.LearnLevels()
+    local api = L()
+    local cats = Call(api.GetAvailableCategories)
+    local seen = {}
+    for _, cat in ipairs(Readable(cats) and cats or {}) do
+        local acts = Call(api.GetAvailableActivities, cat)
+        for _, id in ipairs(Readable(acts) and acts or {}) do
+            local place, info = G.PlaceOfActivity(id)
+            local p = place and G.Place(place)
+            local lo, hi = p and info.minLevelSuggestion, p and info.maxLevelSuggestion
+            if type(lo) == "number" and type(hi) == "number" and not IsSecret(lo) and not IsSecret(hi) and lo > 0 and hi >= lo then
+                p[2] = seen[p] and math.min(p[2], lo) or lo   -- (a place of several wings: all of them)
+                p[3] = seen[p] and math.max(p[3], hi) or hi
+                seen[p] = true
+            end
+        end
+    end
+end
+
+-- What of a listing has to be readable before anything of it is used. The two texts are only handed on, so they may be secret.
+local MUST = { "isDelisted", "hasSelf", "numMembers", "age", "leaderName", "activityIDs" }
+local function Open(info)
+    if not Readable(info) then return false end
+    for _, k in ipairs(MUST) do if IsSecret(info[k]) then return false end end
+    if info.activityIDs ~= nil and not Readable(info.activityIDs) then return false end
+    return true
+end
+
+-- G.hidden: the game keeps (some of) its listings from addons at the moment.
 function G.TakeResults()
     local api = L()
-    for k, r in pairs(G.rows) do if r.src == "game" then G.rows[k] = nil end end
+    local old = {}
+    for k, r in pairs(G.rows) do if r.src == "game" then old[k] = r G.rows[k] = nil end end
     local _, ids = Call(api.GetSearchResults)
-    for _, id in ipairs(type(ids) == "table" and ids or {}) do
-        local info = Call(api.GetSearchResultInfo, id)
-        if type(info) == "table" and not info.isDelisted and not info.hasSelf then
+    G.hidden = type(ids) == "table" and not Readable(ids)
+    for _, id in ipairs(Readable(ids) and ids or {}) do
+        local info = not IsSecret(id) and Call(api.GetSearchResultInfo, id) or nil
+        if IsSecret(id) then G.hidden = true
+        elseif info ~= nil and not Open(info) then
+            G.hidden = true
+            G.rows["g" .. id] = old["g" .. id]   -- as it was last known
+        elseif info and not info.isDelisted and not info.hasSelf then
             local r = { key = "g" .. id, id = id, src = "game", kind = "group", roles = {}, who = info.leaderName, text = info.comment, title = info.name,
                 members = tonumber(info.numMembers), at = Now() - (tonumber(info.age) or 0) }
             local max
-            for _, a in ipairs(type(info.activityIDs) == "table" and info.activityIDs or { info.activityID }) do
+            for _, a in ipairs(info.activityIDs or {}) do
                 local place, act = G.PlaceOfActivity(a)
                 r.place = r.place or place
-                max = max or (act and tonumber(act.maxNumPlayers))
+                max = max or (act and not IsSecret(act.maxNumPlayers) and tonumber(act.maxNumPlayers)) or nil
             end
             if r.members == 1 then r.kind = "player" end
             local counts = Call(api.GetSearchResultMemberCounts, id)
-            if type(counts) == "table" and r.members and r.members > 1 and (max or 5) <= 5 then
-                if (tonumber(counts.TANK) or 0) < 1 then r.roles.TANK = true end
-                if (tonumber(counts.HEALER) or 0) < 1 then r.roles.HEALER = true end
-                if (tonumber(counts.DAMAGER) or 0) < 3 then r.roles.DAMAGER = true end
+            if Readable(counts) and r.members and r.members > 1 and (max or 5) <= 5 then
+                for role, most in pairs({ TANK = 1, HEALER = 1, DAMAGER = 3 }) do
+                    local n = counts[role]
+                    if not IsSecret(n) and (tonumber(n) or 0) < most then r.roles[role] = true end
+                end
             end
             r.max = max
             G.rows[r.key] = r
@@ -242,7 +325,8 @@ function G.Say()
     local left = (G.saidAt or -1e9) + G.WAIT - Now()
     if left > 0 then return false, ("You said it a moment ago. Again in %d seconds."):format(math.ceil(left)) end
     local text = G.Message()
-    Call(SendChatMessage, text, "CHANNEL", nil, id)
+    local ok, why = S.Say(text, "CHANNEL", id)
+    if not ok then return false, why or "The game didn't take the line." end
     G.saidAt, G.answers = Now(), G.answers or {}
     return true, "Said in the channel."
 end
@@ -250,13 +334,15 @@ end
 -- The activity of the game's finder that is this place.
 function G.ActivityFor(place)
     local api = L()
-    for _, cat in ipairs(Call(api.GetAvailableCategories) or {}) do
-        for _, id in ipairs(Call(api.GetAvailableActivities, cat) or {}) do if G.PlaceOfActivity(id) == place then return id end end
+    local cats = Call(api.GetAvailableCategories)
+    for _, cat in ipairs(Readable(cats) and cats or {}) do
+        local acts = Call(api.GetAvailableActivities, cat)
+        for _, id in ipairs(Readable(acts) and acts or {}) do if G.PlaceOfActivity(id) == place then return id end end
     end
 end
 
 function G.CanListInGame() return type(L().CreateListing) == "function" and Call(L().IsPremadeGroupFinderEnabled) ~= false end
-function G.Listed() return Call(L().HasActiveEntryInfo) and true or false end
+function G.Listed() local on = Call(L().HasActiveEntryInfo) return not IsSecret(on) and on and true or false end
 function G.ListInGame()
     local api, m = L(), G.Mine()
     if not G.CanListInGame() then return false, "This client has no group listings." end
@@ -268,6 +354,9 @@ function G.ListInGame()
         Call(C_LFGListRoles.SetRoles, { tank = m.roles.TANK and true or false, healer = m.roles.HEALER and true or false, dps = m.roles.DAMAGER and true or false }, true)
     end
     local data = { activityIDs = { id }, isAutoAccept = false, isCrossFactionListing = false, isPrivateGroup = false, newPlayerFriendly = false, requiredItemLevel = 0, requiredDungeonScore = 0, requiredPvpRating = 0 }
+    -- (Forever's own window asks for a way of playing with every new listing)
+    local style = Enum and Enum.LFGEntryGeneralPlaystyle
+    if style and style.FunRelaxed and not G.Listed() then data.generalPlaystyle = style.FunRelaxed end
     local ok, done = pcall(G.Listed() and api.UpdateListing or api.CreateListing, data)
     if ok and done ~= false then return true, "Listed in the game's finder." end
     return false, "The game didn't take the listing."
@@ -285,16 +374,43 @@ function G.Whispered(text, who)
 end
 
 function G.Invite(who) Call((C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit, who) end
--- Opens the chat with the first words there; you press Enter.
+-- Whether you may invite: on your own, as the leader or as an assistant.
+function G.CanInvite()
+    if not Call(IsInGroup) then return true end
+    for _, fn in ipairs({ UnitIsGroupLeader, UnitIsGroupAssistant }) do
+        local yes = Call(fn, "player")
+        if not IsSecret(yes) and yes then return true end
+    end
+    return false
+end
+function G.CanSignUp() return type(L().ApplyToGroup) == "function" end   -- (Forever has none: groups are whispered)
+-- Puts the first words into the window's own writing line; you press Enter. (The game's chat box is never opened.)
 function G.Whisper(r)
     local mine = G.Mine()
     local role = {}
     for _, x in ipairs(ROLES) do if mine.roles[x] then role[#role + 1] = ROLE_SAID[x] end end
     local text = r.kind == "group" and ("Hi! Level %s %s%s for %s?"):format(tostring(Call(UnitLevel, "player") or "?"), tostring(Call(UnitClass, "player") or ""), #role > 0 and (", " .. table.concat(role, " or ")) or "", r.place or "your group")
         or ("Hi! Still looking for %s?"):format(r.place or "a group")
-    Call(ChatFrame_OpenChat or (ChatFrameUtil and ChatFrameUtil.OpenChat), "/w " .. r.who .. " " .. text)
+    local w = G.window and G.window.write
+    if not w then return end
+    w.who = r.who
+    w.to:SetText("To " .. r.who)
+    w.box:SetText(text)
+    w:Show()
+    Call(w.box.SetFocus, w.box)
+end
+function G.SendWhisper()
+    local w = G.window and G.window.write
+    if not w or not w.who then return false end
+    local text = w.box:GetText() or ""
+    if text:gsub("%s", "") == "" then return false end
+    local ok, why = S.Say(text, "WHISPER", w.who)
+    if not ok then return false, why or "The game didn't take the whisper." end
+    w:Hide()
+    return true, "Whispered to " .. w.who .. "."
 end
 function G.SignUp(r)
+    if not G.CanSignUp() then return false, "This client has no sign-ups: whisper the group." end
     local m = G.Mine().roles
     if not (m.TANK or m.HEALER or m.DAMAGER) then return false, "Pick your role first (bottom left)." end
     Call(L().ApplyToGroup, r.id, m.TANK and true or false, m.HEALER and true or false, m.DAMAGER and true or false)
@@ -377,7 +493,7 @@ local function Build()
     x = x + 12
     local fits = toggle(f.list, UI, "My level", 66, function() return G.filter.fits end, function(on) G.filter.fits = on G.offset = 0 end)
     fits:SetPoint("TOPLEFT", f.list, "TOPLEFT", x, -30)
-    f.search = add(UI.Button(f.list, "Search again", 92, 22, function() Tell(G.Search() and "Asking the game's finder..." or "This client has no group listings: the chat channels are read.") end))
+    f.search = add(UI.Button(f.list, "Search again", 92, 22, function() local _, why = G.Search() Tell(why) end))
     f.search:SetPoint("TOPRIGHT", f.list, "TOPRIGHT", -8, -30)
     f.rows = {}
     for i = 1, ROWS do
@@ -414,6 +530,38 @@ local function Build()
         r.two:SetPoint("RIGHT", r, "RIGHT", -6, 0)
         f.rows[i] = r
     end
+    -- the writing line for a whisper, over the last row while it is used
+    local w = CreateFrame("Frame", nil, f.list)
+    f.write = w
+    w:SetSize(rw - 16, ROW)
+    w:SetPoint("TOPLEFT", f.list, "TOPLEFT", 8, -60 - (ROWS - 1) * (ROW + 2))
+    if w.SetFrameLevel and f.list.GetFrameLevel then w:SetFrameLevel((f.list:GetFrameLevel() or 1) + 20) end
+    w:EnableMouse(true)
+    local ground = w:CreateTexture(nil, "BACKGROUND")
+    ground:SetAllPoints(w)
+    ground:SetColorTexture(0.07, 0.07, 0.08, 1)
+    w.to = UI.Text(w, 11, "accent")
+    w.to:SetPoint("TOPLEFT", w, "TOPLEFT", 8, -3)
+    w.to:SetSize(rw - 180, 13)
+    w.to:SetJustifyH("LEFT")
+    w.box = CreateFrame("EditBox", nil, w)
+    w.box:SetSize(rw - 180, 20)
+    w.box:SetPoint("TOPLEFT", w, "TOPLEFT", 8, -18)
+    w.box:SetAutoFocus(false)
+    w.box:SetFontObject("GameFontHighlightSmall")
+    if w.box.SetMaxLetters then w.box:SetMaxLetters(250) end
+    if w.box.SetTextInsets then w.box:SetTextInsets(6, 6, 0, 0) end
+    local wb = w.box:CreateTexture(nil, "BACKGROUND")
+    wb:SetAllPoints(w.box)
+    wb:SetColorTexture(0, 0, 0, 0.6)
+    w.box:SetScript("OnEnterPressed", function() local _, why = G.SendWhisper() Tell(why) end)
+    w.box:SetScript("OnEscapePressed", function(self) self:ClearFocus() w:Hide() end)
+    w:SetScript("OnHide", function() Call(w.box.ClearFocus, w.box) end)
+    w.send = add(UI.Button(w, "Send", 66, 24, function() local _, why = G.SendWhisper() Tell(why) end))
+    w.send:SetPoint("RIGHT", w, "RIGHT", -70, 0)
+    w.stop = add(UI.Button(w, "Cancel", 60, 24, function() w:Hide() end))
+    w.stop:SetPoint("RIGHT", w, "RIGHT", -6, 0)
+    w:Hide()
     f.none = UI.Text(f.list, 12, "muted")
     f.none:SetPoint("TOPLEFT", f.list, "TOPLEFT", 12, -66)
     f.list:EnableMouseWheel(true)
@@ -534,13 +682,14 @@ function G.Draw()
             w.c:SetText((r.members and r.members > 1 and (r.members .. (r.max and ("/" .. r.max) or "") .. "  ") or "") .. (r.who and not IsSecret(r.who) and (r.who .. "  ") or "") .. Ago(Now() - r.at))
             local known = type(r.who) == "string" and not IsSecret(r.who)
             w.one:SetOn(known)
-            w.two:SetLabel(r.src == "game" and r.kind == "group" and "Sign up" or "Invite")
-            w.two:SetOn((r.src == "game" and r.kind == "group") or known)
-            w.two:SetShown(not (r.src == "chat" and r.kind == "group"))   -- (a group's leader invites you, not the other way round)
+            local signs = r.src == "game" and r.kind == "group" and G.CanSignUp()
+            w.two:SetLabel(signs and "Sign up" or "Invite")
+            w.two:SetOn(signs or (known and G.CanInvite()))
+            w.two:SetShown(signs or r.kind == "player")   -- (a group's leader invites you, not the other way round)
         end
     end
     f.none:SetShown(#rows == 0)
-    f.none:SetText("Nobody here yet. Lines from the chat channels appear as they are said.")
+    f.none:SetText(G.hidden and "The game hides its listings during this fight. Press Search again afterwards." or "Nobody here yet. Lines from the chat channels appear as they are said.")
     f.preview:SetText(G.Message())
     f.game:SetShown(G.CanListInGame())
     f.game:SetLabel(G.Listed() and "Take it down" or "List it")
@@ -556,6 +705,7 @@ end
 function G.Open()
     G.window = G.window or Build()
     if not G.window then return end
+    pcall(G.LearnLevels)
     G.window:Show()
     G.Draw()
     return G.window
@@ -563,16 +713,20 @@ end
 
 -------------------------------------------------------------------- events
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER", "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_RESULT_UPDATED", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
+G.events = ev
+for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER", "LFG_LIST_SEARCH_FAILED", "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_RESULT_UPDATED", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:SetScript("OnEvent", function(_, e, text, who, _, channel)
     if e == "CHAT_MSG_CHANNEL" then pcall(G.Heard, text, who, channel)
     elseif e == "CHAT_MSG_WHISPER" then pcall(G.Whispered, text, who)
     elseif e == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then pcall(G.TakeResults) Tell("")
+    elseif e == "LFG_LIST_SEARCH_FAILED" then G.nextSearch = Now() + REST_REFUSED Tell("The game refused the search. Try again in a few seconds.")
+    elseif e == "LFG_LIST_SEARCH_RESULT_UPDATED" then G.stale = true   -- (often many at once: read together a frame later)
     else pcall(Changed) end
 end)
 -- the "5 min" beside a row, while the window is open
 local since = 0
 ev:SetScript("OnUpdate", function(_, dt)
+    if G.stale then G.stale = nil pcall(G.TakeResults) end
     since = since + (dt or 0)
     if since < 5 then return end
     since = 0

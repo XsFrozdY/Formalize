@@ -2,7 +2,7 @@
 -- the Designer when it installs the addon). The sandbox blocks these on top of its own list,
 -- so the addon, the Designer and the store gate judge code the same way.
 Formalize.Policy = {
-    version = "p1-ea0645fa3f2c8a27",
+    version = "p1-b6db5a91451dc335",
     denied_names = {
         "BNSendGameData", "BNSendWhisper", "C_ChatInfo", "ChatThrottleLib", "CreateMacro", "EditMacro",
         "GuildRoster", "InviteUnit", "RunScript", "SendAddonMessage", "SendChatMessage", "SetBinding",

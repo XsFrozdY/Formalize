@@ -125,7 +125,7 @@ function D.ResetButton(parent, key, makeButton)
         b = CreateFrame("Button", nil, parent)
         b:SetSize(46, 20)
         local fs = b:CreateFontString(nil, "OVERLAY")
-        pcall(fs.SetFont, fs, "Fonts\\FRIZQT__.TTF", 10, "")
+        pcall(S.SetFont, fs, "Fonts\\FRIZQT__.TTF", 10, "")
         fs:SetPoint("CENTER")
         fs:SetText("Reset")
     end

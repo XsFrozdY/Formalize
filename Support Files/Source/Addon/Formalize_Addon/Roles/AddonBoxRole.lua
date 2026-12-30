@@ -6,7 +6,7 @@ local X = S.Extras
 -- Formalize's own Minimap children (zoom, tracking, mail...) are left alone.
 local SKIP = { MinimapZoomIn = true, MinimapZoomOut = true, MiniMapTracking = true, MiniMapMailFrame = true,
                MinimapBackdrop = true, GameTimeFrame = true, TimeManagerClockButton = true, MiniMapWorldMapButton = true,
-               QueueStatusMinimapButton = true, MiniMapLFGFrame = true, MinimapCluster = true, MinimapZoneTextButton = true,
+               QueueStatusMinimapButton = true, QueueStatusButton = true, MiniMapLFGFrame = true, MinimapCluster = true, MinimapZoneTextButton = true,
                MinimapToggleButton = true, ExpansionLandingPageMinimapButton = true, GarrisonLandingPageMinimapButton = true,
                MiniMapBattlefieldFrame = true, MiniMapInstanceDifficulty = true, AddonCompartmentFrame = true }
 local function AddonButtons()

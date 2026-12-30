@@ -10,7 +10,7 @@ X.Define("notes", {
         box:SetPoint("BOTTOMRIGHT", -6, 6)
         box:SetMultiLine(true)
         box:SetAutoFocus(false)
-        box:SetFont("Fonts\\FRIZQT__.TTF", tonumber(e.opts.size) or 12, "")
+        S.SetFont(box, "Fonts\\FRIZQT__.TTF", tonumber(e.opts.size) or 12, "")
         box:SetTextColor(S.Render.ParseColor(e.opts.color, 1, 1, 1, 1))
         box:SetScript("OnEscapePressed", box.ClearFocus)
         e.box = box

@@ -157,7 +157,7 @@ local function Words(bar)
         words = CreateFrame("Frame", nil, UIParent)
         for i, size in ipairs({ 12, 12, 11 }) do
             local fs = words:CreateFontString(nil, "OVERLAY")
-            fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
+            S.SetFont(fs, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
             words[i] = fs
         end
         words[3]:SetTextColor(0.75, 0.78, 0.84)

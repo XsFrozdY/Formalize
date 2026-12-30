@@ -34,7 +34,7 @@ H.KINDS = {
 -- kind of Widget -> its settings
 H.WIDGETS = {
     unit = { "unitframes.tooltip", "unitframes.combatflash" },
-    party = { "group.range", "group.los" },
+    party = { "group.range", "group.los", "group.marks" },
     raid = { "raid.when" },
     threat = { "threat.show" },
 }
@@ -62,7 +62,7 @@ H.ALWAYS = { ["actionbars.activation"] = true, ["actionbars.mouseclick"] = true 
 H.SWITCHES = { ["unitframes.portraits"] = "portrait", ["unitframes.elite"] = "elite", ["castbar.icon"] = "casticon", ["xp.text"] = "text.xp",
     ["unitframes.guild"] = "text.guild" }
 -- drawn by Formalize only while the design has none of its own
-H.INSTEAD = { ["status.native"] = "status", ["fct.native"] = "floattext", ["swing.native"] = "swing", ["totem.native"] = "totems",
+H.INSTEAD = { ["status.native"] = "status", ["fct.native"] = "floattext", ["swing.native"] = "swing", ["mana.native"] = "mana", ["totem.native"] = "totems",
     ["durability.native"] = "durability", ["durability.always"] = "durability", ["craft.native"] = "profbar", ["flight.native"] = "leaveflight" }
 -- settings of drawn parts alone: without such a part they change nothing, so they aren't shown
 H.DRAWN = { ["threat.mode"] = true, ["castbar.grow"] = true, ["raid.when"] = true, ["threat.show"] = true, ["unitframes.combatflash"] = true, ["unitframes.tooltip"] = true }
@@ -98,6 +98,7 @@ function H.Has()
                             has[S.Parts.Kind(l)] = true
                             local src = tostring(l.source or "")
                             if src:match("^swing") then has.swing = true end
+                            if src == "power.mana" then has.mana = true end
                         end
                     end
                 end

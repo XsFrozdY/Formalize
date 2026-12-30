@@ -1,8 +1,7 @@
--- Formalize: no odd quest log with search fields in the map window (checklist 4.12, U1 2.15).
--- Native: works without any design. Clients whose world map carries a quest log side panel
--- (QuestMapFrame, with a search box and filter buttons) get a clean map: the panel is closed
--- when the map opens and its search / filter pieces are made invisible and unclickable. The
--- quest log itself still opens on its own (L, or the quest list). Nothing is changed in combat,
+-- Formalize: a world map without the quest log beside it, for who wants that (off unless chosen: the log and the
+-- button that opens and closes it belong to the map). Native: works without any design. Turned on, the panel
+-- (QuestMapFrame, with a search box and filter buttons) is closed when the map opens and its search / filter pieces
+-- are made invisible and unclickable. The button at the map's edge stays, so the log can still be opened. Nothing is changed in combat,
 -- and only alpha / mouse on Blizzard's own pieces (no keys written into them).
 local S = Formalize
 local M = {}
@@ -10,10 +9,10 @@ S.MapClean = M
 local C = S.Config
 
 if C then
-    C.Define("map.cleanquest", { kind = "bool", default = true, label = "World map: no quest log panel or search fields", section = "general" })
+    C.Define("map.cleanquest", { kind = "bool", default = false, label = "World map: open without the quest log", section = "general" })
 end
 
-local function On() return not C or C.Get("map.cleanquest") ~= false end
+local function On() return not C or C.Get("map.cleanquest") == true end
 
 -- the search / filter pieces inside the map's quest panel (the names differ between clients)
 function M.Pieces()
@@ -42,8 +41,6 @@ function M.Apply()
         if type(QuestMapFrame_Hide) == "function" then pcall(QuestMapFrame_Hide)
         elseif qmf.Hide then pcall(qmf.Hide, qmf) end
     end
-    local toggle = WorldMapFrame and rawget(WorldMapFrame, "SidePanelToggle")
-    if type(toggle) == "table" and toggle.SetAlpha then toggle:SetAlpha(0); if toggle.EnableMouse then pcall(toggle.EnableMouse, toggle, false) end end
     M.applied = true
     return true
 end
@@ -54,8 +51,6 @@ function M.Restore()
         o:SetAlpha(1)
         if o.EnableMouse then pcall(o.EnableMouse, o, true) end
     end
-    local toggle = WorldMapFrame and rawget(WorldMapFrame, "SidePanelToggle")
-    if type(toggle) == "table" and toggle.SetAlpha then toggle:SetAlpha(1); if toggle.EnableMouse then pcall(toggle.EnableMouse, toggle, true) end end
     M.applied = false
 end
 

@@ -188,10 +188,24 @@ void More(Gfx& g, const Node* n, const Rect& b, const std::string& role, float a
         text(L"Z", { b.l, b.t + h * 0.30, b.l + w * 0.5, b.b }, gold, Align::Center, 24);
         text(L"z", { b.l + w * 0.36, b.t + h * 0.12, b.l + w * 0.76, b.t + h * 0.72 }, gold, Align::Center, 24);
         text(L"z", { b.l + w * 0.64, b.t, b.r, b.t + h * 0.46 }, gold, Align::Center, 24);
-    } else if (role == "fps") text(L"60 fps", b, white);
-    else if (role == "status") text(L"In combat", b, Color::Rgb(0xFF5A4A, a));
-    else if (role == "ammo") text(L"200", b, white);
-    else if (role == "bagspace") text(L"14 / 80", b, white);
+    } else if (role == "fps" || role == "status" || role == "ammo" || role == "bagspace") {
+        // a small picture and the number after it, as in the game (the addon's X.Mark, Media\Icons\info_*.svg)
+        Rect rest = b;
+        if (w >= 44 && h >= 10) {
+            const double s = std::min(16.0, h - 4), x = b.l + 4, y = b.t + (h - s) / 2, u = s / 64;
+            auto box = [&](double l, double t, double r, double bt, unsigned c) { g.FillRect({ x + l * u, y + t * u, x + r * u, y + bt * u }, Color::Rgb(c, a)); };
+            auto line = [&](double x0, double y0, double x1, double y1, unsigned c, double t) { g.Line({ x + x0 * u, y + y0 * u }, { x + x1 * u, y + y1 * u }, Color::Rgb(c, a), (float)(t * u)); };
+            if (role == "fps") { box(5, 9, 59, 45, 0xC9D3E2); box(10, 14, 54, 40, 0x1E3A5C); line(14, 34, 30, 26, 0x6BE08A, 5); line(30, 26, 50, 22, 0x6BE08A, 5); box(27, 45, 37, 53, 0x8E9AAD); box(16, 53, 48, 58, 0xC9D3E2); }
+            else if (role == "status") { line(9, 8, 48, 47, 0xDCE3EC, 9); line(55, 8, 16, 47, 0xDCE3EC, 9); line(36, 52, 52, 38, 0xE0523F, 7); line(28, 52, 12, 38, 0xE0523F, 7); }
+            else if (role == "ammo") { line(10, 54, 46, 18, 0xB98A4A, 7); line(44, 20, 58, 6, 0xDCE3EC, 14); line(6, 47, 20, 45, 0xE0523F, 8); line(17, 58, 19, 45, 0xE0523F, 8); }
+            else { box(24, 5, 40, 15, 0xB4793A); box(11, 14, 53, 58, 0xB4793A); box(11, 14, 53, 32, 0xD49A55); box(20, 42, 44, 54, 0x8C5A28); box(28, 30, 36, 40, 0xF2C14E); }
+            rest.l = b.l + s + 5; rest.r = b.r - 2;
+        }
+        if (role == "fps") text(L"60 fps", rest, white);
+        else if (role == "status") text(L"Combat", rest, Color::Rgb(0xFF5A4A, a));
+        else if (role == "ammo") text(L"200", rest, white);
+        else text(L"14/80", rest, white);
+    }
     else if (role == "gold" || role == "bagmoney") text(L"128g 45s 12c", b, gold);
     else if (role == "bagcurrency") text(L"Honor 1240   Marks 20", b, soft);
     else if (role == "bagsearch") text(L"Search", { b.l + 6, b.t, b.r, b.b }, soft, Align::Left);

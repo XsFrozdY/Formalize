@@ -556,7 +556,8 @@ void MakeParts(Design& d, Files& files) {
             if (l.role == Role::Text || l.shapes.empty() || l.blank) continue;
             if (!l.maskFile.empty()) {   // portraits: the circle-square / squircle mask, made from the outline
                 l.maskFile = base + L"_mask.tga";
-                files.binary.push_back({l.maskFile, MaskTga(l)});
+                const bool map = l.mapShape == L"rounded" || l.mapShape == L"custom";   // (a map is large: a coarse edge shows)
+                files.binary.push_back({l.maskFile, MaskTga(l, map ? 256 : 64)});
             }
             if (l.role == Role::Bar) {
                 if (l.segments > 0) { l.marksSvg = base + L"-t.svg"; files.list.push_back({l.marksSvg, MarksSvg(l)}); }

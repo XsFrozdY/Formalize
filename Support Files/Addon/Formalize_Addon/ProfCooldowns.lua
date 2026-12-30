@@ -80,7 +80,7 @@ end
 function P.Refresh()
     local seen = {}
     for id, key in pairs(P.SPELLS) do
-        if not seen[key] and (Call(IsPlayerSpell, id) or Call(IsSpellKnown, id)) then
+        if not seen[key] and (Call(S.Api("IsPlayerSpell"), id) or Call(S.Api("IsSpellKnown"), id)) then
             local left = P.SpellLeft(id)
             if left > 0 then seen[key] = true end
             P.Save(key, left)

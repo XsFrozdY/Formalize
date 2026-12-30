@@ -21,7 +21,7 @@ local function Place(mapID, x, y, note)
         return
     end
     if not mapID then
-        mapID = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        mapID = S.PlayerMap()
         if not mapID then Say("Your map could not be found here; give its ID: /way #<map ID> X Y.") return end
     end
     if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(mapID) then

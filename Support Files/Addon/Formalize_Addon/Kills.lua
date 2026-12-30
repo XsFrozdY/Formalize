@@ -6,8 +6,9 @@ local B = S.Bindings
 local f = CreateFrame("Frame")
 S.CombatLog(f)   -- (not on clients that refuse it to addons)
 f:SetScript("OnEvent", function()
-    if not CombatLogGetCurrentEventInfo then return end
-    local ok, _, sub, _, sourceGUID, _, sourceFlags, _, destGUID = pcall(CombatLogGetCurrentEventInfo)
+    local read = S.Api("CombatLogGetCurrentEventInfo")
+    if not read then return end
+    local ok, _, sub, _, sourceGUID, _, sourceFlags, _, destGUID = pcall(read)
     if not ok or sub ~= "PARTY_KILL" then return end
     pcall(B.CountKill, sourceGUID, destGUID, sourceFlags)
 end)

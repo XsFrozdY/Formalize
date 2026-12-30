@@ -84,21 +84,21 @@ local function Call(fn, ...) if type(fn) == "function" then local ok, a, b, c = 
 
 -- rank number of a spell id ("Rank 3" -> 3), nil if it has none
 function R.Rank(id)
-    local sub = Call(GetSpellSubtext, id)
-    if type(sub) ~= "string" and GetSpellInfo then sub = select(2, Call(GetSpellInfo, id)) end
+    local sub = Call(S.Api("GetSpellSubtext"), id)
+    if type(sub) ~= "string" then sub = select(2, Call(S.Api("GetSpellInfo"), id)) end
     return type(sub) == "string" and tonumber(sub:match("(%d+)")) or nil
 end
 
 -- the action slots holding a lower rank of the spell `id`: { {slot, oldId, oldRank}, ... }
 function R.Lower(id)
-    local name = Call(GetSpellInfo, id)
+    local name = Call(S.Api("GetSpellInfo"), id)
     local rank = R.Rank(id)
     local out = {}
     if not name or not rank then return out end
     for slot = 1, 180 do
         local kind, sid = Call(GetActionInfo, slot)
         if kind == "spell" and sid and sid ~= id then
-            local n = Call(GetSpellInfo, sid)
+            local n = Call(S.Api("GetSpellInfo"), sid)
             local r = n == name and R.Rank(sid)
             if r and r < rank then out[#out + 1] = { slot, sid, r } end
         end
@@ -110,7 +110,7 @@ local pendingSwap
 function R.Swap(id, list)
     if InCombatLockdown and InCombatLockdown() then pendingSwap = { id, list } return false end
     for _, e in ipairs(list) do
-        if Call(PickupSpell, id) ~= false then Call(PlaceAction, e[1]) end
+        if Call(S.Api("PickupSpell"), id) ~= false then Call(PlaceAction, e[1]) end
         Call(ClearCursor)
     end
     return true
@@ -128,10 +128,11 @@ function R.Learned(id)
 end
 
 local ev = CreateFrame("Frame")
-pcall(ev.RegisterEvent, ev, "LEARNED_SPELL_IN_TAB")
+local LEARNED = { LEARNED_SPELL_IN_TAB = true, LEARNED_SPELL_IN_SKILL_LINE = true }   -- (its older and its newer name)
+for e in pairs(LEARNED) do pcall(ev.RegisterEvent, ev, e) end
 pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
 ev:SetScript("OnEvent", function(_, e, a1)
-    if e == "LEARNED_SPELL_IN_TAB" then pcall(R.Learned, a1)
+    if LEARNED[e] then pcall(R.Learned, a1)
     elseif e == "PLAYER_REGEN_ENABLED" and pendingSwap then
         local p = pendingSwap
         pendingSwap = nil

@@ -3,8 +3,57 @@ local S = Formalize
 local R = S.Render
 local Label, MakeVector = R.Label, R.MakeVector
 
+-- The cut-outs of the map, by the number of their file. (A name finds only files under Interface\; the round one lies
+-- somewhere else, and a cut-out the game doesn't find hides everything: the land, the arrow and the group's dots.)
+local ROUND, FULL = 186178, 130937
+
 -- "minimap": moves the game's Minimap into the layer's box.
 local minimapHome
+-- The parts of the game's own corner that take the mouse. The corner is only made see-through, and neither that nor its
+-- own mouse setting reaches them: they would stay behind as places on the screen that answer to a click.
+local function CornerParts()
+    local c = rawget(_G, "MinimapCluster")
+    if type(c) ~= "table" then return {} end
+    local function At(t, k) return type(t) == "table" and rawget(t, k) or false end
+    local tracking, ind = At(c, "Tracking"), At(c, "IndicatorFrame")
+    local list = {}
+    for _, f in ipairs({ c, At(c, "ZoneTextButton"), tracking, At(tracking, "Button"), At(ind, "MailFrame"),
+        At(ind, "CraftingOrderFrame") }) do
+        if f then list[#list + 1] = f end
+    end
+    return list
+end
+local cornerMouse
+local function CornerMouse(off)
+    if off then
+        cornerMouse = cornerMouse or {}
+        for _, f in ipairs(CornerParts()) do
+            if cornerMouse[f] == nil then
+                local ok, on = pcall(f.IsMouseEnabled, f)
+                cornerMouse[f] = not ok or on ~= false
+            end
+            pcall(f.EnableMouse, f, false)
+        end
+    elseif cornerMouse then
+        for f, on in pairs(cornerMouse) do pcall(f.EnableMouse, f, on) end
+        cornerMouse = nil
+    end
+    -- the box Edit Mode draws round that corner stays visible when the corner itself is see-through
+    local c = rawget(_G, "MinimapCluster")
+    local sel = type(c) == "table" and rawget(c, "Selection")
+    if sel then
+        pcall(sel.SetAlpha, sel, off and 0 or 1)
+        pcall(sel.EnableMouse, sel, not off)
+    end
+end
+
+-- The game's own key for showing and hiding the minimap: what it chose stays, whatever is placed again after it.
+if type(rawget(_G, "ToggleMinimap")) == "function" and hooksecurefunc then
+    hooksecurefunc("ToggleMinimap", function()
+        if R.minimapOwner and Minimap then R.minimapKeyHidden = not Minimap:IsShown() or nil end
+    end)
+end
+
 function R.PlaceMinimap(lf, l, layout)
     local mm = Minimap
     if not mm or not lf then return end
@@ -23,30 +72,40 @@ function R.PlaceMinimap(lf, l, layout)
         mm:SetFrameStrata(lf:GetFrameStrata())
         mm:SetScale(1)
         mm:SetAlpha(1)
-        mm:Show()
+        if R.minimapKeyHidden then mm:Hide() else mm:Show() end
         mm:ClearAllPoints()
         mm:SetPoint("CENTER", lf, "CENTER")
         mm:SetSize(size, size)
         mm:SetFrameLevel(lf:GetFrameLevel() + 2)
         if mm.SetMaskTexture then
             if l.shape == "circle" then
-                mm:SetMaskTexture("Textures\\MinimapMask")
+                mm:SetMaskTexture(ROUND)
             elseif (l.shape == "rounded" or l.shape == "custom") and l.mask and S.Style and S.Style.AssetPath then
                 mm:SetMaskTexture(S.Style.AssetPath(layout, l.mask))   -- the design's own outline
             else
-                mm:SetMaskTexture("Interface\\ChatFrame\\ChatFrameBackground")
+                mm:SetMaskTexture(FULL)
             end
         end
+        -- the land slides away from under the frame when that reaches over the screen's edge
+        if mm.SetClampedToScreen then mm:SetClampedToScreen(true) end
+        -- the shaded rings round quest and dig areas are cut round: they would stand over a map of another shape
+        if l.shape ~= "circle" then
+            for _, n in ipairs({ "SetArchBlobRingScalar", "SetQuestBlobRingScalar", "SetTaskBlobRingScalar" }) do if mm[n] then pcall(mm[n], mm, 0) end end
+        end
     end)
-    for _, n in ipairs({ "MinimapBorder", "MinimapBorderTop", "MinimapCompassTexture", "MinimapBackdrop" }) do
+    -- (the frame MinimapBackdrop stays: other addons read the way the player looks from the compass in it)
+    for _, n in ipairs({ "MinimapBorder", "MinimapBorderTop", "MinimapCompassTexture", "MinimapNorthTag" }) do
         local t = _G[n]
         if t and t.Hide then pcall(t.Hide, t) end
     end
+    -- (a map that turns has a ring under the compass; the game shows it again at every change, so it is made see-through)
+    local under = rawget(_G, "MinimapCompassTextureUnderlay")
+    if under and under.SetAlpha then pcall(under.SetAlpha, under, 0) end
     -- the game's own corner of the map (its ring, title and buttons) would show beside or under the design's
     local cluster = _G.MinimapCluster
     if type(cluster) == "table" and cluster ~= mm:GetParent() and cluster.SetAlpha then
         pcall(cluster.SetAlpha, cluster, 0)
-        if cluster.EnableMouse then pcall(cluster.EnableMouse, cluster, false) end
+        CornerMouse(true)
         R.minimapCluster = true
     end
     -- other addons set their buttons round the map by its shape
@@ -63,7 +122,7 @@ function R.KeepMinimap()
     local mm, lf, look = Minimap, R.minimapOwner, R.minimapLook
     if not mm or not lf or not look or not lf:IsVisible() then return false end
     local ok, w = pcall(mm.GetWidth, mm)
-    if mm:GetParent() == lf and mm:IsShown() and mm:GetFrameStrata() == lf:GetFrameStrata() and mm:GetFrameLevel() > lf:GetFrameLevel()
+    if mm:GetParent() == lf and (R.minimapKeyHidden or mm:IsShown()) and mm:GetFrameStrata() == lf:GetFrameStrata() and mm:GetFrameLevel() > lf:GetFrameLevel()
         and ok and math.abs((tonumber(w) or 0) - look[3]) < 1 then return false end
     if InCombatLockdown() and mm.IsProtected and mm:IsProtected() then return false end
     R.PlaceMinimap(lf, look[1], look[2])
@@ -89,15 +148,18 @@ function R.RestoreMinimap()
         mm:SetSize(home.w, home.h)
         mm:SetFrameStrata(home.strata)
         mm:SetFrameLevel(home.level)
-        if mm.SetMaskTexture then mm:SetMaskTexture("Textures\\MinimapMask") end
+        if mm.SetMaskTexture then mm:SetMaskTexture(ROUND) end
+        if mm.SetClampedToScreen then mm:SetClampedToScreen(false) end
     end)
     if R.minimapCluster then
         R.minimapCluster = nil
         pcall(MinimapCluster.SetAlpha, MinimapCluster, 1)
-        if MinimapCluster.EnableMouse then pcall(MinimapCluster.EnableMouse, MinimapCluster, true) end
+        CornerMouse(false)
     end
+    local under = rawget(_G, "MinimapCompassTextureUnderlay")
+    if under and under.SetAlpha then pcall(under.SetAlpha, under, 1) end
     R.minimapLook = nil
-    for _, n in ipairs({ "MinimapBorder", "MinimapBorderTop", "MinimapCompassTexture", "MinimapBackdrop" }) do
+    for _, n in ipairs({ "MinimapBorder", "MinimapBorderTop", "MinimapCompassTexture" }) do
         local t = _G[n]
         if t and t.Show then pcall(t.Show, t) end
     end
@@ -119,6 +181,9 @@ local function BuildMinimap(lf, layout, l, preview)
         fs:SetPoint("CENTER")
         return
     end
+    -- in the design of the world map's window this box only shows where the big map goes: there is one minimap
+    local f = lf:GetParent()
+    if f and (f.FormalizeSkin or (type(f.FormalizeDef) == "table" and type(f.FormalizeDef.skin) == "table")) then return end
     lf.FormalizeMinimap = l
     lf.FormalizeMinimapLayout = layout   -- (its mask picture is one of the layout's parts)
 end

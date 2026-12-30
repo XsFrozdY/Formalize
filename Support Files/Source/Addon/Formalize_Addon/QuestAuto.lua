@@ -45,6 +45,7 @@ end
 
 function Q.OnProgress()
     if not Q.Active() then return end
+    if (tonumber(Call(GetQuestMoneyToGet)) or 0) > 0 then return nil end   -- handing it in costs money: you decide
     if Call(IsQuestCompletable) then Call(CompleteQuest) return "completed" end
 end
 

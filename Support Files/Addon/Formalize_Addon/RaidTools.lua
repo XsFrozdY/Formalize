@@ -37,8 +37,8 @@ function T.Roles()
     end
     for _, u in ipairs(units) do
         if Call(UnitExists, u) then
-            local r = Call(UnitGroupRolesAssigned, u) or "NONE"
-            if type(r) ~= "string" or not out[r] then r = "NONE" end
+            local r = Call(UnitGroupRolesAssigned, u)
+            if type(r) ~= "string" or S.Bindings.IsSecret(r) or not out[r] then r = "NONE" end
             out[r] = out[r] + 1
         end
     end
@@ -51,7 +51,7 @@ end
 
 function T.ReadyCheck()
     if not T.CanLead() then S.Print("Only the group leader or an assistant can start a ready check.") return false end
-    Call(DoReadyCheck)
+    Call(S.Api("DoReadyCheck"))
     return true
 end
 function T.RoleCheck()
@@ -62,25 +62,31 @@ function T.RoleCheck()
     return true
 end
 
--- Target markers 1-8 (star ... skull); 0 clears.
-function T.Mark(i)
-    if not Call(UnitExists, "target") then S.Print("You have no target to mark.") return false end
-    Call(SetRaidTarget, "target", i or 0)
-    return true
+-- Makes a secure button put a marker (1-8, star ... skull) on your target, its right button takes it off; no number: it only
+-- takes it off. (The game refuses SetRaidTarget from an addon's own code, its own button may do it, fights included.)
+function T.MarkButton(b, i)
+    if b.RegisterForClicks then b:RegisterForClicks("AnyUp", "AnyDown") end
+    b:SetAttribute("type", "raidtarget")
+    b:SetAttribute("unit", "target")
+    b:SetAttribute("marker", i or 1)
+    b:SetAttribute("action1", i and "set" or "clear")
+    b:SetAttribute("action2", "clear")
 end
 
 -------------------------------------------------------------------- pull timer
 T.pull = nil   -- { ends = time, said = { [n] = true } }
 local function Now() return (GetTime and GetTime()) or 0 end
 local function Say(text)
-    if T.InGroup() then Call(SendChatMessage, text, Channel()) else S.Print(text) end
+    if T.InGroup() then S.Say(text, Channel()) else S.Print(text) end
 end
 
 function T.Pull(sec)
     sec = math.floor(tonumber(sec) or 10)
     if T.InGroup() and not T.CanLead() then S.Print("Only the group leader or an assistant can start a pull timer.") return false end
-    -- the boss-mod messages, so their bars count down too
-    if T.InGroup() and C_ChatInfo and C_ChatInfo.SendAddonMessage then
+    -- the boss mod the player runs tells the others itself; without one its messages are sent, so their bars count down too
+    local mod = type(SlashCmdList) == "table" and (rawget(SlashCmdList, "BIGWIGSPULL") or rawget(SlashCmdList, "DEADLYBOSSMODSPULL"))
+    if mod then Call(mod, tostring(sec))
+    elseif T.InGroup() and C_ChatInfo and C_ChatInfo.SendAddonMessage then
         Call(C_ChatInfo.SendAddonMessage, "D5", ("%s\t1\tPT\t%d\t-1"):format(Call(UnitName, "player") or "", sec), Channel())
         Call(C_ChatInfo.SendAddonMessage, "BigWigs", "P^Pull^" .. sec, Channel())
     end
@@ -146,9 +152,44 @@ function T.MakeWorldButtons(f)
     c.text:SetPoint("CENTER")
     c.text:SetText("Clear all")
     f.worldClear = c
+    f.marks = {}
+    for i = 1, 8 do
+        local okM, b = pcall(CreateFrame, "Button", "FormalizeTargetMarker" .. i, f, "SecureActionButtonTemplate")
+        if not okM or not b then b = CreateFrame("Button", nil, f) end
+        b:SetSize(24, 24)
+        b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 28, -96)
+        local t = b:CreateTexture(nil, "ARTWORK")
+        t:SetAllPoints(b)
+        t:SetTexture(MARK_TEX .. i)
+        T.MarkButton(b, i)
+        f.marks[i] = b
+    end
+    -- With secure buttons in it, only a secure click may close the window in a fight: one lies over its close button.
+    local okC, x = pcall(CreateFrame, "Button", nil, f, "SecureHandlerClickTemplate")
+    if okC and x then
+        x:SetAllPoints(f.close)
+        x:SetFrameLevel(f.close:GetFrameLevel() + 2)
+        if x.RegisterForClicks then x:RegisterForClicks("AnyUp") end
+        if x.SetFrameRef then x:SetFrameRef("win", f) end
+        x:SetAttribute("_onclick", [[ local w = self:GetFrameRef("win") if w then w:Hide() end ]])
+        f.secureClose = x
+    end
+end
+
+-- Escape closes the window outside fights only (the game would refuse it there, with a message).
+local function Escape(on)
+    if type(UISpecialFrames) ~= "table" then return end
+    for i = #UISpecialFrames, 1, -1 do if UISpecialFrames[i] == "FormalizeRaidTools" then table.remove(UISpecialFrames, i) end end
+    if on then table.insert(UISpecialFrames, "FormalizeRaidTools") end
 end
 
 function T.Open()
+    if InCombatLockdown and InCombatLockdown() then
+        if T.window and T.window:IsShown() then return T.window end
+        S.Print("The group tools open when the fight is over.")
+        S.AfterCombat(function() T.Open() end)
+        return
+    end
     if not T.window then
         local UI = S.Designs and S.Designs.UI
         if not UI then return end
@@ -161,18 +202,7 @@ function T.Open()
         f.pullB:SetPoint("LEFT", f.role, "RIGHT", 6, 0)
         f.roles = UI.Text(f, 12)
         f.roles:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -74)
-        f.marks = {}
-        for i = 1, 8 do
-            local b = CreateFrame("Button", nil, f)
-            b:SetSize(24, 24)
-            b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 28, -96)
-            if b.RegisterForClicks then b:RegisterForClicks("AnyUp") end
-            local t = b:CreateTexture(nil, "ARTWORK")
-            t:SetAllPoints(b)
-            t:SetTexture(MARK_TEX .. i)
-            b:SetScript("OnClick", function(_, button) T.Mark(button == "RightButton" and 0 or i) end)
-            f.marks[i] = b
-        end
+        f:SetScript("OnDragStart", function(self) if not (InCombatLockdown and InCombatLockdown()) then self:StartMoving() end end)
         f.worldLabel = UI.Text(f, 11)
         f.worldLabel:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -122)
         f.worldLabel:SetText("World markers (right-click clears one)")
@@ -181,20 +211,20 @@ function T.Open()
         T.window = f
     end
     local f = T.window
-    if not f.world then T.MakeWorldButtons(f) end
     f.roles:SetText(T.InGroup() and T.RolesText() or "Not in a group")
     f:Show()
     return f
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, e) end
-ev:SetScript("OnEvent", function(_, e)
+for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+function T.Event(e)
     local f = T.window
     if not f then return end
-    if e == "PLAYER_REGEN_ENABLED" then if not f.world then T.MakeWorldButtons(f) end return end
+    if e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then Escape(e == "PLAYER_REGEN_ENABLED") return end
     f.roles:SetText(T.InGroup() and T.RolesText() or "Not in a group")
-end)
+end
+ev:SetScript("OnEvent", function(_, e) T.Event(e) end)
 ev:SetScript("OnUpdate", function() if T.pull then pcall(T.TickPull) end end)
 
 if S.AddCommand then

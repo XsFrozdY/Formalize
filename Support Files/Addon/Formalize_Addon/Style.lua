@@ -118,9 +118,9 @@ function Y.StyleText(fs, kit, which, size)
         local path = Y.FontPath(kit)
         size = size or cur or 12
         if path then
-            if not fs:SetFont(path, size, flags or "") and file then fs:SetFont(file, size, flags or "") end
+            if not S.SetFont(fs, path, size, flags or "") and file then S.SetFont(fs, file, size, flags or "") end
         elseif size ~= cur and file then
-            fs:SetFont(file, size, flags or "")
+            S.SetFont(fs, file, size, flags or "")
         end
         if which then fs:SetTextColor(Y.Color(kit, which)) end
     end)
@@ -408,7 +408,7 @@ function Y.Glyph(host, kind, r, g, b, a, sizeFrac)
     local function place()
         local w, h = host:GetWidth() or 0, host:GetHeight() or 0
         if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then w, h = 16, 16 end
-        local s = math.max(4, math.min(w, h) * (sizeFrac or 0.5))
+        local s = math.max(4, math.min(16, math.min(w, h) * (sizeFrac or 0.5)))   -- (a sign, never a picture)
         holder:SetSize(s, s)
         for i, t in ipairs(list) do
             local q = spec[i]
@@ -417,7 +417,7 @@ function Y.Glyph(host, kind, r, g, b, a, sizeFrac)
             t:SetEndPoint("CENTER", holder, q[3] * s, q[4] * s)
         end
         if fs then
-            fs:SetFont(DEFAULT_FONT, math.max(8, s), "OUTLINE")
+            S.SetFont(fs, DEFAULT_FONT, math.max(8, s), "OUTLINE")
             fs:SetText(({ down = "v", up = "^", left = "<", right = ">", close = "x", plus = "+", minus = "-" })[kind] or "v")
             fs:SetTextColor(r, g, b, a or 1)
         end
@@ -699,8 +699,10 @@ end
 
 -- Hides every art of a scope and gives the Blizzard regions stripped in that scope their alpha
 -- back (the design was turned off). The next Apply / StripBlizzard in the scope turns it on again.
+local EndSlots
 function Y.Release(scope)
     released[scope] = true
+    EndSlots(scope)
     for art, info in pairs(artInfo) do
         if info.scope == scope then pcall(art.Hide, art) end
     end
@@ -760,7 +762,24 @@ function Y.IsIcon(r)
     return false
 end
 
-local function HookAlpha(o)
+-- The game's chat frames get no hooks of ours: a hook's body runs inside the game's own chat code (a whisper window being
+-- opened, a message being sent) and marks the rest of it as an addon's. Chat.lua looks after them itself (Y.Again).
+local QUIET = { chat = true }
+-- Lists of the game that must run without anything of ours inside (friends: a whisper to a Battle.net friend fails after
+-- a hook of an addon ran there). What is in one gets no hooks: it is painted again each time the game fills it.
+local quiet = setmetatable({}, weak)
+function Y.Quiet(o) if type(o) == "table" then quiet[o] = true end end
+function Y.IsQuiet(o)
+    for _ = 1, 10 do
+        if type(o) ~= "table" then return false end
+        if quiet[o] then return true end
+        local ok, up = pcall(function() return o:GetParent() end)
+        o = ok and up or nil
+    end
+    return false
+end
+local function HookAlpha(o, scope)
+    if QUIET[scope] or Y.IsQuiet(o) then return end
     if alphaHooked[o] or not hooksecurefunc or not o.SetAlpha then return end
     alphaHooked[o] = true
     pcall(hooksecurefunc, o, "SetAlpha", function(self, a)
@@ -777,8 +796,18 @@ function Y.StripRegion(o, scope)
         local ok, a = pcall(function() return o:GetAlpha() end)
         stripped[o] = { alpha = ok and a or 1, scope = scope }
     end
-    HookAlpha(o)
+    HookAlpha(o, scope)
     pcall(o.SetAlpha, o, 0)
+end
+
+-- What the game has faded in again of a scope goes back to alpha 0.
+function Y.Again(scope)
+    for o, s in pairs(stripped) do
+        if s.scope == scope then
+            local ok, a = pcall(o.GetAlpha, o)
+            if not ok or (issecretvalue and issecretvalue(a)) or a ~= 0 then pcall(o.SetAlpha, o, 0) end
+        end
+    end
 end
 
 function Y.IsStripped(o) return stripped[o] ~= nil end
@@ -908,7 +937,7 @@ function Y.StripBlizzard(frame, opts)
     if not ScopeOn(opts.scope or "own") then return end
     stripOpts[frame] = opts
     pcall(DoStrip, frame, opts)
-    if not showHooked[frame] and frame.HookScript and not IsRegion(frame) then
+    if not QUIET[opts.scope] and not showHooked[frame] and frame.HookScript and not IsRegion(frame) then
         showHooked[frame] = true
         pcall(frame.HookScript, frame, "OnShow", function(self)
             local o = stripOpts[self]
@@ -939,17 +968,28 @@ local function Size(f)
     return w or 0, h or 0
 end
 
+-- What happens as the mouse comes and goes. A frame the mouse clicked through before still is: watching the mouse alone
+-- would make it swallow every click on what lies under it.
+function Y.OnHover(f, enter, leave)
+    local ok, clicks = pcall(function() return f:IsMouseClickEnabled() end)
+    if enter then pcall(f.HookScript, f, "OnEnter", enter) end
+    if leave then pcall(f.HookScript, f, "OnLeave", leave) end
+    if ok and clicks == false then
+        local okp, prot = pcall(f.IsProtected, f)
+        if not (InCombatLockdown() and okp and prot) then pcall(f.SetMouseClickEnabled, f, false) end
+    end
+end
+
 -- Hover / press / disabled feedback on a skinned control (installed once).
 local function Feedback(w, bgPart, hoverPart)
     if hooked[w] then return end
     hooked[w] = true
     local function art(part) return part and Y.Art(w, part) or nil end
     local function on(self) local s = skinned[self]; return s and ScopeOn(s.scope) end
-    pcall(w.HookScript, w, "OnEnter", function(self)
+    Y.OnHover(w, function(self)
         local h = art(hoverPart)
         if h and on(self) and (not self.IsEnabled or self:IsEnabled()) then h:Show() end
-    end)
-    pcall(w.HookScript, w, "OnLeave", function()
+    end, function()
         local h = art(hoverPart)
         if h then h:Hide() end
     end)
@@ -1140,6 +1180,96 @@ function Y.PlaceSlotIcon(icon, button, kit, opts)
     return st.masked and st.mask or nil
 end
 
+-- The worth of the item in a slot: the game says it with a rounded ring. The ring is out of sight; its colour goes on a
+-- plain edge round our slot's icon, and follows every change the game makes to it.
+local qualities = setmetatable({}, weak)   -- button -> { ring, edge }
+local RING_ATLAS = { green = { 0.12, 1, 0 }, blue = { 0, 0.44, 0.87 }, purple = { 0.64, 0.21, 0.93 }, orange = { 1, 0.5, 0 },
+    artifact = { 0.9, 0.8, 0.5 }, account = { 0, 0.8, 1 } }
+local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+function Y.RingColor(ring)
+    local ok, on = pcall(ring.IsShown, ring)
+    if not ok or Secret(on) or not on then return nil end
+    local ok2, r, g, b = pcall(ring.GetVertexColor, ring)
+    if ok2 and not Secret(r) and type(r) == "number" and type(g) == "number" and type(b) == "number"
+        and math.max(r, g, b) - math.min(r, g, b) > 0.1 then return r, g, b end
+    local ok3, a = pcall(function() return ring:GetAtlas() end)
+    if ok3 and not Secret(a) and type(a) == "string" then
+        for word, c in pairs(RING_ATLAS) do if a:lower():find(word, 1, true) then return c[1], c[2], c[3] end end
+    end
+    return nil
+end
+local function PaintQuality(b)
+    local q, s = qualities[b], skinned[b]
+    if not q then return end
+    local r, g, bl
+    if s and ScopeOn(s.scope) then r, g, bl = Y.RingColor(q.ring) end
+    for _, t in ipairs(q.edge) do
+        if r then t:SetColorTexture(r, g, bl, 0.95) t:Show() else t:Hide() end
+    end
+end
+function Y.QualityOf(b) return qualities[b] end
+local function Quality(b, icon, scope)
+    local ring = rawget(b, "IconBorder")
+    if type(ring) ~= "table" or not ring.GetVertexColor then return end
+    Y.StripRegion(ring, scope)
+    if not qualities[b] then
+        local edge = {}
+        for i = 1, 4 do edge[i] = b:CreateTexture(nil, "OVERLAY", nil, -1) own[edge[i]] = true end
+        qualities[b] = { ring = ring, edge = edge }
+        for _, m in ipairs({ "SetVertexColor", "SetAtlas", "SetTexture", "Show", "Hide", "SetShown" }) do
+            if hooksecurefunc and type(ring[m]) == "function" then pcall(hooksecurefunc, ring, m, function() PaintQuality(b) end) end
+        end
+    end
+    local at, e = icon or b, qualities[b].edge
+    for i, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        e[i]:ClearAllPoints()
+        e[i]:SetPoint(p[1], at, p[1], 0, 0)
+        e[i]:SetPoint(p[2], at, p[2], 0, 0)
+        if i < 3 then e[i]:SetHeight(2) else e[i]:SetWidth(2) end
+    end
+    PaintQuality(b)
+end
+
+-- The icon of a slot of the game that fills its button: into our slot, square, without the game's rounded mask.
+local slotHomes = setmetatable({}, weak)   -- button -> { icon, points, coords, masks, scope }
+local function FillSlot(b, icon, kit, scope)
+    local w, h = Size(b)
+    local iw, ih = Size(icon)
+    if w < 8 or h < 8 or math.abs(w - h) > w * 0.15 or iw < w * 0.8 or ih < h * 0.8 or iw > w * 1.3 then return end
+    if not slotHomes[b] then
+        local home = { icon = icon, scope = scope, points = {}, masks = {} }
+        for i = 1, icon:GetNumPoints() or 0 do home.points[i] = { icon:GetPoint(i) } end
+        home.coords = { icon:GetTexCoord() }
+        slotHomes[b] = home
+    end
+    local home = slotHomes[b]
+    home.scope = scope
+    for _, k in ipairs({ "Mask", "IconMask" }) do
+        local m = rawget(b, k)
+        if type(m) == "table" and icon.RemoveMaskTexture and not home.masks[m] then
+            if pcall(icon.RemoveMaskTexture, icon, m) then home.masks[m] = true end
+        end
+    end
+    Y.PlaceSlotIcon(icon, b, kit)
+end
+EndSlots = function(scope)
+    for b in pairs(qualities) do PaintQuality(b) end
+    for b, home in pairs(slotHomes) do
+        if home.scope == scope then
+            slotHomes[b] = nil
+            slotIcons[home.icon] = nil
+            pcall(function()
+                if home.points[1] then
+                    home.icon:ClearAllPoints()
+                    for _, p in ipairs(home.points) do home.icon:SetPoint(unpack(p)) end
+                end
+                if home.coords[1] then home.icon:SetTexCoord(unpack(home.coords)) end
+                for m in pairs(home.masks) do home.icon:AddMaskTexture(m) end
+            end)
+        end
+    end
+end
+
 -- An item / spell / bag button: kit `slot` behind the icon and `slot.border` (when the kit has
 -- one) as an outline under the icon too, so it never covers it. The icon, count and cooldown stay.
 function Y.SkinSlot(b, kit, opts)
@@ -1147,16 +1277,25 @@ function Y.SkinSlot(b, kit, opts)
     opts = opts or {}
     Mark(b, "slot", kit, opts)
     local keep = {}
+    local icon
     for _, k in ipairs({ "icon", "Icon", "IconTexture", "IconBorder", "IconOverlay", "searchOverlay", "Count" }) do
-        if type(b[k]) == "table" then keep[#keep + 1] = b[k] end
+        if type(b[k]) == "table" then
+            keep[#keep + 1] = b[k]
+            if not icon and k:lower():find("^icon$") or k == "IconTexture" and not icon then icon = b[k] end
+        end
     end
     local name = b.GetName and b:GetName()
     if name then
         for _, s in ipairs({ "IconTexture", "Icon", "IconQuestTexture", "Count" }) do
-            if type(_G[name .. s]) == "table" then keep[#keep + 1] = _G[name .. s] end
+            if type(_G[name .. s]) == "table" then
+                keep[#keep + 1] = _G[name .. s]
+                if not icon and s ~= "Count" then icon = _G[name .. s] end
+            end
         end
     end
     Y.StripBlizzard(b, { widget = true, scope = opts.scope, keep = keep, regions = false })
+    if icon and icon.SetTexCoord then pcall(FillSlot, b, icon, kit, opts.scope) end
+    pcall(Quality, b, icon, opts.scope)
     Y.Apply(b, "slot", kit, { scope = opts.scope, levelOffset = -2 })
     if type(kit) == "table" and kit.parts and kit.parts["slot.border"] then
         Y.Apply(b, "slot.border", kit, { scope = opts.scope, levelOffset = -1 })
@@ -1170,10 +1309,11 @@ function Y.SkinSlot(b, kit, opts)
     end
 end
 
--- Is a check button ticked?
+-- Is a check button ticked? (secret: true and the value, for the game to show)
 local function Checked(cb)
     if cb.GetChecked then
         local ok, c = pcall(cb.GetChecked, cb)
+        if ok and issecretvalue and issecretvalue(c) then return true, c end
         if ok then return c == true or c == 1 end
     end
     return false
@@ -1203,11 +1343,49 @@ function Y.SkinCheckButton(cb, kit, opts)
         local function update(self)
             local t = Y.Art(self, "checkbox.tick")
             local s = skinned[self]
-            if t then t:SetShown(Checked(self) and s ~= nil and ScopeOn(s.scope)) end
+            if not t then return end
+            local on, secret = Checked(self)
+            t:SetShown(on and s ~= nil and ScopeOn(s.scope))
+            if type(secret) ~= "nil" then
+                -- (the game applies a secret yes or no to frames only: a picture would stay empty)
+                local host = t.fzHost
+                if not host and t.GetObjectType and t:GetObjectType() == "Texture" and t.SetParent then
+                    host = CreateFrame("Frame", nil, self)
+                    host:SetAllPoints(self)
+                    t.fzHost = host
+                    pcall(t.SetParent, t, host)
+                end
+                host = host or t
+                if host.SetAlphaFromBoolean then host:SetAlphaFromBoolean(secret, 1, 0) else t:Hide() end
+                t.fzSecret = true
+            elseif t.fzSecret then t.fzSecret = nil (t.fzHost or t):SetAlpha(1) end
+        end
+        -- (a group of which only some are picked: the game changes the picture of its tick; ours is half as strong)
+        if hooksecurefunc and type(cb.SetCheckedTexture) == "function" then
+            pcall(hooksecurefunc, cb, "SetCheckedTexture", function(self, tex)
+                local t, s = Y.Art(self, "checkbox.tick"), skinned[self]
+                if t then t:SetAlpha(type(tex) == "string" and tex:find("MultiCheck", 1, true) and 0.45 or 1) end
+                if s and ScopeOn(s.scope) and self.GetCheckedTexture then
+                    local ok, own2 = pcall(self.GetCheckedTexture, self)
+                    if ok and type(own2) == "table" then Y.StripRegion(own2, s.scope) end
+                end
+            end)
         end
         if hooksecurefunc then pcall(hooksecurefunc, cb, "SetChecked", update) end
         pcall(cb.HookScript, cb, "OnClick", update)
         pcall(cb.HookScript, cb, "OnShow", update)
+        local box = Y.Art(cb, "checkbox")
+        if box then
+            local wait = 0
+            box:SetScript("OnUpdate", function(_, dt)
+                wait = wait + (dt or 0)
+                if wait < 0.05 then return end
+                wait = 0
+                local t = Y.Art(cb, "checkbox.tick")
+                local on, secret = Checked(cb)
+                if t and (t:IsShown() ~= on or type(secret) ~= "nil") then update(cb) end
+            end)
+        end
         pcall(cb.HookScript, cb, "OnEnable", function(self)
             local b = Y.Art(self, "checkbox"); if b then b:SetAlpha(1) end
         end)
@@ -1340,8 +1518,14 @@ function Y.SkinSlider(widget, kit, opts)
 end
 
 -- Is a tab the selected one? (modern TabSystem / PanelTabButton / chat tabs / old PanelTemplates)
+-- Y.TabState[tab] = function(tab) -> true / false (nil: ask the tab): windows that keep the page open somewhere of their own.
+Y.TabState = setmetatable({}, { __mode = "k" })
 function Y.TabSelected(tab)
     if type(tab) ~= "table" then return false end
+    if Y.TabState[tab] then
+        local ok, v = pcall(Y.TabState[tab], tab)
+        if ok and type(v) == "boolean" then return v end
+    end
     if tab.IsSelected then
         local ok, v = pcall(tab.IsSelected, tab)
         if ok and type(v) == "boolean" then return v end
@@ -1455,7 +1639,7 @@ function Y.SkinDropdown(dd, kit, opts)
     Y.Apply(dd, "button.hover", kit, { scope = opts.scope, inset = box, hidden = true })
     local _, h = Size(dd)
     local hh = math.max(10, (h > 0 and h or 24) - box[2] - box[4])
-    local as = math.floor(hh * 0.6 + 0.5)
+    local as = math.min(16, math.floor(hh * 0.6 + 0.5))
     Y.Apply(dd, "dropdown.arrow", kit, { scope = opts.scope, size = { as, as },
         point = { "RIGHT", dd, "RIGHT", -(box[3] + hh * 0.2), (box[4] - box[2]) / 2 } })
     local fs = dd.Text or (name and _G[name .. "Text"])
@@ -1480,14 +1664,25 @@ function Y.SkinEditBox(eb, kit, opts)
     Mark(eb, "editbox", kit, opts)
     local name = eb.GetName and eb:GetName()
     local hasLeft = type(eb.Left) == "table" or (name and type(_G[name .. "Left"]) == "table")
-    Y.StripBlizzard(eb, { widget = true, scope = opts.scope, keep = opts.keep })
+    -- (the box's own nameless textures without a picture are the game's caret and the marking of selected text: they stay)
+    Y.StripBlizzard(eb, { widget = true, scope = opts.scope, keep = opts.keep, regions = false })
+    for _, r in ipairs({ eb:GetRegions() }) do
+        if r.GetObjectType and r:GetObjectType() == "Texture" and not Y.IsIcon(r) and not Kept(r, opts.keep) then
+            local picture
+            for _, get in ipairs({ "GetAtlas", "GetTextureFilePath", "GetTexture" }) do
+                local ok, v = pcall(function() return r[get](r) end)
+                if ok and not Secret(v) and (type(v) == "number" and v > 0 or type(v) == "string" and v ~= "" and not v:find("^Color") and v ~= "FileData ID 0") then picture = true end
+            end
+            if picture then Y.StripRegion(r, opts.scope) end
+        end
+    end
     Y.Apply(eb, "editbox", kit, { scope = opts.scope, inset = opts.inset or (hasLeft and { -5, 0, 0, 0 } or 0) })
     if eb.SetTextColor then pcall(eb.SetTextColor, eb, Y.Color(kit, "text")) end
     local path = Y.FontPath(kit)
     if path and eb.GetFont then
         pcall(function()
             local _, size, flags = eb:GetFont()
-            eb:SetFont(path, size or 12, flags or "")
+            S.SetFont(eb, path, size or 12, flags or "")
         end)
     end
 end
@@ -1545,7 +1740,7 @@ end
 -- on a slot of the kit, bright with the kit's border while its page is open. The rest of its art goes.
 local iconTabs = setmetatable({}, weak)   -- tab -> its icon
 local function IconTabOn(tab)
-    for _, k in ipairs({ "SelectedTexture", "Selected", "TabGlow", "SelectedGlow" }) do
+    for _, k in ipairs({ "SelectedTexture", "Selected", "selected", "TabGlow", "SelectedGlow" }) do
         local t = rawget(tab, k)
         if type(t) == "table" and t.IsShown then
             local ok, v = pcall(t.IsShown, t)
@@ -1572,9 +1767,99 @@ local function IconTab(tab)
         pcall(icon.SetVertexColor, icon, v, v, v)
     end
 end
-function Y.UpdateIconTabs() for tab in pairs(iconTabs) do pcall(IconTab, tab) end end
+-- The same tab with its name on it instead of its picture: a tab of the kit, placed in a row under its window (Skins.lua
+-- G.TabRow). The game's button stays the one that is clicked; its own art is out of sight.
+local nameTabs = setmetatable({}, weak)   -- tab -> { label, name, n }
+local tabCount = 0
+local NAMES = { PaperDollSidebarTab1 = "Character", PaperDollSidebarTab2 = "Equipment", PaperDollSidebarTab3 = "Titles", PaperDollSidebarTab4 = "Pet",
+    CharacterTab = "Character", PvPTab = "PvP", ListingTab = "Create Listing", BrowsingTab = "Group Browser", WhoListingTab = "Who List",
+    LegacyRewardTrackTab = "Rewards", LegacyChallengeTab = "Challenges", LegacyTreeTab = "Legacy Tree",
+    overviewTab = "Overview", lootTab = "Loot", bossTab = "Abilities", modelTab = "Model" }
+function Y.TabName(tab)
+    local full = tab.GetName and tab:GetName() or nil
+    local key = DebugName(tab):match("([^%.]+)$") or ""
+    if NAMES[full or key] or NAMES[key] then return NAMES[full or key] or NAMES[key] end
+    for _, k in ipairs({ "tooltipText", "tooltip", "tooltipTitle", "TooltipText", "tabName", "name", "title" }) do
+        local t = rawget(tab, k)
+        if type(t) == "string" and not (issecretvalue and issecretvalue(t)) then
+            t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s*%([^%)]*%)%s*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if t ~= "" and #t <= 40 and not t:find("\n") then return t end
+        end
+    end
+    local word = key:match("^([%a]+)Tab$")   -- (its name in the game's code: "MapLegendTab")
+    if word and not full and not word:lower():find("side", 1, true) then return (word:gsub("(%l)(%u)", "%1 %2"):gsub("^%l", string.upper)) end
+end
+local function NameTab(tab)
+    local s, t = skinned[tab], nameTabs[tab]
+    if not s or not t or s.kind ~= "nametab" then return end
+    local on, sel = ScopeOn(s.scope), IconTabOn(tab)
+    local a, b, h = Y.Art(tab, "tab"), Y.Art(tab, "tab.selected"), Y.Art(tab, "button.hover")
+    if a then a:SetShown(on and not sel) end
+    if b then b:SetShown(on and sel) end
+    if h and (not on or sel) then h:Hide() end
+    t.label:SetShown(on)
+    local ok, en = true, true
+    if tab.IsEnabled then ok, en = pcall(tab.IsEnabled, tab) end
+    t.label:SetTextColor(Y.Color(s.kit, sel and "text" or "muted"))
+    t.label:SetAlpha((ok and not en and not sel) and 0.5 or 1)
+end
+function Y.NameTabs() return nameTabs end
+function Y.SkinNameTab(tab, kit, name, opts)
+    opts = opts or {}
+    for _, p in ipairs({ "slot", "slot.border" }) do local a = Y.Art(tab, p) if a then a:Hide() end end   -- (from when it had no name yet)
+    Mark(tab, "nametab", kit, opts)
+    local t = nameTabs[tab]
+    if not t then
+        tabCount = tabCount + 1
+        t = { label = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), n = tabCount }
+        own[t.label] = true
+        t.label:SetPoint("CENTER", tab, "CENTER", 0, 0)
+        if t.label.SetWordWrap then t.label:SetWordWrap(false) end
+        nameTabs[tab] = t
+    end
+    t.name = name
+    for _, r in ipairs({ tab:GetRegions() }) do
+        if not own[r] and r.GetObjectType and r:GetObjectType() == "Texture" then Y.StripRegion(r, opts.scope) end
+    end
+    Y.StripBlizzard(tab, { widget = true, scope = opts.scope })
+    Y.Apply(tab, "tab", kit, { scope = opts.scope })
+    Y.Apply(tab, "tab.selected", kit, { scope = opts.scope, hidden = true })
+    Y.Apply(tab, "button.hover", kit, { scope = opts.scope, hidden = true })
+    Y.StyleText(t.label, kit, "muted", 12)
+    t.label:SetText(name)
+    if not hooked[tab] then
+        hooked[tab] = true
+        local later = function() S.After(0, Y.UpdateIconTabs) end
+        for _, sc in ipairs({ "OnShow", "OnMouseUp", "OnClick", "OnEnable", "OnDisable" }) do pcall(tab.HookScript, tab, sc, later) end
+        for _, k in ipairs({ "SelectedTexture", "Selected", "selected", "TabGlow", "SelectedGlow", "Hider" }) do
+            local o = rawget(tab, k)
+            if type(o) == "table" and hooksecurefunc then
+                for _, m in ipairs({ "Show", "Hide", "SetShown" }) do
+                    if o[m] then pcall(hooksecurefunc, o, m, function() NameTab(tab) end) end
+                end
+            end
+        end
+        if tab.SetChecked and hooksecurefunc then pcall(hooksecurefunc, tab, "SetChecked", function() NameTab(tab) end) end
+        pcall(tab.HookScript, tab, "OnEnter", function(self)
+            local s, h = skinned[self], Y.Art(self, "button.hover")
+            if s and h and ScopeOn(s.scope) and not IconTabOn(self) then h:Show() end
+        end)
+        pcall(tab.HookScript, tab, "OnLeave", function(self) local h = Y.Art(self, "button.hover") if h then h:Hide() end end)
+    end
+    NameTab(tab)
+end
+
+function Y.UpdateIconTabs()
+    for tab in pairs(iconTabs) do pcall(IconTab, tab) end
+    for tab in pairs(nameTabs) do pcall(NameTab, tab) end
+end
 function Y.SkinIconTab(tab, kit, opts)
     opts = opts or {}
+    local called = opts.name or Y.TabName(tab) or (nameTabs[tab] and nameTabs[tab].name)
+    if called then
+        iconTabs[tab] = nil
+        return Y.SkinNameTab(tab, kit, called, opts)
+    end
     local icon = rawget(tab, "Icon") or rawget(tab, "icon")
     local name = tab.GetName and tab:GetName()
     if type(icon) ~= "table" and name then icon = _G[name .. "Icon"] end
@@ -1660,11 +1945,10 @@ function Y.SkinRow(row, kit, opts)
     end
     if not hooked[row] then
         hooked[row] = true
-        pcall(row.HookScript, row, "OnEnter", function(self)
+        Y.OnHover(row, function(self)
             local h, s = Y.Art(self, "menu.highlight"), skinned[self]
             if h and s and ScopeOn(s.scope) then h:Show() end
-        end)
-        pcall(row.HookScript, row, "OnLeave", function(self)
+        end, function(self)
             local h = Y.Art(self, "menu.highlight")
             if h then h:Hide() end
         end)
@@ -1677,6 +1961,6 @@ function Y.Reskin(w, kit, opts)
     if not s then return end
     local fn = ({ button = Y.SkinButton, close = Y.SkinClose, slot = Y.SkinSlot, check = Y.SkinCheckButton,
         slider = Y.SkinSlider, tab = Y.SkinTab, dropdown = Y.SkinDropdown, editbox = Y.SkinEditBox,
-        scrollbar = Y.SkinScrollBar, icontab = Y.SkinIconTab, row = Y.SkinRow })[s.kind]
+        scrollbar = Y.SkinScrollBar, icontab = Y.SkinIconTab, nametab = Y.SkinIconTab, row = Y.SkinRow })[s.kind]
     if fn then fn(w, kit, opts or { scope = s.scope }) end
 end

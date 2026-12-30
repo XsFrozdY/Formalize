@@ -7,11 +7,13 @@ S.Idle = I
 
 local B = S.Bindings
 -- bars whose empty value means "nothing is going on"
-local BARS = { ["travel.flight"] = true, ["craft.progress"] = true, ["totem.time"] = true, ["swing.melee"] = "swing", ["swing.ranged"] = "swing" }
+local BARS = { ["travel.flight"] = true, ["craft.progress"] = true, ["totem.time"] = true, ["swing.melee"] = "swing", ["swing.ranged"] = "swing",
+    ["power.mana"] = "mana" }
 
 local function BarBusy(source)
     local how, def = BARS[source], B and B.BAR_GLOBAL and B.BAR_GLOBAL[source]
     if not how or not def then return nil end
+    if how == "mana" then return B.ManaAside() end                    -- (otherwise the power bar shows it)
     local ok, cur, max = pcall(def.fn)
     if not ok then return true end                                   -- (better there than gone by mistake)
     if B.IsSecret and (B.IsSecret(cur) or B.IsSecret(max)) then return true end

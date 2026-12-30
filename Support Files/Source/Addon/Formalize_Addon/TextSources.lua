@@ -41,8 +41,8 @@ T["player.combo"] = { events = { "UNIT_POWER_UPDATE", "PLAYER_TARGET_CHANGED" },
     return ""
 end }
 local MOODS = { "Unhappy", "Content", "Happy" }
-T["pet.happiness"] = { events = { "UNIT_HAPPINESS", "UNIT_PET" }, poll = "slow", fn = function()
-    return MOODS[Num(Call(GetPetHappiness)) or 0] or ""
+T["pet.happiness"] = { events = { "UNIT_HAPPINESS", "UNIT_PET", "PLAYER_ENTERING_WORLD" }, poll = "slow", fn = function()
+    return MOODS[B.PetMood() or 0] or ""
 end }
 T["pet.xp"] = { events = { "UNIT_PET_EXPERIENCE", "UNIT_PET" }, poll = "slow", fn = function()
     local cur, max = Call(GetPetExperience)

@@ -215,9 +215,59 @@ function A.Mail()
     return show
 end
 
+-------------------------------------------------------------------- the group finder's eye
+-- The game hangs it in its own corner of the map or in its micro menu, and those are gone while a design has a map of its
+-- own: then it stands in the lower right corner of that map. When it shows is up to the game.
+local eyeHome, eyeBusy, eyeHooked
+local function EyeButton()
+    for _, n in ipairs({ "QueueStatusButton", "QueueStatusMinimapButton", "MiniMapLFGFrame" }) do
+        local b = rawget(_G, n)
+        if type(b) == "table" and b.SetPoint and b.GetParent then return b end
+    end
+end
+local function PlaceEye(b)
+    local lf = S.Render and S.Render.minimapOwner
+    local host = lf and lf:GetParent()
+    if host then
+        if not eyeHome then
+            eyeHome = { parent = b:GetParent(), scale = b:GetScale(), points = {} }
+            for i = 1, tonumber(b:GetNumPoints()) or 0 do eyeHome.points[i] = { b:GetPoint(i) } end
+        end
+        local w = tonumber(b:GetWidth()) or 0
+        b:SetParent(host)
+        b:SetScale(w > 0 and 32 / w or 1)
+        b:SetFrameLevel(math.max(host:GetFrameLevel(), Minimap and Minimap:GetFrameLevel() or 0) + 60)
+        b:ClearAllPoints()
+        b:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
+        if not eyeHooked and hooksecurefunc then
+            eyeHooked = true
+            local function again()   -- (the game puts it back at every layout of its own)
+                if not eyeBusy and S.Render.minimapOwner then S.After(0, function() pcall(A.Eye) end) end
+            end
+            pcall(hooksecurefunc, b, "SetPoint", again)
+            pcall(hooksecurefunc, b, "SetParent", again)
+        end
+    elseif eyeHome then
+        b:SetParent(eyeHome.parent)
+        b:SetScale(eyeHome.scale or 1)
+        b:ClearAllPoints()
+        for _, p in ipairs(eyeHome.points) do b:SetPoint(unpack(p)) end
+        eyeHome = nil
+    end
+end
+function A.Eye()
+    local b = EyeButton()
+    if not b or eyeBusy then return end
+    if InCombatLockdown and InCombatLockdown() then return end   -- (again after the fight: PLAYER_REGEN_ENABLED)
+    eyeBusy = true
+    pcall(PlaceEye, b)
+    eyeBusy = false
+end
+
 -------------------------------------------------------------------- refresh
 function A.Refresh()
     A.Build()
+    A.Eye()
     -- one settings button: the design's own, where it has one
     local on = Setting("minimap.addonbox")
     if gear then gear:SetShown(not A.DesignSettings()) end

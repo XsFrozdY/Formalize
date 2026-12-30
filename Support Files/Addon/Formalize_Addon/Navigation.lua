@@ -42,7 +42,7 @@ function N.Format(x, y)
 end
 
 function N.PlayerXY()
-    local map = C_Map and Call(C_Map.GetBestMapForUnit, "player")
+    local map = S.PlayerMap()
     if not map then return nil end
     local pos = Call(C_Map.GetPlayerMapPosition, map, "player")
     if not pos then return nil end
@@ -77,7 +77,7 @@ N.mapFrame = mapxy
 
 -- Does somebody else write coordinates on the world map already (another addon, the design)? Then ours step aside: two on
 -- top of each other can't be read. Looked for once a second while the map is open.
-local OTHERS = { "CoordsForever", "Leatrix_Maps", "Mapster", "MapCoords", "Coordinates", "TomTom" }
+local OTHERS = { "CoordsForever", "OpenMap", "Leatrix_Maps", "Mapster", "MapCoords", "Coordinates", "TomTom" }
 local function Coordinates(o, depth)
     if o == mapxy or (o.IsVisible and not o:IsVisible()) then return false end
     for _, r in ipairs({ o:GetRegions() }) do
@@ -120,7 +120,7 @@ function N.Update()
     local wm = _G.WorldMapFrame
     if On("nav.mapxy") and wm and wm.IsShown and wm:IsShown() and not N.OthersThere() then
         mapxy:ClearAllPoints()
-        mapxy:SetPoint("BOTTOM", wm, "BOTTOM", 0, 6)
+        mapxy:SetPoint("BOTTOM", wm.ScrollContainer or wm, "BOTTOM", 0, 34)   -- (over the button of MapExplore.lua)
         local px, py = N.PlayerXY()
         local mx, my = N.MouseXY()
         N.mapText = "Player " .. N.Format(px, py) .. "     Mouse " .. N.Format(mx, my)

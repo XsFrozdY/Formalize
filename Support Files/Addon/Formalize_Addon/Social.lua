@@ -107,13 +107,13 @@ end
 
 function So.OnInvite(name, ...)
     if IsSecret(name) then return end
-    -- the inviter's GUID: the 7th argument on clients that send it
-    local guid = select(6, ...)
-    if type(guid) ~= "string" then guid = nil end
+    -- the inviter's GUID: the 8th value, the 7th on clients that don't say whether it is another shard
+    local g8, g7 = (select(7, ...)), (select(6, ...))
+    local guid = type(g8) == "string" and g8 or type(g7) == "string" and g7 or nil
     local friend = So.IsFriend(name, guid) or So.IsGuild(name, guid)
     if friend and On("social.acceptinvites") then
         if AcceptGroup then pcall(AcceptGroup) end
-        HidePopup("PARTY_INVITE")
+        So.accepted = true   -- (the popup, closed now, would decline: it goes once the group is there)
         S.Print("Accepted the group invite from " .. tostring(name) .. ".")
     elseif not friend and not So.IsGroup(name) and On("social.declineinvites") then
         if DeclineGroup then pcall(DeclineGroup) end
@@ -227,9 +227,14 @@ end
 
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "DUEL_REQUESTED", "PARTY_INVITE_REQUEST", "CHAT_MSG_SYSTEM" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "DUEL_REQUESTED", "PARTY_INVITE_REQUEST", "GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:SetScript("OnEvent", function(_, event, a1, ...)
     if event == "DUEL_REQUESTED" then pcall(So.OnDuel, a1)
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        if not So.accepted then return end
+        So.accepted = nil
+        HidePopup("PARTY_INVITE")
+        if LFGInvitePopup and StaticPopupSpecial_Hide then pcall(StaticPopupSpecial_Hide, LFGInvitePopup) end
     elseif event == "PARTY_INVITE_REQUEST" then pcall(So.OnInvite, a1, ...)
     elseif event == "CHAT_MSG_SYSTEM" then pcall(So.OnSystem, a1); Sweep() end
 end)

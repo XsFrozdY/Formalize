@@ -11,13 +11,19 @@ local L = { questions = {}, rules = {} }
 S.Logic = L
 
 local function Plain(v)
-    if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
+    if issecretvalue and issecretvalue(v) then return nil end   -- (asked first: a secret may not even be compared with nothing)
     return v
 end
 local function Call(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, a, b, c, d, e, f, g, h = pcall(fn, ...)
     if ok then return Plain(a), Plain(b), Plain(c), Plain(d), Plain(e), Plain(f), Plain(g), Plain(h) end
+end
+-- Is there an answer at all? (The name of somebody's cast can be secret; that there is one is not.)
+local function Some(fn, u)
+    if type(fn) ~= "function" then return false end
+    local ok, v = pcall(fn, u)
+    return ok and type(v) ~= "nil"
 end
 local function Same(a, b) return a ~= nil and tostring(a):lower() == tostring(b):lower() end
 
@@ -31,7 +37,46 @@ local function Share(percent, cur, max, u)
     if p and p > 1 then p = p / 100 end
     return p
 end
+-- Heals on their way. Their size is always secret on WoW Forever, but the game tells the moment one starts or ends, and
+-- whose cast started or ended at that moment says which of the two it was.
+local ready, castAt = {}, { on = -10, off = -10 }   -- unit -> { on, till }
+L.HEAL_MOST = 4    -- (longer than any heal takes: one whose end was missed goes away by itself)
+local function Now() return GetTime and GetTime() or 0 end
+local function Incoming(u)
+    local ok, v = pcall(UnitGetIncomingHeals or error, u)
+    if not ok or type(v) == "nil" then return 0 end
+    if not (issecretvalue and issecretvalue(v)) then return tonumber(v) or 0 end
+    local r = ready[u]
+    return r and r.on and Now() < r.till and 1 or 0
+end
+function L.Cast(event, unit)
+    if type(unit) ~= "string" or (issecretvalue and issecretvalue(unit)) or not (unit == "player" or unit:match("^party%d$") or unit:match("^raid%d+$")) then return end
+    if event == "UNIT_SPELLCAST_START" then castAt.on = Now() else castAt.off = Now() end
+end
+function L.Prediction(u)
+    if type(u) ~= "string" then return end
+    local ok, v = pcall(UnitGetIncomingHeals or error, u)
+    if not (ok and issecretvalue and issecretvalue(v)) then return end
+    local function settle()   -- (the cast may be told of a moment after the heal)
+        local r, t = ready[u] or {}, Now()
+        ready[u] = r
+        local starts, ends = t - castAt.on < 0.3, t - castAt.off < 0.3
+        local was = r.on and t < r.till
+        if starts ~= ends then r.on = starts else r.on = not was end
+        r.till = t + L.HEAL_MOST
+        L.Asked("UNIT_HEAL_PREDICTION", u)
+        if r.on and C_Timer and C_Timer.After then C_Timer.After(L.HEAL_MOST + 0.05, function() L.Asked("UNIT_HEAL_PREDICTION", u) end) end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0.05, settle) else settle() end
+end
+
 local function Aura(u, filter, name)
+    local C = C_UnitAuras
+    if name ~= "" and C and C.GetAuraDataByIndex and C.GetAuraDataBySpellName
+        and not pcall(C.GetAuraDataByIndex, u, 1, filter) then
+        -- (a dungeon or raid fight: the list is closed, one asked for by name still answers)
+        return type(Call(C.GetAuraDataBySpellName, u, name, filter)) == "table"
+    end
     for i = 1, 40 do
         local found
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
@@ -52,13 +97,15 @@ local ASK = {
         if u == "player" and InCombatLockdown and InCombatLockdown() then return true end
         return Call(UnitAffectingCombat, u) end },
     casting = { ev = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }, fn = function(u, t)
-        local name = Call(UnitCastingInfo, u) return name ~= nil and (t == "" or Same(name, t)) end },
+        if t == "" then return Some(UnitCastingInfo, u) end return Same(Call(UnitCastingInfo, u), t) end },
     channeling = { ev = { "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP" }, fn = function(u, t)
-        local name = Call(UnitChannelInfo, u) return name ~= nil and (t == "" or Same(name, t)) end },
+        if t == "" then return Some(UnitChannelInfo, u) end return Same(Call(UnitChannelInfo, u), t) end },
     running = { poll = true, fn = function(u) return (tonumber((Call(GetUnitSpeed, u))) or 0) > 0 end },
     exists = { ev = {}, fn = function(u) return Call(UnitExists, u) end },
     dead = { ev = { "UNIT_HEALTH", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }, fn = function(u) return Call(UnitIsDeadOrGhost, u) end },
-    lowhealth = { ev = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }, fn = function(u) local h = Share(UnitHealthPercent, UnitHealth, UnitHealthMax, u) return h ~= nil and h < 0.35 end },
+    lowhealth = { ev = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }, fn = function(u) local h = Share(UnitHealthPercent, UnitHealth, UnitHealthMax, u)
+        if h == nil and u == "player" then return S.Anim.LowSensor() == true end
+        return h ~= nil and h < 0.35 end },
     fullhealth = { ev = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }, fn = function(u) local h = Share(UnitHealthPercent, UnitHealth, UnitHealthMax, u) return h ~= nil and h >= 0.999 end },
     lowpower = { ev = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }, fn = function(u) local p = Share(UnitPowerPercent, UnitPower, UnitPowerMax, u) return p ~= nil and p < 0.25 end },
     fullpower = { ev = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }, fn = function(u) local p = Share(UnitPowerPercent, UnitPower, UnitPowerMax, u) return p ~= nil and p >= 0.999 end },
@@ -68,17 +115,22 @@ local ASK = {
     hostile = { ev = { "UNIT_FACTION" }, fn = function(u) return Call(UnitCanAttack, "player", u) end },
     isplayer = { ev = {}, fn = function(u) return Call(UnitIsPlayer, u) end },
     resting = { ev = { "PLAYER_UPDATE_RESTING" }, fn = function() return Call(IsResting) end },
-    mounted = { poll = true, fn = function() return Call(IsMounted) end },
+    -- (a druid's travel, aquatic and flight forms count as a mount: form 3, 4 and 27)
+    mounted = { poll = true, fn = function()
+        if Call(IsMounted) then return true end
+        local form = Call(GetShapeshiftFormID)
+        return form == 3 or form == 4 or form == 27
+    end },
     flying = { poll = true, fn = function(u) return u == "player" and Call(IsFlying) or Call(UnitOnTaxi, u) end },
     swimming = { poll = true, fn = function() return Call(IsSwimming) end },
     stealthed = { ev = { "UPDATE_STEALTH" }, fn = function() return Call(IsStealthed) end },
     grouped = { ev = { "GROUP_ROSTER_UPDATE" }, fn = function(u) return u == "player" and Call(IsInGroup) or Call(UnitInParty, u) or Call(UnitInRaid, u) ~= nil end },
     pvp = { ev = { "UNIT_FACTION", "PLAYER_FLAGS_CHANGED" }, fn = function(u) return Call(UnitIsPVP, u) end },
     hot = { ev = { "UNIT_AURA" }, fn = function(u) return S.Damage ~= nil and S.Damage.On(u).hot end },
-    healing = { ev = { "UNIT_HEAL_PREDICTION" }, fn = function(u) return (tonumber((Call(UnitGetIncomingHeals, u))) or 0) > 0 end },
+    healing = { ev = { "UNIT_HEAL_PREDICTION" }, anycast = true, fn = function(u) return Incoming(u) > 0 end },
     -- the heal that was on its way is gone, and at that same moment somebody's cast was broken off
     healbroken = { ev = { "UNIT_HEAL_PREDICTION" }, anycast = true, fn = function(u, _, q)
-        local t, now = GetTime and GetTime() or 0, tonumber((Call(UnitGetIncomingHeals, u))) or 0
+        local t, now = Now(), Incoming(u)
         if (q.heal or 0) > 0 and now <= 0 then q.lost = t end
         q.heal = now
         if q.lost and L.broke and math.abs(q.lost - L.broke) <= 0.4 and t - q.lost < 1 and q.said ~= q.lost then
@@ -161,7 +213,11 @@ local function Question(whom, trigger, text)
     q = { whom = whom, ask = ask, text = text, now = false }
     L.questions[key] = q
     for _, e in ipairs(ask.ev or {}) do On(e, q) end
-    if ask.anycast then On("UNIT_SPELLCAST_INTERRUPTED", q) end
+    if ask.anycast then
+        On("UNIT_SPELLCAST_INTERRUPTED", q)
+        pcall(watch.RegisterEvent, watch, "UNIT_SPELLCAST_START")
+        pcall(watch.RegisterEvent, watch, "UNIT_SPELLCAST_STOP")
+    end
     for _, e in ipairs(WHO[whom] or {}) do On(e, q) end
     On("PLAYER_ENTERING_WORLD", q)
     if ask.poll or whom == "mouseover" or whom == "targettarget" then
@@ -172,6 +228,7 @@ local function Question(whom, trigger, text)
     Look(q)
     return q
 end
+L.Question = Question
 
 -------------------------------------------------------------------- the rules
 -- Which stack's duration counts now, nil when nothing plays (Anim/Logic.cpp Evaluate).
@@ -255,12 +312,21 @@ function L.Playing(r, len)
     return true, r.since
 end
 
+-- Every question about `unit` that this event answers, once more.
+function L.Asked(event, unit)
+    for _, q in ipairs(byEvent[event] or {}) do
+        if q.whom == unit or MANY[q.whom] or q.whom == "targettarget" then Look(q) end
+    end
+    if changed then FollowAll() end
+end
 function L.Again(q)
     Look(q)
     if changed then FollowAll() end
 end
 watch:SetScript("OnEvent", function(_, event, unit)
     if S.Damage and (event == "UNIT_AURA" or event:sub(1, 5) ~= "UNIT_") then S.Damage.Forget(event == "UNIT_AURA" and type(unit) == "string" and unit or nil) end
+    if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_STOP" then L.Cast(event, unit)
+    elseif event == "UNIT_HEAL_PREDICTION" then L.Prediction(unit) end
     local broke = event == "UNIT_SPELLCAST_INTERRUPTED"
     if broke then L.broke = GetTime and GetTime() or 0 end
     for _, q in ipairs(byEvent[event] or {}) do

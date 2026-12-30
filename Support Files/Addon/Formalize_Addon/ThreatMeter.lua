@@ -20,17 +20,59 @@ function M.Mode(e)
     return e.opts.mode == "global" and "global" or "target"
 end
 
+-- Everyone whose threat counts: the group and its pets. In a raid the player is one of the raid units.
 local function GroupUnits()
-    local list = { "player" }
-    if Call(IsInRaid) then for i = 1, 40 do list[#list + 1] = "raid" .. i end
-    else for i = 1, 4 do list[#list + 1] = "party" .. i end end
-    list[#list + 1] = "pet"
+    local list = {}
+    if X.Is(IsInRaid) then
+        for i = 1, 40 do list[#list + 1] = "raid" .. i; list[#list + 1] = "raidpet" .. i end
+    else
+        list[1], list[2] = "player", "pet"
+        for i = 1, 4 do list[#list + 1] = "party" .. i; list[#list + 1] = "partypet" .. i end
+    end
+    return list
+end
+
+-- The enemy the threat is about: the target, or what a targeted friend fights (a healer on the tank).
+function M.Mob()
+    for _, u in ipairs({ "target", "targettarget" }) do
+        if X.Is(UnitExists, u) and X.Is(UnitCanAttack, "player", u) then return u end
+    end
+    return nil
+end
+
+-- One unit's threat on an enemy: percent (100 = holds it, or would take it), and whether it holds it.
+-- Nothing without threat, or where the game keeps the numbers to itself.
+function M.Of(unit, mob)
+    local tanking, _, scaled = Call(UnitDetailedThreatSituation, unit, mob)
+    if S.Bindings.IsSecret(tanking) then return nil end
+    local pct = Num(scaled)
+    if not pct then return nil end
+    -- (the game's own percent of the one who holds it can be old, or stuck at 255)
+    if tanking then return 100, true end
+    return pct, false
+end
+
+-- The group's threat on an enemy: { unit, pct, tanking }, highest first.
+function M.Group(mob)
+    local list = {}
+    for i, u in ipairs(mob and GroupUnits() or {}) do
+        if X.Is(UnitExists, u) then
+            local pct, tanking = M.Of(u, mob)
+            if pct then list[#list + 1] = { unit = u, pct = pct, tanking = tanking, index = i } end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.tanking ~= b.tanking then return a.tanking end
+        if a.pct ~= b.pct then return a.pct > b.pct end
+        return a.index < b.index
+    end)
     return list
 end
 
 local function Colour(unit)
     local _, class = Call(UnitClass, unit)
-    local c = type(class) == "string" and Call(UnitIsPlayer, unit) and type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[class]
+    if S.Bindings.IsSecret(class) then class = nil end
+    local c = type(class) == "string" and X.Is(UnitIsPlayer, unit) and type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[class]
     if c then return c.r, c.g, c.b end
     return 0.35, 0.6, 0.4
 end
@@ -42,22 +84,17 @@ end
 
 function M.List(e)
     local list = {}
-    if M.Mode(e) == "global" then
-        for i = 1, 40 do
-            local u = "nameplate" .. i
-            if Call(UnitExists, u) and Call(UnitCanAttack, "player", u) then
-                local _, _, pct = Call(UnitDetailedThreatSituation, "player", u)
-                pct = Num(pct)
-                if pct then list[#list + 1] = { name = S.Bindings.NameOf(u), pct = pct, unit = u, index = i, rgb = { Danger(pct) } } end
-            end
+    if M.Mode(e) ~= "global" then
+        for _, t in ipairs(M.Group(M.Mob())) do
+            list[#list + 1] = { name = S.Bindings.NameOf(t.unit), pct = t.pct, rgb = { Colour(t.unit) } }
         end
-    elseif Call(UnitExists, "target") and Call(UnitCanAttack, "player", "target") then
-        for _, u in ipairs(GroupUnits()) do
-            if Call(UnitExists, u) then
-                local _, _, pct = Call(UnitDetailedThreatSituation, u, "target")
-                pct = Num(pct)
-                if pct then list[#list + 1] = { name = S.Bindings.NameOf(u), pct = pct, rgb = { Colour(u) } } end
-            end
+        return list
+    end
+    for i = 1, 40 do
+        local u = "nameplate" .. i
+        if X.Is(UnitExists, u) and X.Is(UnitCanAttack, "player", u) then
+            local pct = M.Of("player", u)
+            if pct then list[#list + 1] = { name = S.Bindings.NameOf(u), pct = pct, unit = u, index = i, rgb = { Danger(pct) } } end
         end
     end
     table.sort(list, function(a, b) if a.pct ~= b.pct then return a.pct > b.pct end return (a.index or 0) < (b.index or 0) end)

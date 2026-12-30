@@ -23,7 +23,7 @@ local RAID_CDS = {   -- spell id = cooldown in seconds
 local used = {}   -- [name .. spell] = { who, spell, ready, length }
 local function Used(who, spell)
     who = who:match("^[^-]+") or who
-    used[who .. spell] = { who = who, spell = Call(GetSpellInfo, spell) or tostring(spell), ready = Now() + RAID_CDS[spell], length = RAID_CDS[spell] }
+    used[who .. spell] = { who = who, spell = Call(S.Api("GetSpellInfo"), spell) or tostring(spell), ready = Now() + RAID_CDS[spell], length = RAID_CDS[spell] }
 end
 X.Define("raidcd", {
     build = function(e)
@@ -32,7 +32,8 @@ X.Define("raidcd", {
         X.Listen(e, { "COMBAT_LOG_EVENT_UNFILTERED" }, function()
             local _, sub, _, _, who, flags, _, _, _, _, _, spell = CombatLog()
             if sub ~= "SPELL_CAST_SUCCESS" or not RAID_CDS[spell] or not who then return end
-            local inGroup = COMBATLOG_OBJECT_AFFILIATION_OUTSIDER and flags and bit and bit.band(flags, COMBATLOG_OBJECT_AFFILIATION_OUTSIDER) == 0
+            local outside = S.CombatFlag("Outsider")
+            local inGroup = outside and flags and bit and bit.band(flags, outside) == 0
             if inGroup == false then return end   -- only your group's
             Used(who, spell)
         end)

@@ -21,8 +21,10 @@ X.Define("dr", {
         if e.preview then return end
         X.Listen(e, { "COMBAT_LOG_EVENT_UNFILTERED" }, function()
             local _, sub, _, _, _, _, _, guid, _, _, _, spell = CombatLog()
+            local hidden = S.Bindings.IsSecret
+            if hidden(spell) or hidden(guid) or hidden(sub) or not spell or not guid then return end
             local cat = DR_CATEGORY[spell]
-            if not cat or not guid then return end
+            if not cat then return end
             drs[guid] = drs[guid] or {}
             local d = drs[guid][cat] or { count = 0, untilT = 0 }
             if Now() > d.untilT then d.count = 0 end
@@ -38,7 +40,8 @@ X.Define("dr", {
     end,
     busy = function()
         local guid = Call(UnitGUID, "target")
-        for _, d in pairs(guid and not S.Bindings.IsSecret(guid) and drs[guid] or {}) do if Now() < d.untilT and d.count > 0 then return true end end
+        if S.Bindings.IsSecret(guid) then return false end
+        for _, d in pairs(guid and drs[guid] or {}) do if Now() < d.untilT and d.count > 0 then return true end end
         return false
     end,
     preview = function(e) e.rows.Fill({ "Stun  1/2  12s", "Fear  immune  4s" }) end,
@@ -46,6 +49,7 @@ X.Define("dr", {
     poll = "slow",
     update = function(e)
         local guid = Call(UnitGUID, "target")
+        if S.Bindings.IsSecret(guid) then guid = nil end   -- (whose it is stays hidden in a fight against players)
         local out, now = {}, Now()
         for cat, d in pairs(guid and drs[guid] or {}) do
             if now < d.untilT and d.count > 0 then

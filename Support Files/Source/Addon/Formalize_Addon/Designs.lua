@@ -62,7 +62,7 @@ end
 
 local function Text(parent, size, which, kit)
     local fs = parent:CreateFontString(nil, "OVERLAY")
-    if not fs:SetFont(FONT, size or 12, "") then fs:SetFont(FONT, size or 12, "") end
+    if not S.SetFont(fs, FONT, size or 12, "") then S.SetFont(fs, FONT, size or 12, "") end
     fs:SetJustifyH("LEFT")
     if S.Style and S.Style.StyleText then pcall(S.Style.StyleText, fs, kit, which or "text", size)
     else fs:SetTextColor(Color(kit, which or "text")) end

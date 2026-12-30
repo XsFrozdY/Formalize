@@ -124,16 +124,6 @@ local function Guarded(lf)
     return InCombatLockdown() and lf.IsProtected and lf:IsProtected()
 end
 
-local function ClassRGB(unit)
-    if not unit or not UnitIsPlayer or not UnitClass then return nil end
-    local ok, is = pcall(UnitIsPlayer, unit)
-    if not ok or B.IsSecret(is) or not is then return nil end
-    local _, class = UnitClass(unit)
-    if type(class) ~= "string" or B.IsSecret(class) then return nil end
-    local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
-    if c then return c.r, c.g, c.b end
-end
-
 -- The fill pictures of a bar.
 local function Fills(lf)
     local w, out = lf.FormalizeBar, {}
@@ -146,8 +136,9 @@ local function Fills(lf)
 end
 local function TintAll(list, r, g, b)
     for _, t in ipairs(list) do
-        if t.SetDesaturated then pcall(t.SetDesaturated, t, r ~= nil) end
-        pcall(t.SetVertexColor, t, r or 1, g or 1, b or 1, 1)
+        local tint = type(r) ~= "nil"
+        if t.SetDesaturated then pcall(t.SetDesaturated, t, tint) end
+        if tint then pcall(t.SetVertexColor, t, r, g, b, 1) else pcall(t.SetVertexColor, t, 1, 1, 1, 1) end
     end
 end
 
@@ -160,8 +151,10 @@ function P.Colorize(lf, w)
     if cs and cs.Base then cs.Base() end
     local r, g, b
     if mode == "custom" then r, g, b = A.Hex(o.hex or "#FFFFFF")
-    elseif mode == "class" then r, g, b = ClassRGB(w and w.unit) end
-    local key = r and string.format("%.3f,%.3f,%.3f", r, g, b) or "plain"
+    elseif mode == "class" then r, g, b = B.UnitClassRGB(w and w.unit) end
+    local known = type(r) ~= "nil"
+    -- (a colour the game keeps secret can't be compared: it is put on each time)
+    local key = B.IsSecret(r) and {} or known and string.format("%.3f,%.3f,%.3f", r, g, b) or "plain"
     if lf.FormalizeTinted ~= key then
         lf.FormalizeTinted = key
         TintAll(Fills(lf), r, g, b)

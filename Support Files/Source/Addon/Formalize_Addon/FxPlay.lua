@@ -65,7 +65,7 @@ local function FillClip(lf, fx, x, y, w, h)
     local tex = bar:GetStatusBarTexture()
     tex:SetAlpha(0)
     local clip = CreateFrame("Frame", nil, bar)
-    clip:SetClipsChildren(true)
+    S.Render.Reveal.Clip(clip)
     clip:SetAllPoints(tex)
     clip.FormalizeQ = q
     bar.FormalizeBox = { x0, y0, aw, ah }
@@ -363,7 +363,7 @@ local function One(st, id, age)
         local tx, ty = x - px, y - py
         if tx * tx + ty * ty < 1e-9 then tx, ty = dx, dy end
         local len = sparks and N(v.length) * (1 - k * 0.6) or size * 1.5
-        local d = math.sqrt(tx * tx + ty * ty)
+        local d = math.max(1e-6, math.sqrt(tx * tx + ty * ty))
         -- the picture is an upright line, its bright end up
         Put(st, x - tx / d * len / 2, y - ty / d * len / 2, sparks and math.max(1, size) or math.max(1, size / 2), len, math.atan2(tx, -ty), r, g, b, a)
         return

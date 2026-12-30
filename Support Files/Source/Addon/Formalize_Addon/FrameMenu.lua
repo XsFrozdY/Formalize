@@ -60,8 +60,7 @@ function M.Attach(f)
     if type(f) ~= "table" or f.FormalizeMenuHooked or not f.HookScript then return end
     local unit = false
     if f.GetAttribute then
-        local ok, t2 = pcall(f.GetAttribute, f, "type2")
-        unit = ok and t2 == "togglemenu"
+        unit = f.FormalizeUnitClicks == true
     end
     local mouse = unit
     if not mouse and f.IsMouseEnabled then

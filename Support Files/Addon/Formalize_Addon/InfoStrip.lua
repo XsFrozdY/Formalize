@@ -18,10 +18,9 @@ local function Num(v)
 end
 
 local function Bags(t)
-    local total, free = 0, 0
+    local total, free = S.Bindings.BagSpace()
     for bag = 0, 4 do
         local n, f = S.Bindings.BagSlots(bag)
-        total, free = total + n, free + f
         if n > 0 then t:AddDoubleLine(bag == 0 and "Backpack" or "Bag " .. bag, ("%d of %d free"):format(f, n), 0.8, 0.8, 0.8, 1, 1, 1) end
     end
     t:AddDoubleLine("All bags", ("%d of %d free"):format(free, total), 1, 0.82, 0, 1, 1, 1)
@@ -53,12 +52,14 @@ I.TEXTS = {
         if date then t:AddDoubleLine("Your time", date("%H:%M"), 0.8, 0.8, 0.8, 1, 1, 1) end
     end },
 }
+I.MARKS = { ["system.latency"] = "info_latency", ["system.fps"] = "info_fps", ["bags.free"] = "info_bag", ["map.coords"] = "info_coords", ["clock.time"] = "info_clock" }
+local function TextId(l) return tostring(l.text or l.bind or ""):match("^%s*{?([%w%._]+)}?%s*$") end
 local function Entry(l)
     if type(l) ~= "table" then return nil end
     local k = tostring(l.kind or ""):lower()
     if I.KINDS[k] then return I.KINDS[k] end
     if k == "text" then
-        local id = tostring(l.text or l.bind or ""):match("^%s*{?([%w%._]+)}?%s*$")
+        local id = TextId(l)
         return id and I.TEXTS[id] or nil
     end
 end
@@ -151,8 +152,14 @@ function I.Tip(lf, e)
 end
 function I.Attach(f)
     if type(f.FormalizeDef) ~= "table" or f.FormalizeSkin or f.FormalizeSettings then return end
+    local strip = I.IsStrip(f)
     for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
         local e = Entry(lf.FormalizeLayerDef)
+        local l = lf.FormalizeLayerDef or {}
+        if strip and e and not lf.FormalizeMark and tostring(l.kind or ""):lower() == "text" then
+            local name = I.MARKS[TextId(l) or ""]
+            if name then lf.FormalizeMark = S.Extras.Mark(lf, lf.FormalizeFS, name, tonumber(l.w) or 0, tonumber(l.h) or 0) end
+        end
         if e and e[2] and not hooked[lf] then
             hooked[lf] = true
             lf:EnableMouse(true)

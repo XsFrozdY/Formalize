@@ -18,12 +18,18 @@ if C then
 end
 local function Call(fn, ...) if type(fn) == "function" then local ok, a, b, c, d, e, f, g = pcall(fn, ...) if ok then return a, b, c, d, e, f, g end end end
 local function Secret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
-local function Plain(v) return v ~= nil and not Secret(v) end
+local function Plain(v) return not Secret(v) and v ~= nil end
+-- what a game function says, nil when it keeps it secret (a secret value may not be compared or tested)
+local function Read(fn, ...)
+    local v = Call(fn, ...)
+    if Secret(v) then return nil end
+    return v
+end
 
 -- Where a unit is, as text (nil when unknown).
 function T.Location(unit)
-    if unit == "player" or Call(UnitIsUnit, unit, "player") == true then
-        local zone, sub = Call(GetRealZoneText) or Call(GetZoneText), Call(GetSubZoneText)
+    if unit == "player" or Read(UnitIsUnit, unit, "player") == true then
+        local zone, sub = Read(GetRealZoneText) or Read(GetZoneText), Read(GetSubZoneText)
         if Plain(zone) and zone ~= "" then return (Plain(sub) and sub ~= "" and sub ~= zone) and (sub .. ", " .. zone) or zone end
         return nil
     end
@@ -34,7 +40,7 @@ function T.Location(unit)
     end
     if C_Map and C_Map.GetBestMapForUnit then
         local id = Call(C_Map.GetBestMapForUnit, unit)
-        local info = Plain(id) and Call(C_Map.GetMapInfo, id)
+        local info = Plain(id) and Call(C_Map.GetMapInfo, id) or nil
         if type(info) == "table" and Plain(info.name) then return info.name end
     end
     return nil
@@ -44,10 +50,10 @@ end
 function T.Lines(unit)
     local out = {}
     local function add(text, r, g, b) out[#out + 1] = { text, r or 1, g or 1, b or 1 } end
-    if not Call(UnitExists, unit) then return out end
-    if Call(UnitIsPlayer, unit) and Call(UnitIsConnected, unit) == false then add("Offline", 0.6, 0.6, 0.6) end
-    if Call(UnitIsGhost, unit) == true then add("Ghost", 0.7, 0.7, 0.9)
-    elseif Call(UnitIsDead, unit) == true then add("Dead", 0.9, 0.3, 0.3) end
+    if not Read(UnitExists, unit) then return out end
+    if Read(UnitIsPlayer, unit) and Read(UnitIsConnected, unit) == false then add("Offline", 0.6, 0.6, 0.6) end
+    if Read(UnitIsGhost, unit) == true then add("Ghost", 0.7, 0.7, 0.9)
+    elseif Read(UnitIsDead, unit) == true then add("Dead", 0.9, 0.3, 0.3) end
     local loc = T.Location(unit)
     if loc then add("Location: " .. loc, 0.75, 0.9, 1) end
     local tname = S.Bindings.NameOf(unit .. "target")
@@ -80,14 +86,16 @@ function T.Show(f)
     local unit = f.FormalizeUnit
     if not unit or not GameTooltip or not Allowed() then return false end
     if GameTooltip_SetDefaultAnchor then pcall(GameTooltip_SetDefaultAnchor, GameTooltip, f) else GameTooltip:SetOwner(f, "ANCHOR_RIGHT") end
+    T.shownFor = f   -- (first of all: whatever goes wrong below, leaving the frame takes the tooltip away)
     pcall(GameTooltip.SetUnit, GameTooltip, unit)
-    for _, l in ipairs(T.Lines(unit)) do GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
+    local ok, lines = pcall(T.Lines, unit)
+    for _, l in ipairs(ok and lines or {}) do GameTooltip:AddLine(l[1], l[2], l[3], l[4]) end
     GameTooltip:Show()
-    T.shownFor = f
     return true
 end
 function T.Hide(f)
-    if T.shownFor == f and GameTooltip then GameTooltip:Hide() end
+    local tip = GameTooltip
+    if tip and (T.shownFor == f or (tip.IsOwned and Read(tip.IsOwned, tip, f) == true)) then tip:Hide() end
     T.shownFor = nil
 end
 -- A frame that is hidden, moved or covered while the pointer is on it never says that the pointer left (a pet that
@@ -97,10 +105,16 @@ function T.Watch()
     if not f then return false end
     local tip = GameTooltip
     local owner = tip and tip.GetOwner and Call(tip.GetOwner, tip)
-    if owner and owner ~= f then T.shownFor = nil return false end   -- (somebody else's by now)
+    -- Somebody else's by now, when the pointer is on that one. (An addon that places tooltips may make another frame its
+    -- owner while ours is shown: that one is still ours to take away.)
+    if owner and owner ~= f and owner ~= UIParent and owner.IsMouseOver and Read(owner.IsMouseOver, owner) == true then
+        T.shownFor = nil
+        return false
+    end
     local ok, over = pcall(f.IsMouseOver, f)
+    if Secret(over) then ok = false end
     local vis = f.IsVisible == nil or f:IsVisible()
-    if (ok and not over) or not vis or not Call(UnitExists, f.FormalizeUnit) then T.Hide(f) return true end
+    if (ok and not over) or not vis or Read(UnitExists, f.FormalizeUnit) == false then T.Hide(f) return true end
     return false
 end
 do

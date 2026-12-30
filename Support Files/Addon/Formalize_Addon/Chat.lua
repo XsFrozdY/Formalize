@@ -15,8 +15,10 @@
 -- Turning the design off gives everything back.
 --
 -- Taint rules kept here: nothing is ever written into a Blizzard frame or table (all state is in
--- weak tables keyed by the Blizzard object); Blizzard code is only hooked (hooksecurefunc,
--- HookScript); calls on Blizzard frames are cosmetic (alpha, mouse, the edit box's place), never
+-- weak tables keyed by the Blizzard object); the only hook on a chat frame is the one on AddMessage,
+-- whose body touches Formalize's own frames alone. Everything else the game does to its chat (clearing,
+-- refiltering, recolouring, fading in, opening windows) is noticed from Formalize's own pass (C.Watch) and
+-- events; calls on Blizzard frames are cosmetic (alpha, mouse, the edit box's place), never
 -- on a protected frame in combat; Blizzard's dock, tab selection and chat settings are never
 -- changed (Formalize's tabs are its own).
 --
@@ -99,12 +101,6 @@ local function Hook(obj, method, fn)
     return ok
 end
 
-local globalHooked = {}
-local function HookGlobal(name, fn)
-    if globalHooked[name] or not hooksecurefunc or type(_G[name]) ~= "function" then return end
-    if pcall(hooksecurefunc, name, fn) then globalHooked[name] = true end
-end
-
 ---------------------------------------------------------------------------
 -- Sources: Blizzard chat frames and their messages
 ---------------------------------------------------------------------------
@@ -136,13 +132,33 @@ local pendingRefresh = false
 C.driver = driver
 local function Wake() driver:Show() end
 
-local OnMessage, OnChanged, OnRecolor
+local OnMessage, OnRecolor
+
+-- Is this window open? The game copies the lines of another window into one it is just opening; a hook on its AddMessage
+-- in that loop would break the copying (and the window), so a closed window is left alone until it is open.
+local function IsOpen(cf)
+    if cf == ChatFrame1 or cf == DEFAULT_CHAT_FRAME then return true end
+    if cf.isTemporary then return cf.inUse == true end
+    if type(FCF_IsChatWindowIndexActive) ~= "function" then return true end
+    local id = tonumber(Call(cf, "GetID")) or 0
+    if id < 1 then return false end
+    local ok, on = pcall(FCF_IsChatWindowIndexActive, id)
+    return not ok or (on and true or false)
+end
+
+-- How many lines the game's window holds now (nil when it doesn't say).
+local function Count(cf)
+    local n = Call(cf, "GetNumMessages")
+    if Secret(n) then return nil end
+    return tonumber(n)
+end
 
 -- Starts mirroring a Blizzard chat frame (once). Messages it already shows are copied.
 local function Track(cf)
     if type(cf) ~= "table" or type(cf.AddMessage) ~= "function" then return nil end
     local src = sources[cf]
     if src then return src end
+    if not IsOpen(cf) then return nil end
     local name = NameOf(cf)
     src = { frame = cf, lines = {}, name = name, index = name and tonumber(name:match("^ChatFrame(%d+)$")) }
     sources[cf] = src
@@ -153,12 +169,6 @@ local function Track(cf)
         S.Debug("Chat: can't mirror " .. tostring(name) .. "; it keeps Blizzard's look")
         return src
     end
-    for _, m in ipairs({ "Clear", "BackFillMessage", "RemoveMessagesByPredicate", "RemoveMessagesByAccessID",
-        "RemoveMessagesByLineID", "AdjustMessageColors", "TransformMessages" }) do
-        local method = m
-        Hook(cf, method, function(self, ...) OnChanged(self, method, ...) end)
-    end
-    Hook(cf, "UpdateColorByID", function(self, id, r, g, b) OnRecolor(self, id, r, g, b) end)
     if Readable(cf) then src.dirty = true; Wake() end
     return src
 end
@@ -190,9 +200,11 @@ local function TabText(src)
     local tab = src.name and _G[src.name .. "Tab"]
     if type(tab) == "table" then
         t = Call(tab, "GetText")
+        if Secret(t) then return t end   -- (a whisper window's name: shown, never read)
         if (type(t) ~= "string" or t == "") and St() then
             local fs = St().TextOf(tab)
             if fs then t = Call(fs, "GetText") end
+            if Secret(t) then return t end
         end
     end
     if (type(t) ~= "string" or t == "") and src.index and type(GetChatWindowInfo) == "function" then
@@ -334,9 +346,20 @@ end
 
 local UpdateTab, LayoutTabs
 
+-- A system message without a text (WoW Forever sends them) would only be an empty row.
+local function Empty(text, id)
+    if Secret(text) or Secret(id) or text ~= "" then return false end
+    local sys = type(ChatTypeInfo) == "table" and ChatTypeInfo.SYSTEM
+    return type(sys) == "table" and id ~= nil and id == sys.id
+end
+
 OnMessage = function(cf, text, r, g, b, id)
     local src = sources[cf]
     if not src or type(text) == "nil" then return end
+    local n = Count(cf)
+    if n and src.count and n < src.count then src.dirty = true; Wake() end   -- (emptied and filled again)
+    src.count = n
+    if Empty(text, id) then return end
     local line = { text, r, g, b, id, time and time() or nil }
     src.lines[#src.lines + 1] = line
     Trim(src.lines)
@@ -353,39 +376,15 @@ OnMessage = function(cf, text, r, g, b, id)
     end
 end
 
-OnChanged = function(cf, what, text, r, g, b, id)
-    local src = sources[cf]
-    if not src then return end
-    if Readable(cf) then
-        -- copy the frame's history again (once per frame; Blizzard refilters in chunks)
-        if what == "Clear" then
-            src.lines = {}
-            Rerender(src)
-        end
-        src.dirty = true
-        Wake()
-        return
-    end
-    if what == "Clear" then
-        src.lines = {}
-        Rerender(src)
-    elseif what == "BackFillMessage" and type(text) ~= "nil" then
-        table.insert(src.lines, 1, { text, r, g, b, id })
-        Trim(src.lines)
-        src.rerender = true
-        Wake()
-    end
-end
-
 OnRecolor = function(cf, id, r, g, b)
     local src = sources[cf]
     if not src or type(id) == "nil" then return end
     for _, line in ipairs(src.lines) do
-        if line[5] == id then line[2], line[3], line[4] = r, g, b end
+        if not Secret(line[5]) and line[5] == id then line[2], line[3], line[4] = r, g, b end
     end
     local ui = C.active
     local smf = ui and ui.smfs[src]
-    if smf then pcall(smf.UpdateColorByID, smf, id, r, g, b) end
+    if smf then src.rerender = true; Wake() end
 end
 
 -- Copies a Blizzard frame's whole history (keeping the times Formalize saw for known lines).
@@ -393,6 +392,7 @@ local function Resync(src)
     src.dirty = nil
     local cf = src.frame
     if not Readable(cf) then return end
+    src.count = Count(cf)
     local n = tonumber(Call(cf, "GetNumMessages")) or 0
     local times = {}
     for _, l in ipairs(src.lines) do
@@ -401,7 +401,7 @@ local function Resync(src)
     local lines = {}
     for i = math.max(1, n - MAX_LINES + 1), n do
         local ok, text, r, g, b, id = pcall(cf.GetMessageInfo, cf, i)
-        if ok and type(text) ~= "nil" then
+        if ok and type(text) ~= "nil" and not Empty(text, id) then
             local t
             if type(text) == "string" and not Secret(text) then t = times[text] end
             lines[#lines + 1] = { text, r, g, b, id, t }
@@ -618,9 +618,9 @@ local function KitFont(ui)
     return FONT
 end
 
-local function SetFont(fs, ui, size, flags)
-    local ok, done = pcall(fs.SetFont, fs, KitFont(ui), size, flags or "")
-    if not ok or done == false then pcall(fs.SetFont, fs, FONT, size, flags or "") end
+local function SetFont(fs, ui, size, flags, shadow)
+    local ok, done = pcall(S.SetFont, fs, KitFont(ui), size, flags or "", shadow)
+    if not ok or done == false then pcall(S.SetFont, fs, FONT, size, flags or "", shadow) end
 end
 
 local function Offset(smf)
@@ -693,8 +693,12 @@ end
 -- everything else goes to
 -- Blizzard's SetItemRef with ChatFrame1 as the chat frame (tooltips, whispers, player menus).
 local NAME_LINKS = { player = true, BNplayer = true, playerCommunity = true, BNplayerCommunity = true, channel = true }
-local function Link(_, link, text, button)
-    if type(link) ~= "string" then return end
+local lastLink, lastFrom, lastAt
+local function Link(from, link, text, button)
+    if type(link) ~= "string" or Secret(link) then return end
+    local at = GetTime and GetTime() or 0
+    if lastLink == link and lastAt == at and lastFrom ~= from then return end   -- (the text frame and the frame of its lines: one click)
+    lastLink, lastFrom, lastAt = link, from, at
     local kind = link:match("^([^:]+)")
     local shift = (IsModifiedClick and IsModifiedClick("CHATLINK")) or (IsShiftKeyDown and IsShiftKeyDown())
     local insert = (type(ChatFrameUtil) == "table" and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
@@ -717,13 +721,14 @@ local function Link(_, link, text, button)
     end
     if type(SetItemRef) == "function" then
         pcall(SetItemRef, link, text, button, ChatFrame1 or DEFAULT_CHAT_FRAME)
+        if kind:find("^censored") then C.AllAgain() end   -- (the game rewrites that line)
     end
 end
 
 local function MakeSMF(ui, src)
     local ok, smf = pcall(CreateFrame, "ScrollingMessageFrame", nil, ui.body)
     if not ok or type(smf) ~= "table" then return nil end
-    SetFont(smf, ui, tonumber(Setting("chat.fontsize", 13)) or 13, "")
+    SetFont(smf, ui, tonumber(Setting("chat.fontsize", 13)) or 13, "", true)
     Call(smf, "SetJustifyH", "LEFT")
     Call(smf, "SetMaxLines", MAX_LINES)
     Call(smf, "SetHyperlinksEnabled", true)
@@ -738,6 +743,15 @@ local function MakeSMF(ui, src)
     Call(smf, "EnableMouseWheel", true)
     smf:SetScript("OnMouseWheel", function(self, delta) Wheel(ui, self, delta) end)
     smf:SetScript("OnHyperlinkClick", Link)
+    -- (a text frame made by an addon starts with scrolling refused, and the mouse reaches the frame of its lines instead)
+    Call(smf, "SetScrollAllowed", true)
+    local rows = smf.FontStringContainer
+    if type(rows) == "table" and rows.SetScript then
+        Call(rows, "SetHyperlinksEnabled", true)
+        pcall(rows.SetScript, rows, "OnHyperlinkClick", Link)
+        Call(rows, "EnableMouseWheel", true)
+        pcall(rows.SetScript, rows, "OnMouseWheel", function(_, delta) Wheel(ui, smf, delta) end)
+    end
     smf:Hide()
     ui.smfs[src] = smf
     for _, line in ipairs(src.lines) do Show(ui, src, line) end
@@ -758,18 +772,66 @@ UpdateTab = function(ui, src)
     end
 end
 
+-- Only the game itself may change what its combat log listens to: asked by an addon it refuses ("forbidden"). So the
+-- player's click goes to the game's own filter button, which lies unseen over our tab.
+local quick = setmetatable({}, { __mode = "k" })   -- the game's button -> { parent, points, w, h, alpha }
+local quickHooked = setmetatable({}, { __mode = "k" })
+local function QuickButton(i, name)
+    local byId
+    for k = 1, 12 do
+        local b = _G["CombatLogQuickButtonFrameButton" .. k]
+        if type(b) ~= "table" then break end
+        if Call(b, "GetText") == name then return b end
+        if Call(b, "GetID") == i then byId = b end
+    end
+    return byId
+end
+local function LayQuick(ours, b)
+    if ours.quick and ours.quick ~= b then C.QuickHome(ours.quick) end
+    ours.quick = b
+    if not b then return end
+    if not quick[b] then
+        local home = { parent = b:GetParent(), points = {}, w = b:GetWidth(), h = b:GetHeight(), alpha = b:GetAlpha() }
+        for i = 1, b:GetNumPoints() do home.points[i] = { b:GetPoint(i) } end
+        quick[b] = home
+        if b.HookScript and not quickHooked[b] then
+            quickHooked[b] = true
+            b:HookScript("OnClick", function() C.AllAgain(); C.Soon() end)
+            b:HookScript("OnEnter", function(self) local o = quick[self] and quick[self].on if o then Call(o, "LockHighlight") end end)
+            b:HookScript("OnLeave", function(self) local o = quick[self] and quick[self].on if o then Call(o, "UnlockHighlight") end end)
+        end
+    end
+    quick[b].on = ours
+    b:SetParent(ours)
+    b:ClearAllPoints()
+    b:SetAllPoints(ours)
+    b:SetFrameLevel(ours:GetFrameLevel() + 5)
+    b:SetAlpha(0)
+    b:Show()
+end
+function C.QuickHome(b)
+    local home = quick[b]
+    if not home then return end
+    quick[b] = nil
+    if home.on then home.on.quick = nil end
+    b:SetParent(home.parent)
+    b:ClearAllPoints()
+    for _, p in ipairs(home.points) do b:SetPoint(unpack(p)) end
+    b:SetSize(home.w, home.h)
+    b:SetAlpha(home.alpha or 1)
+end
+
 local function SubTabs(ui)
     -- Blizzard_CombatLog's quick filters, as small kit tabs
     local list = {}
     local F = rawget(_G, "Blizzard_CombatLog_Filters")
-    if type(F) == "table" and type(F.filters) == "table" and type(Blizzard_CombatLog_QuickButton_OnClick) == "function" then
+    if type(F) == "table" and type(F.filters) == "table" then
         local any = false
         for _, flt in ipairs(F.filters) do if type(flt) == "table" and flt.onQuickBar then any = true end end
         for i, flt in ipairs(F.filters) do
             if type(flt) == "table" and type(flt.name) == "string" and (flt.onQuickBar or not any) then
-                list[#list + 1] = { name = flt.name, selected = F.currentFilter == i, click = function()
-                    pcall(Blizzard_CombatLog_QuickButton_OnClick, i)
-                end }
+                local b = QuickButton(i, flt.name)
+                if b then list[#list + 1] = { name = flt.name, selected = F.currentFilter == i, button = b } end
             end
         end
     else
@@ -779,9 +841,7 @@ local function SubTabs(ui)
             local t = Call(b, "GetText")
             if type(t) == "string" and t ~= "" and Call(b, "IsShown") ~= false then
                 local checked = Call(b, "GetChecked")
-                list[#list + 1] = { name = t, selected = checked == true or checked == 1, click = function()
-                    Call(b, "Click")
-                end }
+                list[#list + 1] = { name = t, selected = checked == true or checked == 1, button = b }
             end
         end
     end
@@ -802,10 +862,6 @@ local function LayoutSub(ui)
             local hl = b:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints(b)
             hl:SetColorTexture(1, 1, 1, 0.08)
-            b:SetScript("OnClick", function(self)
-                if self.entry then self.entry.click() end
-                C.Soon()
-            end)
             ui.subs[i] = b
         end
         b.entry = e
@@ -823,8 +879,12 @@ local function LayoutSub(ui)
             b.text:SetTextColor(Y.Color(ui.kit, e.selected and "text" or "muted"))
         end
         b:Show()
+        pcall(LayQuick, b, e.button)
     end
-    for i = #list + 1, #ui.subs do ui.subs[i]:Hide() end
+    for i = #list + 1, #ui.subs do
+        ui.subs[i]:Hide()
+        if ui.subs[i].quick then pcall(C.QuickHome, ui.subs[i].quick) end
+    end
     return #list > 0
 end
 
@@ -923,7 +983,8 @@ LayoutTabs = function(ui)
         SetFont(tab.text, ui, 12, "")
         local label = TabText(src)
         tab.text:SetText(label)
-        local w = (tonumber(Call(tab.text, "GetStringWidth")) or (#label * 6)) + 16
+        local w = Call(tab.text, "GetStringWidth")
+        if Secret(label) or Secret(w) then w = 76 else w = (tonumber(w) or (#label * 6)) + 16 end
         if w < 36 then w = 36 end
         widths[i] = w
         total = total + w + 2
@@ -1220,10 +1281,16 @@ function C.ApplyText()
     local size = tonumber(Setting("chat.fontsize", 13)) or 13
     local fade = Setting("chat.fade", true) ~= false
     for _, smf in pairs(ui.smfs) do
-        SetFont(smf, ui, size, "")
+        SetFont(smf, ui, size, "", true)
         Call(smf, "SetFading", fade)
         if not fade then Call(smf, "ResetAllFadeTimes") end
     end
+end
+
+-- Every history is copied again (only what changed is drawn again).
+function C.AllAgain()
+    for _, src in ipairs(order) do if not src.failed then src.dirty = true end end
+    Wake()
 end
 
 function C.RerenderAll()
@@ -1290,7 +1357,7 @@ local function ChatSig()
             local name, size, _, _, _, _, docked = "", 0, nil, nil, nil, nil, nil
             if GetChatWindowInfo then
                 local ok, a, b, c, d, e, f, g = pcall(GetChatWindowInfo, i)
-                if ok then name, size, docked = a, b, g end
+                if ok then name, size, docked = Secret(a) and "?" or a, b, g end
             end
             out[#out + 1] = tostring(shown) .. tostring(name) .. tostring(size) .. tostring(docked)
         end
@@ -1311,6 +1378,14 @@ function C.Watch()
         local first = lastSig == nil
         lastSig = sig
         if not first then C.Discover(); C.Soon() end
+    end
+    -- what the game faded in again; histories it cleared or filled again
+    if St() and not C.active.legacy then St().Again("chat") end
+    for _, src in ipairs(order) do
+        if not src.failed and not src.dirty then
+            local n = Count(src.frame)
+            if n and n ~= src.count then src.dirty = true; Wake() end
+        end
     end
     -- the edit box: back in its place, arrow keys without Alt
     for eb, sv in pairs(ebSaved) do
@@ -1337,16 +1412,38 @@ end
 
 local events = CreateFrame("Frame")
 for _, e in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS", "PLAYER_ENTERING_WORLD",
-    "EDIT_MODE_LAYOUTS_UPDATED", "ADDON_LOADED", "PLAYER_REGEN_ENABLED" }) do
+    "EDIT_MODE_LAYOUTS_UPDATED", "ADDON_LOADED", "PLAYER_REGEN_ENABLED", "UPDATE_CHAT_COLOR", "PLAYER_REPORT_SUBMITTED",
+    "CAUTIONARY_CHAT_MESSAGE", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER",
+    "CHAT_MSG_BN_WHISPER_INFORM" }) do
     pcall(events.RegisterEvent, events, e)
 end
-events:SetScript("OnEvent", function(_, event, arg)
+-- A whisper may have opened a window of its own: looked at once the game is done with it.
+local function NewWindows()
+    local n = #order
+    C.Discover()
+    if #order ~= n then C.Soon() end
+end
+-- The colour of a kind of message was changed.
+function C.Recolor(kind, r, g, b)
+    if type(kind) ~= "string" or type(ChatTypeInfo) ~= "table" then return end
+    kind = kind:upper()
+    for _, k in ipairs(kind == "WHISPER" and { "WHISPER", "REPLY" } or { kind }) do
+        local info = ChatTypeInfo[k]
+        if type(info) == "table" and info.id then
+            for _, src in ipairs(order) do OnRecolor(src.frame, info.id, r, g, b) end
+        end
+    end
+end
+events:SetScript("OnEvent", function(_, event, arg, r, g, b)
     if not C.active then return end
     if event == "ADDON_LOADED" then
         if arg == "Blizzard_CombatLog" then HookBlizzard(); C.Soon() end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" and not C.queued then return end
+    if event == "UPDATE_CHAT_COLOR" then pcall(C.Recolor, arg, r, g, b) return end
+    if event == "PLAYER_REPORT_SUBMITTED" or event == "CAUTIONARY_CHAT_MESSAGE" then S.After(0, C.AllAgain) return end
+    if event:find("WHISPER", 1, true) then S.After(0, function() if C.active then pcall(NewWindows) end end) return end
     C.Soon()
 end)
 
@@ -1451,6 +1548,7 @@ function C.Restore(lf)
     C.active = nil
     ui.dragging = false
     ui.root:Hide()
+    for _, b in ipairs(ui.subs or {}) do if b.quick then pcall(C.QuickHome, b.quick) end end
     if copyWin then copyWin:Hide() end
     for o, s in pairs(mouseSaved) do
         mouseSaved[o] = nil

@@ -17,7 +17,7 @@ end
 local function Call(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, a = pcall(fn, ...)
-    if ok then return a end
+    if ok and not (issecretvalue and issecretvalue(a)) then return a end
 end
 
 -- What applies now: text and colour, or nil.

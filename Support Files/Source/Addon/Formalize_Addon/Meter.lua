@@ -527,6 +527,12 @@ end
 M.HasOwnMeter = HasDamageMeterApi
 
 local function CurrentType() return Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current or 1 end
+-- The game lists a feigned death as a death too; only a real one has a recap to look back at.
+function M.RealDeath(e)
+    local id = e.deathRecapID
+    if type(id) == "nil" or IsSecret(id) then return true end
+    return (tonumber(id) or 0) > 0
+end
 -- The fight going on, from the game's own meter (its numbers may be secret: shown, never counted with).
 local function FromApi(mode)
     local types = DM_TYPE[mode]
@@ -547,15 +553,16 @@ local function FromApi(mode)
                 any = true
                 local list = session.combatSources or session.sources or session
                 for _, e in ipairs(type(list) == "table" and list or {}) do
-                    if type(e) == "table" and not (not IsSecret(e.sourceDisplayType) and e.sourceDisplayType == 2) then
+                    if type(e) == "table" and not (not IsSecret(e.sourceDisplayType) and e.sourceDisplayType == 2)
+                        and (mode ~= "deaths" or M.RealDeath(e)) then
                         local v = mode == "deaths" and 1 or PER_SECOND[mode] and (e.amountPerSecond or e.totalAmount) or (e.totalAmount or e.amount or e.value)
                         local key = (not IsSecret(e.name) and e.name) or nil
                         local row = (#types > 1 or mode == "deaths") and key and byName[key]
                         if row and not IsSecret(v) and not IsSecret(row.value) then
                             row.value = (tonumber(row.value) or 0) + (tonumber(v) or 0)
                         else
-                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = e.isLocalPlayer,
-                                key = e.sourceGUID, creature = e.sourceCreatureID }
+                            row = { name = e.name, class = e.classFilename or e.class, value = v, isPlayer = not IsSecret(e.isLocalPlayer) and e.isLocalPlayer == true,
+                                key = e.sourceGUID, creature = e.sourceCreatureID, recap = e.deathRecapID }
                             rows[#rows + 1] = row
                             if key then byName[key] = row end
                         end
@@ -576,18 +583,6 @@ local function FromApi(mode)
     return rows
 end
 
-local function GroupUnits()
-    local list = { "player" }
-    if IsInRaid and IsInRaid() then
-        list = {}
-        for i = 1, 40 do list[#list + 1] = "raid" .. i end
-    elseif IsInGroup and IsInGroup() then
-        for i = 1, 4 do list[#list + 1] = "party" .. i end
-    end
-    if UnitExists and UnitExists("pet") then list[#list + 1] = "pet" end
-    return list
-end
-
 -- What the numbers of a list of actors are for a mode.
 local function ActorRows(mode, actors, dur)
     local field, rows = FIELD[mode], {}
@@ -605,7 +600,7 @@ end
 
 -- "133" -> "Fireball", "6603|Cat" -> "Auto Attack (Cat)"
 function M.SpellName(spell)
-    if spell == "other" then return "Other" end
+    if not IsSecret(spell) and spell == "other" then return "Other" end
     local id, by = spell, nil
     if not IsSecret(spell) and type(spell) == "string" then
         local a, b = spell:match("^(.-)|(.*)$")
@@ -616,15 +611,60 @@ function M.SpellName(spell)
         local fn = type(C_Spell) == "table" and C_Spell.GetSpellName or GetSpellInfo
         local ok, n = pcall(fn, id)
         name = ok and n or nil
-        if name == nil then name = IsSecret(id) and "?" or "Ability " .. tostring(id) end
+        if type(name) == "nil" then name = IsSecret(id) and "?" or "Ability " .. tostring(id) end
     end
     if by then return tostring(name) .. " (" .. by .. ")" end
     return name
 end
 
--- One player's abilities: actor = { key, name, creature }.
+-- "Claw (Cat)": a pet's ability says whose it is, a secret name too.
+local function WithPet(name, pet)
+    if type(pet) == "nil" or (not IsSecret(pet) and pet == "") then return name end
+    local ok, both = pcall(string.format, "%s (%s)", name, pet)
+    return ok and both or name
+end
+-- What happened to somebody just before they died, the killing blow first: the bar is the health left.
+-- Any part of it may be secret: that part goes to the row whole.
+local function RecapRows(id)
+    if type(id) == "nil" or IsSecret(id) or not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return nil end
+    local ok, list = pcall(C_DeathRecap.GetRecapEvents, id)
+    if not ok or type(list) ~= "table" or #list == 0 then return nil end
+    local full
+    if C_DeathRecap.GetRecapMaxHealth then
+        local fine, hp = pcall(C_DeathRecap.GetRecapMaxHealth, id)
+        if fine and (IsSecret(hp) or (tonumber(hp) or 0) > 0) then full = hp end
+    end
+    local rows, died = {}, list[1].timestamp
+    for i, e in ipairs(list) do
+        local kind = not IsSecret(e.event) and e.event or ""
+        local heal = kind == "SPELL_HEAL" or kind == "SPELL_PERIODIC_HEAL"
+        local name = e.spellName
+        if not IsSecret(name) then
+            if not name or name == "" then name = heal and "Heal" or kind == "SWING_DAMAGE" and "Melee" or "Unknown" end
+            if not IsSecret(e.timestamp) and not IsSecret(died) and tonumber(e.timestamp) and tonumber(died) then
+                local before = died - e.timestamp
+                name = string.format("%s%.1f s %s", before >= 0.05 and "-" or "", before, name)
+            end
+        end
+        local text = M.Short(e.amount)
+        if not IsSecret(e.amount) then
+            text = (heal and "+" or "-") .. text
+            local over = e.overkill
+            if i == 1 and not heal and not IsSecret(over) and (tonumber(over) or 0) > 0 then text = text .. " (" .. M.Short(over) .. " overkill)" end
+        end
+        rows[i] = { name = name, value = e.currentHP or 0, text = text, plain = true }
+    end
+    rows.max = full or rows[#rows].value
+    return rows
+end
+
+-- One player's abilities: actor = { key, name, creature, recap }.
 function M.AbilityRows(mode, view, actor)
-    if mode == "deaths" then return {}, "The game doesn't say what killed them" end
+    if mode == "deaths" then
+        local rows = view == "current" and RecapRows(actor.recap)
+        if rows then return rows end
+        return {}, "The game doesn't say what killed them"
+    end
     local H = S.Sessions
     if view == "current" and HasDamageMeterApi() and mode ~= "impaired" then
         if IsSecret(actor.key) then return {}, "Shown when the fight is over" end
@@ -635,7 +675,7 @@ function M.AbilityRows(mode, view, actor)
                 any = true
                 for _, sp in ipairs(one.combatSpells or {}) do
                     local v = PER_SECOND[mode] and sp.amountPerSecond or sp.totalAmount
-                    rows[#rows + 1] = { name = M.SpellName(sp.spellID), value = v, text = ValueText(mode, v), plain = true }
+                    rows[#rows + 1] = { name = WithPet(M.SpellName(sp.spellID), sp.creatureName), value = v, text = ValueText(mode, v), plain = true }
                 end
                 rows.max = rows[1] and rows[1].value
             end
@@ -669,18 +709,15 @@ function M.Rows(mode, segment)
     if mode == "threat" then
         if not UnitDetailedThreatSituation then return {}, "No data on this client" end
         if not (UnitExists and UnitExists("target")) then return {}, "No target" end
+        local mob = S.ThreatMeter.Mob()
+        if not mob then return {}, "No enemy" end
         local rows = {}
-        for _, u in ipairs(GroupUnits()) do
-            if UnitExists(u) then
-                local ok, _, _, scaled = pcall(UnitDetailedThreatSituation, u, "target")
-                if ok and type(scaled) == "number" and not IsSecret(scaled) then
-                    local _, class = UnitClass(u)
-                    rows[#rows + 1] = { name = S.Bindings.FullName(u), class = class, value = scaled,
-                        text = string.format("%d%%", math.floor(scaled + 0.5)) }
-                end
-            end
+        for _, t in ipairs(S.ThreatMeter.Group(mob)) do
+            local _, class = UnitClass(t.unit)
+            if IsSecret(class) then class = nil end
+            rows[#rows + 1] = { name = S.Bindings.FullName(t.unit), class = class, value = t.pct,
+                text = string.format("%d%%", math.floor(t.pct + 0.5)) }
         end
-        table.sort(rows, function(a, b) return a.value > b.value end)
         rows.max = 100
         return rows, (#rows == 0) and "No threat" or nil
     end
@@ -775,7 +812,8 @@ function M.TextDps()
     local me = UnitGUID and UnitGUID("player")
     local myName, mine = S.Bindings.FullName("player"), UnitName and UnitName("player")
     for _, r in ipairs(rows) do
-        if r.isPlayer or (me and r.guid == me) or (not r.guid and (r.name == myName or r.name == mine)) then return "%s", r.text end
+        if r.isPlayer or (me and r.guid == me) then return "%s", r.text end
+        if not r.guid and not IsSecret(r.name) and ((not IsSecret(myName) and r.name == myName) or (not IsSecret(mine) and r.name == mine)) then return "%s", r.text end
     end
     return ""
 end
@@ -855,8 +893,9 @@ end
 
 ev:SetScript("OnEvent", function(_, event, ...)
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-        if CombatLogGetCurrentEventInfo then
-            M.OnCombatEvent(CombatLogGetCurrentEventInfo())
+        local read = S.Api("CombatLogGetCurrentEventInfo")
+        if read then
+            M.OnCombatEvent(read())
         else
             M.OnCombatEvent(...)
         end
@@ -964,7 +1003,7 @@ function M.OpenMenu(m, anchor)
             row.hl = Skin(row, "menu.highlight", kit, ar, ag, ab, 0.25)
             row.hl:Hide()
         end
-        if Rr then Rr.KitFont(row.text, m.layout, kit, 12, "") else row.text:SetFont(FONT, 12, "") end
+        if Rr then Rr.KitFont(row.text, m.layout, kit, 12, "") else S.SetFont(row.text, FONT, 12, "") end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -pad - (i - 1) * rowH)
         row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -pad - (i - 1) * rowH)
@@ -1018,14 +1057,14 @@ function M.SetView(m, view)
     if not m.view and view ~= M.Segment() then M.ToggleSegment() else M.UpdateModes() end
 end
 function M.SetActor(m, row)
-    if row and not row.plain then m.actor = { key = row.isPlayer and UnitGUID and UnitGUID("player") or row.key, name = row.name, creature = row.creature }
+    if row and not row.plain then m.actor = { key = row.isPlayer and UnitGUID and UnitGUID("player") or row.key, name = row.name, creature = row.creature, recap = row.recap }
     else m.actor = nil end
     m.offset = 0
     M.UpdateModes()
 end
 -- A name as the meter shows it, or a word for it while the game keeps it secret.
 function M.PlainName(name)
-    if name == nil or IsSecret(name) then return "Player" end
+    if IsSecret(name) or name == nil then return "Player" end
     if S.Bindings and S.Bindings.FormatName then return S.Bindings.FormatName(name) end
     return name
 end
@@ -1160,9 +1199,10 @@ end
 function M.Link(m, channel)
     local lines = M.ChatLines(m)
     if not lines or #lines < 2 then S.Print("The meter has nothing to link.") return false end
-    local send = (type(C_ChatInfo) == "table" and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if type(send) ~= "function" then return false end
-    for _, line in ipairs(lines) do pcall(send, line, channel) end
+    for _, line in ipairs(lines) do
+        local ok, why = S.Say(line, channel)
+        if not ok then if why then S.Print(why) end return false end
+    end
     return true
 end
 function M.MakeTools(m)
@@ -1190,7 +1230,7 @@ function M.MakeTools(m)
         Skin(b, "button", m.kit, 0.12, 0.14, 0.18, 0.95)
         b.text = b:CreateFontString(nil, "OVERLAY")
         b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
-        if R() then R().KitFont(b.text, m.layout, m.kit, 9, "") else b.text:SetFont(FONT, 9, "") end
+        if R() then R().KitFont(b.text, m.layout, m.kit, 9, "") else S.SetFont(b.text, FONT, 9, "") end
         b.text:SetText(q[1])
         b:SetScript("OnClick", q[4])
         b:SetScript("OnEnter", function(self)
@@ -1342,7 +1382,7 @@ function M.Build(lf, layout, l, preview, ctx)
     m.mode = preview and (legacy or mode) or M.ModeFor(m)
     m.segment = M.Segment()
     local msg = lf:CreateFontString(nil, "OVERLAY")
-    msg:SetFont(FONT, 12, "OUTLINE")
+    S.SetFont(msg, FONT, 12, "OUTLINE")
     msg:SetPoint("TOP", lf, "TOP", 0, -3)
     msg:SetTextColor(0.7, 0.75, 0.8, 1)
     m.msg = msg

@@ -116,7 +116,7 @@ local function Font(fs, layout, kit, size)
     if S.Render and S.Render.KitFont then
         if pcall(S.Render.KitFont, fs, layout, kit, size, "", DEFAULT_FONT) then return end
     end
-    fs:SetFont(DEFAULT_FONT, size, "")
+    S.SetFont(fs, DEFAULT_FONT, size, "")
 end
 
 local function Clamp(v, lo, hi)
@@ -213,7 +213,10 @@ local function MenuFrame()
     menu:EnableMouse(true)
     menu:SetClampedToScreen(true)
     menu:Hide()
-    menu:SetScript("OnHide", function() if catcher then catcher:Hide() end end)
+    menu:SetScript("OnHide", function()
+        if catcher then catcher:Hide() end
+        if S.Widgets and S.Widgets.LeaveQuest then S.Widgets.LeaveQuest() end
+    end)
     menu.bgHolder = CreateFrame("Frame", nil, menu)
     menu.bgHolder:SetAllPoints(menu)
     menu.bgHolder:SetFrameLevel(menu:GetFrameLevel())
@@ -284,7 +287,7 @@ function K.OpenMenu(anchor, items, current, onPick, kit, layout)
             row.text:SetPoint("LEFT", row, "LEFT", 8, 0)
             row.text:SetPoint("RIGHT", row, "RIGHT", -8, 0)
             row.text:SetJustifyH("LEFT")
-            row:SetScript("OnEnter", function(self) self.hlHolder:Show() end)
+            row:SetScript("OnEnter", function(self) self.hlHolder:Show(); if self.enter then self.enter(self) end end)
             row:SetScript("OnLeave", function(self) self.hlHolder:Hide() end)
             m.rows[i] = row
         end
@@ -299,6 +302,7 @@ function K.OpenMenu(anchor, items, current, onPick, kit, layout)
         local chosen = current ~= nil and (item.value == current or tostring(item.value) == tostring(current))
         if chosen then row.text:SetTextColor(ar, ag, ab, 1) else row.text:SetTextColor(tr, tg, tb, 1) end
         local value = item.value
+        row.enter = item.enter
         row:SetScript("OnClick", function()
             K.CloseMenu()
             if onPick then onPick(value) end
@@ -356,6 +360,7 @@ function K.ScrollBar(sf, content, kit)
         self.dragFrom = cy / (self:GetEffectiveScale() or 1)
         self.dragStart = sf:GetVerticalScroll() or 0
         self:SetScript("OnUpdate", function()
+            if IsMouseButtonDown and not IsMouseButtonDown() then self:SetScript("OnUpdate", nil) return end   -- (released out of sight)
             local _, y = GetCursorPosition()
             y = y / (self:GetEffectiveScale() or 1)
             local h, ch, bh = sf:GetHeight() or 0, content:GetHeight() or 0, bar:GetHeight() or 1
@@ -366,6 +371,7 @@ function K.ScrollBar(sf, content, kit)
         end)
     end)
     thumb:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
+    thumb:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
     return Update
 end
 
@@ -808,7 +814,7 @@ function K.Attach(f, layout, p)
             end
             local list = { lf = it.lf, bind = Str(it.c.bind) or "frames", x = x, y = y, w = w, h = h,
                 template = {}, rows = {} }
-            local top, bottom = math.huge, -math.huge
+            local top, bottom = 1e6, -1e6
             for _, o in ipairs(items) do
                 if o ~= it and not template[o.lf] and Inside(o.l, x, y, w, h) then
                     local b = tostring(o.c.bind or "")

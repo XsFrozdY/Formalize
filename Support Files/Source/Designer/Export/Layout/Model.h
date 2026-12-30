@@ -458,7 +458,7 @@ std::vector<bool> InsideMask(const OutLayer& l, int w, int h, double inset);
 // Largest upright rectangle of true cells: x, y, w, h. false when there is none.
 bool LargestRect(const std::vector<bool>& cells, int w, int h, int out[4]);
 // 64x64 32-bit TGA (top-left origin): white where the shape is, transparent elsewhere (4x4 samples per pixel).
-std::string MaskTga(const OutLayer& l);
+std::string MaskTga(const OutLayer& l, int size = 64);   // size: px on each side
 // White, for the addon to colour: the outline of these shapes with a soft edge around (kHaloPad px more on every side).
 constexpr int kHaloPad = 10;
 std::wstring HaloSvg(const std::vector<const OutLayer*>& layers, int x0, int y0, int x1, int y1, double inside);

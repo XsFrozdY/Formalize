@@ -56,6 +56,7 @@ local function Short(v)
     end
     return v
 end
+B.Short = Short
 
 -- A curve that turns 0-1 into 0-100, for the *Percent functions.
 local curve100
@@ -127,6 +128,20 @@ end
 local function Num(v)   -- a plain number that is known not to be secret, else nil
     if IsSecret(v) then return nil end
     return tonumber(v)
+end
+
+-- Known to be dead (not a ghost, which has its health): a corpse gets no more health news, so nothing may wait for it.
+local function IsDead(u)
+    if not UnitIsDead then return false end
+    local ok, dead = pcall(UnitIsDead, u)
+    return ok and not IsSecret(dead) and dead == true
+end
+
+-- Known to be offline: the game no longer knows their health, so the bar stays full (as its own frames do).
+local function IsAway(u)
+    if not UnitIsConnected then return false end
+    local ok, on = pcall(UnitIsConnected, u)
+    return ok and not IsSecret(on) and on == false and UnitExists ~= nil and UnitExists(u) == true
 end
 
 local function HealthPctFn(u)
@@ -250,6 +265,122 @@ local function CastInfo(u)
 end
 B.CastInfo = CastInfo
 
+-- The game's own clock of a cast (its times are secret while others cast in a fight): it tells how far the cast is
+-- without the addon ever reading it. A channel runs backwards.
+local function CastClock(u, channel)
+    local fn = channel and UnitChannelDuration or UnitCastingDuration
+    if type(fn) ~= "function" then return nil end
+    local ok, d = pcall(fn, u)
+    return ok and type(d) ~= "nil" and d or nil
+end
+local function ClockShare(d, channel)
+    local ok, v = pcall(channel and d.GetRemainingPercent or d.GetElapsedPercent, d)
+    if ok then return v end
+end
+local function ClockFn(d, channel)
+    local fn = channel and d.EvaluateRemainingPercent or d.EvaluateElapsedPercent
+    if type(fn) ~= "function" then return nil end
+    return function(curve) return fn(d, curve) end
+end
+B.ClockShare, B.ClockFn = ClockShare, ClockFn
+
+-- The game's own clock of a buff or debuff whose times it keeps secret, or nil.
+function B.AuraClock(u, auraID)
+    local fn = C_UnitAuras and C_UnitAuras.GetAuraDuration
+    if type(fn) ~= "function" or type(auraID) == "nil" then return nil end
+    local ok, d = pcall(fn, u, auraID)
+    return ok and type(d) ~= "nil" and d or nil
+end
+
+-- Lets the game write a clock's time left into a text (which nobody here may read). d = nil: the text is ours again.
+-- Returns whether the game writes it.
+local clockTexts, clockFormat = setmetatable({}, { __mode = "k" }), nil
+local function ClockFormat()
+    if clockFormat ~= nil then return clockFormat or nil end
+    clockFormat = false
+    local near = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Nearest
+    if near == nil or not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then return nil end
+    local ok, f = pcall(C_StringUtil.CreateNumericRuleFormatter)
+    if ok and f and pcall(f.SetBreakpoints, f, {
+        { threshold = 0, format = "%.1f", rounding = near },
+        { threshold = 10, format = "%d", step = 1, rounding = near },
+        { threshold = 60, format = "%dm", step = 60, rounding = near, components = { { div = 60 } } },
+        { threshold = 3600, format = "%dh", step = 3600, rounding = near, components = { { div = 3600 } } },
+    }) then clockFormat = f end
+    return clockFormat or nil
+end
+B.ClockFormat = ClockFormat
+function B.ClockText(fs, d)
+    local t = clockTexts[fs]
+    if not d then
+        if t and t.on then t.on = false pcall(t.bind.SetEnabled, t.bind, false) end
+        return false
+    end
+    if t == nil then
+        t = {}
+        clockTexts[fs] = t
+        local fmt = C_DurationUtil and C_DurationUtil.CreateDurationTextBinding and ClockFormat()
+        if fmt then
+            local ok, b = pcall(C_DurationUtil.CreateDurationTextBinding)
+            if ok and b and pcall(b.SetFontString, b, fs) and pcall(b.SetFormatter, b, fmt) then
+                pcall(b.SetUpdateInterval, b, 0.1)
+                pcall(b.SetExpiredText, b, "")
+                pcall(b.SetZeroDurationText, b, "")
+                t.bind = b
+            end
+        end
+    end
+    if not t.bind then return false end
+    t.on = pcall(t.bind.SetDuration, t.bind, d) and pcall(t.bind.SetEnabled, t.bind, true)
+    return t.on
+end
+
+-- Combo points on the target (maybe secret). The game's own count changes with the target at once; the power of that
+-- name follows later, so it is only asked where the count is missing.
+local COMBO = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+function B.ComboPoints()
+    if GetComboPoints then
+        local ok, c = pcall(GetComboPoints, "player", "target")
+        if ok and type(c) ~= "nil" then return c end
+    end
+    local ok, c = pcall(UnitPower, "player", COMBO)
+    return ok and c or 0
+end
+B.COMBO_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED", "UNIT_COMBO_POINTS" }
+-- How bright pip i of n is, worked out by the game: `on` with that many points, else `off`. nil = can't say.
+local comboCurves = {}
+function B.ComboAlpha(i, n, on, off)
+    if not (UnitPowerPercent and C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
+    local key = i .. ":" .. n .. ":" .. on .. ":" .. off
+    local c = comboCurves[key]
+    if c == nil then
+        local ok, made = pcall(C_CurveUtil.CreateCurve)
+        c = ok and made or false
+        if c then
+            c:AddPoint(0, off)
+            c:AddPoint((i - 0.6) / n, off)
+            c:AddPoint((i - 0.4) / n, on)
+            c:AddPoint(1, on)
+        end
+        comboCurves[key] = c
+    end
+    if not c then return nil end
+    local ok, v = pcall(UnitPowerPercent, "player", COMBO, false, c)
+    if ok then return v end
+end
+
+-- The hunter pet's mood: 1 unhappy, 2 content, 3 happy; nil without such a pet.
+function B.PetMood()
+    if HasPetUI then
+        local ok, _, hunters = pcall(HasPetUI)
+        if ok and not IsSecret(hunters) and not hunters then return nil end
+    end
+    local fn = C_PetInfo and C_PetInfo.GetPetHappiness or GetPetHappiness
+    if not fn then return nil end
+    local ok, h = pcall(fn)
+    return ok and Num(h) or nil
+end
+
 -- The part of a cast that latency eats (the Lag Bar), as a share of the cast, 0..1.
 local function LagFraction(durationMS)
     if not durationMS or durationMS <= 0 or not GetNetStats then return 0 end
@@ -263,14 +394,12 @@ end
 
 local function Threat(u)
     if not UnitDetailedThreatSituation then return nil end
-    local ok, tanking, status, scaled
-    if UnitCanAttack and UnitCanAttack("player", u) then
-        ok, tanking, status, scaled = pcall(UnitDetailedThreatSituation, "player", u)
-    else
-        ok, tanking, status, scaled = pcall(UnitDetailedThreatSituation, u, "target")
-    end
-    if ok then return scaled end
-    return nil
+    -- an enemy: your threat on it; a friend: theirs on the enemy you fight (a targeted friend: yours)
+    local T = S.ThreatMeter
+    if S.Extras.Is(UnitCanAttack, "player", u) then return (T.Of("player", u)) end
+    local mob = T.Mob()
+    if not mob then return nil end
+    return (T.Of(u == "target" and "player" or u, mob))
 end
 
 local CLASSIFICATION = { elite = "Elite", rareelite = "Rare Elite", rare = "Rare", worldboss = "Boss" }
@@ -290,9 +419,10 @@ end
 -- Text tokens. Each function returns a format piece and its arguments.
 -- Unit tokens are "uf.<unit>.<name>"; the function gets the unit.
 ---------------------------------------------------------------------------
-local UNIT_EVENTS_HEALTH = { "UNIT_HEALTH", "UNIT_MAXHEALTH" }
+local UNIT_EVENTS_HEALTH = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_CONNECTION" }
 local UNIT_EVENTS_POWER = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
-local UNIT_EVENTS_PRED = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }
+local UNIT_EVENTS_PRED = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED",
+    "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_CONNECTION", "UNIT_FACTION" }
 -- (kept with the saved settings: a picture or a cast that fails in the game can be looked up afterwards)
 do
     local out = CreateFrame("Frame")
@@ -337,8 +467,8 @@ function B.CountKill(sourceGUID, destGUID, sourceFlags)
     local id = NpcId(destGUID)
     if not id or not FormalizeDB then return end
     local mine = sourceGUID == (UnitGUID and UnitGUID("player")) or sourceGUID == (UnitGUID and UnitGUID("pet"))
-    if not mine and sourceFlags and COMBATLOG_OBJECT_AFFILIATION_PARTY and bit and bit.band then
-        mine = bit.band(sourceFlags, (COMBATLOG_OBJECT_AFFILIATION_MINE or 1) + COMBATLOG_OBJECT_AFFILIATION_PARTY + (COMBATLOG_OBJECT_AFFILIATION_RAID or 0)) ~= 0
+    if not mine and sourceFlags and S.CombatFlag("Party") and bit and bit.band then
+        mine = bit.band(sourceFlags, (S.CombatFlag("Mine") or 1) + S.CombatFlag("Party") + (S.CombatFlag("Raid") or 0)) ~= 0
     end
     if not mine then return end
     FormalizeDB.kills = FormalizeDB.kills or {}
@@ -439,6 +569,7 @@ local UNIT_TOKENS = {
     ["health.current"] = { events = UNIT_EVENTS_HEALTH, fn = function(u) return "%s", Short(UnitHealth(u)) end },
     ["health.max"] = { events = UNIT_EVENTS_HEALTH, fn = function(u) return "%s", Short(UnitHealthMax(u)) end },
     ["health.percent"] = { events = UNIT_EVENTS_HEALTH, fn = function(u)
+        if IsDead(u) then return PercentPiece(0) end
         return PercentPiece(Percent(HealthPctFn(u), UnitHealth(u), UnitHealthMax(u)))
     end },
     ["health.full"] = { events = UNIT_EVENTS_HEALTH, fn = function(u)
@@ -504,16 +635,30 @@ local UNIT_TOKENS = {
     ["cast.percent"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
         local name, startMS, endMS, channel = CastInfo(u)
         startMS, endMS = Num(startMS), Num(endMS)
-        if type(name) == "nil" or not startMS or not endMS or endMS <= startMS then return "" end
+        if type(name) == "nil" then return "" end
+        if not startMS or not endMS then
+            local d, c = CastClock(u, channel), PercentCurve()
+            local fn = d and c and ClockFn(d, channel)
+            local ok, share = pcall(fn or error, c)
+            if fn and ok and type(share) ~= "nil" then return "%.0f%%", share end
+            return ""
+        end
+        if endMS <= startMS then return "" end
         local f = (GetTime() * 1000 - startMS) / (endMS - startMS)
         if f < 0 then f = 0 elseif f > 1 then f = 1 end
         if channel then f = 1 - f end
         return "%.0f%%", f * 100
     end },
     ["cast.time"] = { events = UNIT_EVENTS_CAST, poll = "frame", fn = function(u)
-        local name, _, endMS = CastInfo(u)
+        local name, _, endMS, channel = CastInfo(u)
         endMS = Num(endMS)
-        if type(name) == "nil" or not endMS then return "" end
+        if type(name) == "nil" then return "" end
+        if not endMS then
+            local d = CastClock(u, channel)
+            local ok, left = pcall(function() return d:GetRemainingDuration() end)
+            if ok and type(left) ~= "nil" then return "%.2f", left end
+            return ""
+        end
         local left = endMS / 1000 - GetTime()
         if left < 0 then left = 0 end
         return "%.2f", left   -- (counts on with every picture, as smoothly as the health and resource numbers)
@@ -557,12 +702,8 @@ local UNIT_TOKENS = {
         return "+%s", Short(r)
     end },
     money = { events = { "PLAYER_MONEY" }, fn = function() return Money() end },
-    combo = { events = { "UNIT_POWER_FREQUENT", "PLAYER_TARGET_CHANGED" }, fn = function()
-        local c
-        if GetComboPoints then c = GetComboPoints("player", "target") end
-        if (c == nil or c == 0) and Enum and Enum.PowerType and Enum.PowerType.ComboPoints then
-            c = UnitPower("player", Enum.PowerType.ComboPoints)
-        end
+    combo = { events = B.COMBO_EVENTS, fn = function()
+        local c = B.ComboPoints()
         if IsSecret(c) then return "%s", c end
         if not tonumber(c) or c <= 0 then return "" end
         return "%d", c
@@ -572,17 +713,6 @@ local UNIT_TOKENS = {
 UNIT_TOKENS["health.value"] = UNIT_TOKENS.health
 UNIT_TOKENS["power.value"] = UNIT_TOKENS.power
 UNIT_TOKENS["xp.current"] = { events = { "PLAYER_XP_UPDATE" }, fn = function() return "%s", Short(UnitXP("player")) end }
-
-local function GroupUnits()
-    local list = { "player" }
-    if IsInRaid and IsInRaid() then
-        list = {}
-        for i = 1, 40 do list[#list + 1] = "raid" .. i end
-    elseif IsInGroup and IsInGroup() then
-        for i = 1, 4 do list[#list + 1] = "party" .. i end
-    end
-    return list
-end
 
 local function TrackedQuest()
     if C_QuestLog and C_QuestLog.GetQuestIDForQuestWatchIndex then
@@ -602,7 +732,7 @@ local TOKENS = {
         return "%s", name
     end },
     ["chat.channel"] = { poll = "slow", fn = function()
-        local eb = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()) or (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox)
+        local eb = (type(ChatFrameUtil) == "table" and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow()) or (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()) or (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox)
         if not eb or not eb.GetAttribute then return "" end
         local chatType = eb:GetAttribute("chatType")
         if chatType == "CHANNEL" and GetChannelName then
@@ -680,7 +810,7 @@ local TOKENS = {
     end },
     ["map.coords"] = { poll = "fast", fn = function()
         if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
-            local map = C_Map.GetBestMapForUnit("player")
+            local map = S.PlayerMap()
             local pos = map and C_Map.GetPlayerMapPosition(map, "player")
             if pos and pos.GetXY then
                 local x, y = pos:GetXY()
@@ -717,12 +847,8 @@ local TOKENS = {
     end },
     ["threat.tank"] = { events = UNIT_EVENTS_THREAT, poll = "slow", fn = function()
         if not UnitExists("target") or not UnitDetailedThreatSituation then return "" end
-        for _, u in ipairs(GroupUnits()) do
-            if UnitExists(u) then
-                local ok, tanking = pcall(UnitDetailedThreatSituation, u, "target")
-                if ok and not IsSecret(tanking) and tanking then return B.NameText(u) end
-            end
-        end
+        local first = S.ThreatMeter.Group(S.ThreatMeter.Mob())[1]
+        if first and first.tanking then return B.NameText(first.unit) end
         return ""
     end },
     ["system.fps"] = { poll = "fast", fn = function() return "%.0f fps", GetFramerate and GetFramerate() or 0 end },
@@ -736,14 +862,8 @@ local TOKENS = {
         return Money()
     end },
     ["bags.free"] = { events = { "BAG_UPDATE" }, poll = "slow", fn = function()
-        local free, total = 0, 0
-        local numFree = (C_Container and C_Container.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
-        local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
-        if not numFree or not numSlots then return "" end
-        for bag = 0, (NUM_BAG_SLOTS or 4) do
-            free = free + (numFree(bag) or 0)
-            total = total + (numSlots(bag) or 0)
-        end
+        local total, free = B.BagSpace()
+        if total <= 0 then return "" end
         return "%d/%d", free, total
     end },
 }
@@ -794,6 +914,8 @@ end
 local castExtra, xpExtra = {}, {}
 local BAR_UNIT = {
     health = { events = UNIT_EVENTS_PRED, fn = function(u)
+        if IsDead(u) then return 0, 1 end
+        if IsAway(u) then return 1, 1 end
         return UnitHealth(u), UnitHealthMax(u), IncomingHeal(u), Absorbs(u), HealthPctFn(u)
     end },
     power = { events = UNIT_EVENTS_POWER, fn = function(u)
@@ -805,6 +927,12 @@ local BAR_UNIT = {
         castExtra.channel = channel == true
         castExtra.duration = nil
         startMS, endMS = Num(startMS), Num(endMS)
+        if castExtra.casting and not (startMS and endMS) then
+            local d = CastClock(u, channel)
+            local share
+            if d then share = ClockShare(d, channel) end
+            if type(share) ~= "nil" then return share, 1, nil, nil, ClockFn(d, channel), castExtra end
+        end
         if not castExtra.casting or not startMS or not endMS or endMS <= startMS then return 0, 1, nil, nil, nil, castExtra end
         castExtra.duration = endMS - startMS
         local f = (GetTime() * 1000 - startMS) / (endMS - startMS)
@@ -834,12 +962,17 @@ local BAR_UNIT = {
         if C_Reputation and C_Reputation.GetWatchedFactionData then
             local d = C_Reputation.GetWatchedFactionData()
             if d and d.nextReactionThreshold and d.currentReactionThreshold and d.currentStanding then
-                return d.currentStanding - d.currentReactionThreshold, d.nextReactionThreshold - d.currentReactionThreshold
+                local span = d.nextReactionThreshold - d.currentReactionThreshold
+                if span <= 0 then return 1, 1 end   -- (as far as it goes)
+                return d.currentStanding - d.currentReactionThreshold, span
             end
         end
         if GetWatchedFactionInfo then
             local name, _, lo, hi, value = GetWatchedFactionInfo()
-            if name and hi and lo and value then return value - lo, hi - lo end
+            if name and hi and lo and value then
+                if hi <= lo then return 1, 1 end
+                return value - lo, hi - lo
+            end
         end
         return 0, 1
     end },
@@ -866,7 +999,8 @@ local BAR_GLOBAL = {
     ["mirror.fatigue"] = MirrorTimer("EXHAUSTION"),
     -- a timed quest: fills up as its time passes (like Rage); Render colours it by the time left
     ["timer.quest"] = { events = { "QUEST_LOG_UPDATE" }, poll = "slow", fn = function()
-        local left = GetQuestTimers and tonumber((GetQuestTimers()))
+        local timers = S.Api("GetQuestTimers")
+        local left = timers and tonumber((timers()))
         if not left or left <= 0 then B.questTimerTotal = nil return 0, 1 end
         if not B.questTimerTotal or left > B.questTimerTotal then B.questTimerTotal = left end
         return B.questTimerTotal - left, B.questTimerTotal
@@ -999,6 +1133,17 @@ function B.RefreshAll()
     for _, w in ipairs(B.all) do B.Update(w) end
 end
 
+-- On the first login of a session a text can be right and still show nothing: it was written before its font had come,
+-- and writing the same again changes nothing. Each is emptied and written once more, a few times after entering.
+function B.RewriteTexts()
+    for _, w in ipairs(B.all) do
+        if w.fs and w.parts then
+            pcall(w.fs.SetText, w.fs, "")
+            B.Update(w)
+        end
+    end
+end
+
 ---------------------------------------------------------------------------
 -- Text widgets
 ---------------------------------------------------------------------------
@@ -1096,21 +1241,34 @@ local function ParseTemplate(template, w)
     return parts
 end
 
+-- The colour of a player's class, or nil. A class the game keeps secret is looked up by the game: such a colour
+-- may only be handed on, never compared.
+function B.UnitClassRGB(unit)
+    if unit == nil or not (UnitIsPlayer and UnitClass) then return nil end
+    local ok, isPlayer = pcall(UnitIsPlayer, unit)
+    if not ok or IsSecret(isPlayer) or not isPlayer then return nil end
+    local got, _, class = pcall(UnitClass, unit)
+    if not got then return nil end
+    if IsSecret(class) then
+        if not (C_ClassColor and C_ClassColor.GetClassColor) then return nil end
+        local fine, c = pcall(C_ClassColor.GetClassColor, class)
+        if fine and type(c) == "table" and c.GetRGB then return c:GetRGB() end
+        return nil
+    end
+    if type(class) ~= "string" then return nil end
+    local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
+    if c then return c.r, c.g, c.b end
+end
+
 -- Name texts ({uf.<unit>.name}) of players take their class colour while unitframes.classcolors
 -- is on, else the text's own colour (w.baseColor).
 function B.ColorName(w)
     local c = w.baseColor
     local r, g, b, a = c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1
     -- (a colour the player picked for this text in game wins over class colours: Adjust.lua)
-    if not w.playerColor and Setting("unitframes.classcolors", true) ~= false and UnitIsPlayer then
-        local ok, isPlayer = pcall(UnitIsPlayer, w.nameUnit)
-        if ok and isPlayer and not IsSecret(isPlayer) and UnitClass then
-            local _, class = UnitClass(w.nameUnit)
-            if type(class) == "string" and not IsSecret(class) then
-                local cc = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
-                if cc then r, g, b = cc.r, cc.g, cc.b end
-            end
-        end
+    if not w.playerColor and Setting("unitframes.classcolors", true) ~= false then
+        local cr, cg, cb = B.UnitClassRGB(w.nameUnit)
+        if type(cr) ~= "nil" then r, g, b = cr, cg, cb end
     end
     w.fs:SetTextColor(r, g, b, a)
 end
@@ -1191,6 +1349,16 @@ local function SetSingle(s, cur, max)
     end
 end
 B.SetSingle = SetSingle
+
+-- Shows a share the game keeps secret: fn(curve) lets the game work out each slice.
+function B.SetSlicesSecret(set, fn)
+    if not (set and fn) then return end
+    for _, s in ipairs(set) do
+        local c = SliceCurve(s.f0, s.f1)
+        local ok, v = pcall(fn, c)
+        if c and ok then s.v = nil pcall(s.bar.SetValue, s.bar, v) end
+    end
+end
 
 -- Shows `frac` (0..1) of the bar on a set of slices.
 function B.SetSlices(set, frac)
@@ -1332,7 +1500,8 @@ function B.Eased(w, cur, max)
         w.easeTo, easing[w] = nil, nil
         return cur
     end
-    local f, now, who = c / m, GetTime(), UnitGUID and w.unit and Num(UnitGUID(w.unit)) or w.unit
+    local f, now, who = c / m, GetTime(), UnitGUID and w.unit and UnitGUID(w.unit)
+    if type(who) ~= "string" or IsSecret(who) then who = w.unit end   -- (another target: the bar starts at its value)
     if w.easeTo == nil or w.easeWho ~= who then w.easeTo, w.easeNow, w.easeWho, easing[w] = f, f, who, nil return cur end
     if f ~= w.easeTo then
         -- a new level: it starts from empty again
@@ -1362,12 +1531,21 @@ local function UpdateBarCore(w)
             B.SetLag(w, casting and lagOn and LagFraction(extra.duration) or 0, casting and extra.channel)
         end
     end
+    -- (a shield that runs out by itself tells nobody: it is looked at again while it is up)
+    if (w.absorb or w.singleAbsorb) and not w.shieldWatch and (IsSecret(absorb) or (Num(absorb) or 0) > 0) then
+        w.shieldWatch = true
+        S.After(0.5, function()
+            w.shieldWatch = nil
+            if not w.frame or w.frame:IsVisible() then B.Update(w) end
+        end)
+    end
     local rested = type(extra) == "table" and Num(extra.rested) or 0
+    local chained = B.Chain and B.Chain(w, cur, max, heal, absorb)   -- (secret heals and shields: Kinds/BarChain.lua)
     if w.single then
         SetSingle(w.single, cur, max)
         local c, m = Num(cur), Num(max)
         local known = c ~= nil and m ~= nil and m > 0
-        if w.singleHeal or w.singleAbsorb then
+        if (w.singleHeal or w.singleAbsorb) and not chained then
             if known then
                 local h = c + (Num(heal) or 0)
                 if w.singleHeal then SetSingle(w.singleHeal, math.min(h, m), m) end
@@ -1392,8 +1570,8 @@ local function UpdateBarCore(w)
         B.SetSlices(w.fill, f)
         local h = Num(heal) or 0
         local a = Num(absorb) or 0
-        if w.heal then B.SetSlices(w.heal, max > 0 and math.min(1, (cur + h) / max) or 0) end
-        if w.absorb then B.SetSlices(w.absorb, max > 0 and math.min(1, (cur + h + a) / max) or 0) end
+        if w.heal and not chained then B.SetSlices(w.heal, max > 0 and math.min(1, (cur + h) / max) or 0) end
+        if w.absorb and not chained then B.SetSlices(w.absorb, max > 0 and math.min(1, (cur + h + a) / max) or 0) end
         if w.rested then B.SetSlices(w.rested, max > 0 and math.min(1, (cur + rested) / max) or 0) end
         if w.spark then B.PlaceSpark(w, f) end
         return
@@ -1409,8 +1587,10 @@ local function UpdateBarCore(w)
             s.v = nil
             s.bar:SetValue(pctFn(c))
         end
-        B.SetSlices(w.heal, 0)     -- incoming heals and shields can't be placed without math
-        B.SetSlices(w.absorb, 0)
+        if not chained then
+            B.SetSlices(w.heal, 0)
+            B.SetSlices(w.absorb, 0)
+        end
         return
     end
     if w.fallback then
@@ -1428,9 +1608,9 @@ local function UpdateBar(w)
         S.FxPlay.SetClips(w, cur, max, pct)
     end
     if w.fx and S.BarFx then
-        local cur, max
-        if S.Test and S.Test.on then cur, max = S.Test.Bar(w) else cur, max = w.def.fn(w.unit) end
-        S.BarFx.Update(w, cur, max)
+        local cur, max, pct, _
+        if S.Test and S.Test.on then cur, max = S.Test.Bar(w) else cur, max, _, _, pct = w.def.fn(w.unit) end
+        S.BarFx.Update(w, cur, max, pct)
     end
 end
 
@@ -1453,6 +1633,7 @@ function B.AttachBar(w, source)
     -- doesn't always tell when it starts)
     w.always = def.cast == true or nil
     w.clear = function(self)
+        if B.Unchain then B.Unchain(self) end
         if self.single then SetSingle(self.single, 0, 0) end
         if self.singleHeal then SetSingle(self.singleHeal, 0, 0) end
         if self.singleAbsorb then SetSingle(self.singleAbsorb, 0, 0) end
@@ -1524,7 +1705,7 @@ end
 ---------------------------------------------------------------------------
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_PET",
                      "UNIT_TARGET", "GROUP_ROSTER_UPDATE", "INSTANCE_ENCOUNTER_ENGAGE_UNIT",
-                     "ARENA_OPPONENT_UPDATE" }) do
+                     "ARENA_OPPONENT_UPDATE", "UNIT_TARGETABLE_CHANGED" }) do
     Listen(e)
 end
 
@@ -1537,7 +1718,20 @@ local function RefreshList(list, unitFilter)
     end
 end
 
-ev:SetScript("OnEvent", function(_, event, arg1, arg2)
+-- The greatest health changes first and the health follows: drawn again a frame later, or it shows the old share.
+local SETTLES = { UNIT_MAXHEALTH = true, UNIT_MAX_HEALTH_MODIFIERS_CHANGED = true }
+local settling = {}
+function B.Settle(unit)
+    if settling[unit] then return end
+    settling[unit] = true
+    S.After(0, function()
+        settling[unit] = nil
+        RefreshList(B.byEvent.UNIT_MAXHEALTH, unit)
+    end)
+end
+
+function B.OnEvent(event, arg1, arg2)
+    B.event = event   -- (what an update may ask for: PortraitKind.lua)
     if CHAT_EVENTS[event] then
         if not IsSecret(arg1) and not IsSecret(arg2) and type(arg1) == "string" then
             local who = type(arg2) == "string" and arg2 or "?"
@@ -1558,20 +1752,35 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "UNIT_TARGET" then
         if arg1 == "target" then B.RefreshUnit("targettarget")
         elseif arg1 == "focus" then B.RefreshUnit("focustarget") end
+    elseif event == "UNIT_TARGETABLE_CHANGED" then
+        if type(arg1) == "string" and not IsSecret(arg1) then B.RefreshUnit(arg1) end   -- (a boss that steps in or out)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "GROUP_ROSTER_UPDATE"
         or event == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" or event == "ARENA_OPPONENT_UPDATE" then
-        if event == "PLAYER_ENTERING_WORLD" then B.DetectPercentScale() end
+        if event == "PLAYER_ENTERING_WORLD" then
+            B.DetectPercentScale()
+            if not B.rewritten then
+                B.rewritten = true
+                for _, t in ipairs({ 0.25, 1, 3 }) do S.After(t, B.RewriteTexts) end
+            end
+        end
         B.RefreshAll()
+        -- (bosses still change places as this is told)
+        if event == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
+            S.After(0, function() for i = 1, 8 do B.RefreshUnit("boss" .. i) end end)
+        end
     end
     local list = B.byEvent[event]
     if list then
         if event:sub(1, 5) == "UNIT_" and type(arg1) == "string" then
             RefreshList(list, arg1)
+            if SETTLES[event] then B.Settle(arg1) end
         else
             RefreshList(list, nil)
         end
     end
-end)
+    B.event = nil
+end
+ev:SetScript("OnEvent", function(_, ...) B.OnEvent(...) end)
 
 -- Smooth bar movement, if this client supports it.
 B.interp = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut or nil

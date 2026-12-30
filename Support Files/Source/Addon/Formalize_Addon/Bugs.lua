@@ -161,7 +161,7 @@ local function Label(parent, size)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     local Y, kit = S.Style, Kit()
     local path = Y and Y.FontPath and Y.FontPath(kit) or "Fonts\\ARIALN.TTF"
-    if not pcall(fs.SetFont, fs, path, size or 12, "") then pcall(fs.SetFont, fs, "Fonts\\ARIALN.TTF", size or 12, "") end
+    if not pcall(S.SetFont, fs, path, size or 12, "") then pcall(S.SetFont, fs, "Fonts\\ARIALN.TTF", size or 12, "") end
     if Y and Y.StyleText then pcall(Y.StyleText, fs, kit, "text") end
     return fs
 end
@@ -239,7 +239,7 @@ local function Build()
     Call(eb, "SetTextInsets", 6, 6, 6, 6)
     local Y, kit = S.Style, Kit()
     local path = Y and Y.FontPath and Y.FontPath(kit) or "Fonts\\ARIALN.TTF"
-    if not pcall(eb.SetFont, eb, path, 12, "") then pcall(eb.SetFont, eb, "Fonts\\ARIALN.TTF", 12, "") end
+    if not pcall(S.SetFont, eb, path, 12, "") then pcall(S.SetFont, eb, "Fonts\\ARIALN.TTF", 12, "") end
     Call(sf, "SetScrollChild", eb)
     sf:EnableMouseWheel(true)
     sf:SetScript("OnMouseWheel", function(self, delta)

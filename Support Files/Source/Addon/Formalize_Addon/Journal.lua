@@ -127,7 +127,7 @@ function J.ListLoot(n)
     S.Print("Last " .. n .. " loot:")
     for i = #h, math.max(1, #h - n + 1), -1 do
         local e = h[i]
-        print(("   %s %s%s  (%s)"):format(e.who, e.item, (e.count or 1) > 1 and (" x" .. e.count) or "", e.from ~= "" and e.from or "?"))
+        S.Line(("   %s %s%s  (%s)"):format(e.who, e.item, (e.count or 1) > 1 and (" x" .. e.count) or "", e.from ~= "" and e.from or "?"))
     end
 end
 

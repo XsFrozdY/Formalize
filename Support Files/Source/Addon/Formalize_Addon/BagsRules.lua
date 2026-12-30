@@ -116,9 +116,9 @@ function L.Professions()
             end
         end
     end
-    if not next(out) and type(GetNumSkillLines) == "function" then
-        for i = 1, N(Call(GetNumSkillLines)) do
-            local name, header, _, rank = Call(GetSkillLineInfo, i)
+    if not next(out) and S.Api("GetNumSkillLines") then
+        for i = 1, N(Call(S.Api("GetNumSkillLines"))) do
+            local name, header, _, rank = Call(S.Api("GetSkillLineInfo"), i)
             local line = type(name) == "string" and not header and BY_NAME[name:lower()]
             if line then out[line] = N(rank) end
         end

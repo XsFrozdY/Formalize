@@ -62,9 +62,11 @@ function QM.Items(q)
     }
 end
 
--- "https://www.wowhead.com/quest=<id>" (the classic site on classic clients)
+-- "https://www.wowhead.com/quest=<id>" (WoW Forever and the classic clients have a site of their own)
 function QM.WowheadURL(q)
     if not q.id then return nil end
+    local toc = tonumber((select(4, GetBuildInfo()))) or 0
+    if toc >= 16000 and toc < 20000 then return "https://www.wowhead.com/forever/quest=" .. q.id end
     local classic = WOW_PROJECT_ID and WOW_PROJECT_MAINLINE and WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE
     return (classic and "https://www.wowhead.com/classic/quest=" or "https://www.wowhead.com/quest=") .. q.id
 end
@@ -113,8 +115,9 @@ local function Link(q)
     if q.id and GetQuestLink then link = Call(GetQuestLink, q.id) end
     if not link and q.index and GetQuestLink then link = Call(GetQuestLink, q.index) end
     link = link or ("[" .. tostring(q.title) .. "]")
-    if ChatEdit_InsertLink and Call(ChatEdit_InsertLink, link) then return link end
-    if ChatFrame_OpenChat then Call(ChatFrame_OpenChat, link) end
+    local insert = (type(ChatFrameUtil) == "table" and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+    if insert and Call(insert, link) then return link end
+    S.Print("Open the chat line first, then link " .. link .. " again.")   -- (a chat box opened by an addon loses words in some fights)
     return link
 end
 
@@ -135,7 +138,8 @@ local function Abandon(q)
 end
 
 local function ShowOnMap(q)
-    if q.id and QuestMapFrame_OpenToQuestDetails and Call(QuestMapFrame_OpenToQuestDetails, q.id) ~= nil then return end
+    if InCombatLockdown() then S.Print("The map can't be opened from here in combat.") return end
+    if q.id and QuestMapFrame_OpenToQuestDetails and pcall(QuestMapFrame_OpenToQuestDetails, q.id) then return end
     if q.id and C_QuestLog and C_QuestLog.GetNextWaypoint and OpenWorldMap then
         local map = Call(C_QuestLog.GetNextWaypoint, q.id)
         if map then Call(OpenWorldMap, map) return end
@@ -174,6 +178,15 @@ function QM.Open(anchor, q, state)
     QM.last = { quest = q, items = items }
     if S.Controls and S.Controls.OpenMenu then
         local kit = S.Style and S.Style.Active and S.Style.Active() or nil
+        -- (these two are the game's to do: its own button takes the click, see W.OverQuest)
+        local W = S.Widgets
+        for _, item in ipairs(items) do
+            if (item.value == "map" or item.value == "log") and W and W.OverQuest then
+                item.enter = function(row)
+                    W.OverQuest(row, q, function() S.Controls.CloseMenu() end, function() S.Controls.CloseMenu() end, "FULLSCREEN_DIALOG")
+                end
+            end
+        end
         S.Controls.OpenMenu(anchor, items, nil, function(v) QM.Do(q, v, state) end, kit)
     end
 end

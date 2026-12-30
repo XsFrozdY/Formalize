@@ -17,8 +17,6 @@ end
 local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
 local cache   -- { { quest = title, text = "3/8 Diseased Wolf", name = "diseased wolf", done = bool }, ... }
 
-function T.Invalidate() cache = nil end
-
 -- Every unfinished objective with a name to match.
 function T.Needs()
     if cache then return cache end
@@ -58,6 +56,7 @@ function T.LinesFor(name)
 end
 
 function T.Add(tip, name)
+    if IsSecret(name) then return 0 end
     if C and C.Get("tooltip.questinfo") == false then return 0 end
     local lines = T.LinesFor(name)
     for _, l in ipairs(lines) do tip:AddLine(l, 1, 0.82, 0.25) end

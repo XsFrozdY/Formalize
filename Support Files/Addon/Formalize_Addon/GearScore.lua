@@ -30,7 +30,7 @@ local function Call(fn, ...)
     if ok then return a, b, c, d, e, f, g, h, i end
 end
 local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
-local function Num(v) if v == nil or IsSecret(v) then return nil end return tonumber(v) end
+local function Num(v) if IsSecret(v) or v == nil then return nil end return tonumber(v) end
 
 G.SLOTS = { { 1, "Head", "Head" }, { 2, "Neck", "Neck" }, { 3, "Shoulder", "Shoulders" }, { 15, "Back", "Back" }, { 5, "Chest", "Chest" },
     { 9, "Wrist", "Wrists" }, { 10, "Hands", "Hands" }, { 6, "Waist", "Waist" }, { 7, "Legs", "Legs" }, { 8, "Feet", "Feet" },
@@ -311,6 +311,15 @@ local function Mark(button)
     return t
 end
 local foot = {}
+function G.ModelSide()
+    local c = _G.CharacterFrame
+    local host = type(c) == "table" and rawget(c, "LeftPaneHost") or nil
+    for _, o in ipairs({ host or false, _G.CharacterModelScene or false, _G.CharacterModelFrame or false }) do
+        if type(o) == "table" and o.GetTop then return o end
+    end
+    return PaperDollFrame
+end
+G.foot = foot
 function G.Paint(prefix, unit, parent, y)
     if not parent then return end
     local on = On("gear.sheet")
@@ -330,9 +339,15 @@ function G.Paint(prefix, unit, parent, y)
     local line = foot[prefix]
     if not line then
         line = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        line:SetPoint("TOP", parent, "TOP", 0, y)
         foot[prefix] = line
     end
+    -- over the character itself: opening or closing the stats beside it moves nothing
+    local host = prefix == "Character" and G.ModelSide() or parent
+    local top, at = host.GetTop and host:GetTop(), parent.GetTop and parent:GetTop()
+    local dy = 0
+    if type(top) == "number" and type(at) == "number" and not (issecretvalue and (issecretvalue(top) or issecretvalue(at))) then dy = at - top end
+    line:ClearAllPoints()
+    line:SetPoint("TOP", host, "TOP", 0, y + dy)
     if on and score > 0 then
         local text = ("Item level %.1f   Gear score %d"):format(avg, score)
         local pct = unit == "player" and G.Percent()

@@ -35,7 +35,7 @@ function D.Icon(slot)
     local tex = Call(GetInventoryItemTexture, "player", slot)
     if tex then return tex end
     for _, s in ipairs(D.SLOTS) do
-        if s[1] == slot then local _, empty = Call(GetInventorySlotInfo, s[2] .. "Slot"); return empty end
+        if s[1] == slot then local _, empty = Call(S.Api("GetInventorySlotInfo"), s[2] .. "Slot"); return empty end
     end
 end
 
@@ -66,7 +66,18 @@ function D.Arrange(fr, w, h)
     return list
 end
 
--- { [slot] = fraction 0-1 } for items that have durability, and the worst fraction.
+-- A thrown weapon wears a little with every throw: that is its use, no reason to warn.
+function D.Thrown(slot)
+    if slot ~= 18 then return false end
+    local id = Call(GetInventoryItemID, "player", slot)
+    if not id then return false end
+    local fn = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if type(fn) ~= "function" then return false end
+    local ok, _, _, _, _, _, class, sub = pcall(fn, id)
+    return ok and class == 2 and sub == 16
+end
+
+-- { [slot] = fraction 0-1 } for items that have durability, and the worst fraction (thrown weapons aside).
 function D.Read()
     local out, worst = {}, 1
     for _, s in ipairs(D.SLOTS) do
@@ -75,7 +86,7 @@ function D.Read()
         if cur and max and max > 0 then
             local f = cur / max
             out[s[1]] = f
-            if f < worst then worst = f end
+            if f < worst and not D.Thrown(s[1]) then worst = f end
         end
     end
     return out, worst
@@ -216,7 +227,7 @@ function D.OnMerchant()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_INVENTORY_DURABILITY", "PLAYER_EQUIPMENT_CHANGED", "MERCHANT_SHOW" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_INVENTORY_DURABILITY", "UPDATE_INVENTORY_ALERTS", "PLAYER_EQUIPMENT_CHANGED", "MERCHANT_SHOW" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:SetScript("OnEvent", function(_, e)
     if e == "MERCHANT_SHOW" then pcall(D.OnMerchant) end
     pcall(D.Update)

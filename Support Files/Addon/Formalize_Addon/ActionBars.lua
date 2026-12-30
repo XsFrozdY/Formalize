@@ -34,6 +34,7 @@
 --   should act only: down = "AnyDown", up = "AnyUp", both = both.
 
 local S = Formalize
+local Game = S.Game
 local A = {}
 S.ActionBars = A
 
@@ -268,7 +269,7 @@ local function SetFont(fs, layout, kit, size)
     if S.Render and S.Render.KitFont then
         if pcall(S.Render.KitFont, fs, layout, kit, size, "OUTLINE", FONT) then return end
     end
-    if not fs:SetFont(FONT, size, "OUTLINE") then fs:SetFont("Fonts\\FRIZQT__.TTF", size, "OUTLINE") end
+    if not S.SetFont(fs, FONT, size, "OUTLINE") then S.SetFont(fs, "Fonts\\FRIZQT__.TTF", size, "OUTLINE") end
 end
 
 -- The flat square behind the icon: shown without a kit; with a kit only for special states
@@ -345,6 +346,11 @@ local function MakeButton(holder, size, secure, layout)
     end
     if not b then b = CreateFrame("CheckButton", name, holder) end
     b:SetSize(size, size)
+    b.GetPopupDirection = function(self)
+        local _, y = self:GetCenter()
+        local _, middle = UIParent:GetCenter()
+        return tonumber(y) and tonumber(middle) and y * self:GetEffectiveScale() > middle * UIParent:GetEffectiveScale() and "DOWN" or "UP"
+    end
     if b.RegisterForClicks then b:RegisterForClicks("AnyUp") end   -- (A.SetupClicks sets the real choice)
 
     local kit = KitFor(layout)
@@ -438,34 +444,210 @@ local function MakeButton(holder, size, secure, layout)
     return b
 end
 
+-- What a value says as yes or no, or `other` while the game keeps it secret (then it may not even be tested).
+local function Yes(v, other)
+    if IsSecret(v) then return other end
+    return v and true or false
+end
+
+local function Swipe(b, gcd)
+    local cd = b.FormalizeCooldown
+    if cd.SetSwipeColor and b.FormalizeGCD ~= gcd then pcall(cd.SetSwipeColor, cd, 0, 0, 0, gcd and 0.45 or 0.8) end
+    b.FormalizeGCD = gcd
+end
+local function NoCooldown(b)
+    local cd = b.FormalizeCooldown
+    if cd.Clear then pcall(cd.Clear, cd) else pcall(cd.SetCooldown, cd, 0, 0) end
+    b.FormalizeGCD = nil
+end
+
+-- In combat the game keeps the times secret and takes none of them back from an addon: a cooldown then runs from the
+-- duration object the game makes (`make`), and whether one runs at all is said openly (isActive, isOnGCD).
+-- Returns true when `info` said it.
+local function ShowDuration(b, info, make, id)
+    local cd = b.FormalizeCooldown
+    if type(info) ~= "table" or not (cd and cd.SetCooldownFromDurationObject and make) then return false end
+    local active = info.isActive
+    if IsSecret(active) or type(active) ~= "boolean" then return false end
+    if not active then NoCooldown(b) return true end
+    local ok, dur = pcall(make, id)
+    if not ok or type(dur) == "nil" then return false end
+    Swipe(b, Yes(info.isOnGCD, false))
+    return pcall(cd.SetCooldownFromDurationObject, cd, dur)
+end
+
 local function SetCooldown(b, start, duration, enable)
     local cd = b.FormalizeCooldown
     if not cd then return end
-    if IsSecret(start) or IsSecret(duration) then
-        pcall(cd.SetCooldown, cd, start, duration)
-        return
-    end
+    if IsSecret(start) or IsSecret(duration) then return end   -- (what was running keeps running)
     start, duration = tonumber(start) or 0, tonumber(duration) or 0
     if enable == 0 or enable == false or duration <= 0 or start <= 0 then
-        if cd.Clear then pcall(cd.Clear, cd) else pcall(cd.SetCooldown, cd, 0, 0) end
-        b.FormalizeGCD = nil
+        NoCooldown(b)
         return
     end
     -- every cooldown shows; the global cooldown (1.5 s or less) with a lighter swipe
-    local gcd = duration <= A.GCD_MAX
-    if cd.SetSwipeColor and b.FormalizeGCD ~= gcd then pcall(cd.SetSwipeColor, cd, 0, 0, 0, gcd and 0.45 or 0.8) end
-    b.FormalizeGCD = gcd
+    Swipe(b, duration <= A.GCD_MAX)
     pcall(cd.SetCooldown, cd, start, duration)
 end
 A.GCD_MAX = 1.5
 
-local function ActionCooldown(slot)
-    if C_ActionBar and C_ActionBar.GetActionCooldown then
-        local ok, info = pcall(C_ActionBar.GetActionCooldown, slot)
-        if ok and type(info) == "table" then return info.startTime, info.duration, info.isEnabled end
+-- The cooldown of a spell (stances, pet abilities) where the bar's own numbers are secret.
+local function SpellCooldown(b, spellID, start, duration, enable)
+    if (IsSecret(start) or IsSecret(duration)) and C_Spell and C_Spell.GetSpellCooldown and not IsSecret(spellID) and tonumber(spellID) then
+        local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
+        if ok and ShowDuration(b, info, C_Spell.GetSpellCooldownDuration, spellID) then return end
     end
-    if GetActionCooldown then return GetActionCooldown(slot) end
-    return 0, 0, 0
+    SetCooldown(b, start, duration, enable)
+end
+
+-- A second cooldown over the first, made when it is first needed: a charge coming back (its edge only) or a loss of
+-- control (dark red).
+local function Extra(b, key, setup)
+    if b[key] then return b[key] end
+    if not b.FormalizeCooldown then return nil end
+    local ok, cd = pcall(CreateFrame, "Cooldown", nil, b, "CooldownFrameTemplate")
+    if not ok or not cd then return nil end
+    cd:SetAllPoints(b.FormalizeCooldown)
+    if cd.SetHideCountdownNumbers then pcall(cd.SetHideCountdownNumbers, cd, true) end
+    if cd.SetDrawBling then pcall(cd.SetDrawBling, cd, false) end
+    if cd.EnableMouse then pcall(cd.EnableMouse, cd, false) end
+    pcall(setup, cd)
+    b[key] = cd
+    return cd
+end
+local function ChargeLook(cd) cd:SetDrawSwipe(false) cd:SetDrawEdge(true) end
+local function LossLook(cd) cd:SetSwipeColor(0.17, 0, 0, 0.64) cd:SetDrawEdge(false) end
+local function ExtraDuration(b, key, look, slot, get, make)
+    local info, dur
+    if get and make then
+        local ok, i = pcall(get, slot)
+        if ok and type(i) == "table" and Yes(i.isActive, false) then
+            local fine, d = pcall(make, slot)
+            if fine then info, dur = i, d end
+        end
+    end
+    if info and type(dur) ~= "nil" then
+        local cd = Extra(b, key, look)
+        if cd and cd.SetCooldownFromDurationObject then pcall(cd.SetCooldownFromDurationObject, cd, dur) end
+        b[key .. "On"] = true
+    elseif b[key .. "On"] then
+        b[key .. "On"] = nil
+        if b[key] and b[key].Clear then pcall(b[key].Clear, b[key]) end
+    end
+end
+
+local function UpdateCooldown(b, slot, filled)
+    local C = C_ActionBar
+    if not b.FormalizeCooldown then return end
+    if not filled then NoCooldown(b) end
+    if C then
+        ExtraDuration(b, "FormalizeCharge", ChargeLook, slot, filled and C.GetActionCharges, C.GetActionChargeDuration)
+        ExtraDuration(b, "FormalizeLoss", LossLook, slot, filled and C.GetActionLossOfControlCooldownInfo, C.GetActionLossOfControlCooldownDuration)
+    end
+    if not filled then return end
+    if C and C.GetActionCooldown then
+        local ok, info = pcall(C.GetActionCooldown, slot)
+        if ok and type(info) == "table" then
+            if not ShowDuration(b, info, C.GetActionCooldownDuration, slot) then
+                SetCooldown(b, info.startTime, info.duration, info.isEnabled)
+            end
+            return
+        end
+    end
+    if GetActionCooldown then SetCooldown(b, GetActionCooldown(slot)) end
+end
+
+-- What the events say, for when asking gives a secret: attacking, shooting by itself, out of range.
+A.outOfRange = {}
+local attacking, shooting, petAttacking
+function A.OnState(event)
+    if event == "PLAYER_ENTER_COMBAT" then attacking = true
+    elseif event == "PLAYER_LEAVE_COMBAT" then attacking = false
+    elseif event == "START_AUTOREPEAT_SPELL" then shooting = true
+    elseif event == "STOP_AUTOREPEAT_SPELL" then shooting = false
+    elseif event == "PET_ATTACK_START" then petAttacking = true
+    elseif event == "PET_ATTACK_STOP" then petAttacking = false end
+end
+local watched = {}
+local function WatchRange(slot)
+    if watched[slot] or not (C_ActionBar and C_ActionBar.EnableActionRangeCheck) then return end
+    watched[slot] = true
+    pcall(C_ActionBar.EnableActionRangeCheck, slot, true)
+end
+function A.OnRange(slot, inRange, checks)
+    if IsSecret(slot) or IsSecret(inRange) or IsSecret(checks) or type(slot) ~= "number" then return end
+    A.outOfRange[slot] = (checks and not inRange) or nil
+end
+
+-- An ability the game lights up (a proc) glows on its button: what the game says for the spell on it now, never for the
+-- spell it comes from.
+function A.Lit(slot)
+    local is = C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed or IsSpellOverlayed
+    if not (is and GetActionInfo) then return false end
+    local ok, kind, id, sub = pcall(GetActionInfo, slot)
+    if not ok or IsSecret(kind) or IsSecret(id) then return false end
+    if kind == "macro" and sub ~= "spell" then
+        id = GetMacroSpell and id and GetMacroSpell(id) or nil
+    elseif kind ~= "spell" and kind ~= "macro" then return false end
+    if type(id) ~= "number" then return false end
+    local fine, lit = pcall(is, id)
+    return fine and Yes(lit, false)
+end
+function A.Glow(b, on)
+    if (b.FormalizeGlowing or false) == on then return end
+    b.FormalizeGlowing = on
+    local t = b.FormalizeGlowTex
+    if on and not t then
+        t = b:CreateTexture(nil, "OVERLAY", nil, 4)
+        t:SetAllPoints(b.FormalizeIcon or b)
+        t:SetColorTexture(1, 0.79, 0.14, 0.42)
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        if S.Style and S.Style.MaskShape then pcall(S.Style.MaskShape, t, b, b.FormalizeKitOf) end
+        b.FormalizeGlowTex = t
+        pcall(function()
+            local g = t:CreateAnimationGroup()
+            g:SetLooping("BOUNCE")
+            local a = g:CreateAnimation("Alpha")
+            a:SetFromAlpha(0.35) a:SetToAlpha(1) a:SetDuration(0.6) a:SetSmoothing("IN_OUT")
+            b.FormalizeGlowAnim = g
+        end)
+    end
+    if not t then return end
+    t:SetShown(on)
+    if b.FormalizeGlowAnim then pcall(b.FormalizeGlowAnim[on and "Play" or "Stop"], b.FormalizeGlowAnim) end
+end
+
+-- An empty button nobody sees takes no clicks from the world behind it. Out of combat only (the buttons are secure); bar 1
+-- keeps its mouse, its buttons can fill in a fight when the page changes.
+function A.Mouse(b, on)
+    if b.FormalizeMouseOn == on or InCombatLockdown() or not b.EnableMouse then return end
+    b.FormalizeMouseOn = on
+    pcall(b.EnableMouse, b, on)
+end
+
+-- A button whose attack goes on by itself flashes softly while it does.
+function A.Flash(b, on)
+    on = on and true or false
+    if (b.FormalizeFlashing or false) == on then return end
+    b.FormalizeFlashing = on
+    local t = b.FormalizeFlashTex
+    if on and not t then
+        t = b:CreateTexture(nil, "OVERLAY", nil, 5)
+        t:SetAllPoints(b.FormalizeIcon or b)
+        t:SetColorTexture(1, 0.12, 0.1, 0.45)
+        if S.Style and S.Style.MaskShape then pcall(S.Style.MaskShape, t, b, b.FormalizeKitOf) end
+        b.FormalizeFlashTex = t
+        pcall(function()
+            local g = t:CreateAnimationGroup()
+            g:SetLooping("BOUNCE")
+            local a = g:CreateAnimation("Alpha")
+            a:SetFromAlpha(0) a:SetToAlpha(1) a:SetDuration(0.4) a:SetSmoothing("IN_OUT")
+            b.FormalizeFlashAnim = g
+        end)
+    end
+    if not t then return end
+    t:SetShown(on)
+    if b.FormalizeFlashAnim then pcall(b.FormalizeFlashAnim[on and "Play" or "Stop"], b.FormalizeFlashAnim) end
 end
 
 -- icon tint: out of range red, no mana blue, unusable grey
@@ -558,19 +740,48 @@ end
 ---------------------------------------------------------------------------
 local function PageDriver()
     local s = ""
-    if GetOverrideBarIndex then s = s .. "[overridebar] " .. GetOverrideBarIndex() .. "; " end
-    if GetVehicleBarIndex then
-        s = s .. "[vehicleui] " .. GetVehicleBarIndex() .. "; [possessbar] " .. GetVehicleBarIndex() .. "; "
+    if Game.GetOverrideBarIndex then s = s .. "[overridebar] " .. Game.GetOverrideBarIndex() .. "; " end
+    if Game.GetVehicleBarIndex then
+        s = s .. "[vehicleui] " .. Game.GetVehicleBarIndex() .. "; [possessbar] " .. Game.GetVehicleBarIndex() .. "; "
     end
-    if GetTempShapeshiftBarIndex then s = s .. "[shapeshift] " .. GetTempShapeshiftBarIndex() .. "; " end
+    if Game.GetTempShapeshiftBarIndex then s = s .. "[shapeshift] " .. Game.GetTempShapeshiftBarIndex() .. "; " end
     return s .. "[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; "
-        .. "[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; 1"
+        .. "[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; " .. A.FormPages() .. "1"
+end
+-- A druid who takes the form they are already in (powershifting) loses the bonus bar, but not the form: bear and cat
+-- have their page by the form too.
+local FORM_PAGE = { [5487] = "[form:%d] 9; ", [9634] = "[form:%d] 9; ", [768] = "[form:%d,nostealth] 7; " }
+function A.FormPages()
+    if not (UnitClass and GetNumShapeshiftForms and GetShapeshiftFormInfo) then return "" end
+    local _, class = UnitClass("player")
+    if IsSecret(class) or class ~= "DRUID" then return "" end
+    local s = ""
+    for i = 1, tonumber((GetNumShapeshiftForms())) or 0 do
+        local ok, _, _, _, _, id = pcall(A.StanceInfo, i)
+        local clause = ok and not IsSecret(id) and FORM_PAGE[tonumber(id) or 0]
+        if clause then s = s .. clause:format(i) end
+    end
+    return s
 end
 A.PageDriver = PageDriver
 
+-- Headers that follow the page. The forms are known only after login and change when one is learned.
+local paged = setmetatable({}, { __mode = "k" })
+function A.FollowPage(hdr)
+    if not RegisterStateDriver then return end
+    local driver = PageDriver()
+    if paged[hdr] == driver then return end
+    if InCombatLockdown() then paged[hdr] = paged[hdr] or false return end
+    if pcall(RegisterStateDriver, hdr, "page", driver) then paged[hdr] = driver end
+end
+function A.RefreshPages()
+    if InCombatLockdown() then return end
+    for hdr in pairs(paged) do A.FollowPage(hdr) end
+end
+
 local function CurrentPage(hdr)
     local p = tonumber(hdr:GetAttribute("actionpage"))
-    if not p and GetActionBarPage then p = GetActionBarPage() end
+    if not p and Game.GetActionBarPage then p = Game.GetActionBarPage() end
     return p or 1
 end
 
@@ -599,7 +810,7 @@ end
 
 local function UpdateActionButton(b, slot)
     b.FormalizeSlotNow = slot
-    local tex = GetActionTexture and GetActionTexture(slot)
+    local tex = Game.GetActionTexture and Game.GetActionTexture(slot)
     if type(tex) ~= "nil" then
         b.FormalizeIcon:SetTexture(tex)
         b.FormalizeIcon:Show()
@@ -610,21 +821,29 @@ local function UpdateActionButton(b, slot)
     end
     -- empty buttons: shown with actionbars.showgrid, or while something is dragged (alpha only:
     -- the buttons are secure and may not be hidden in combat)
-    b:SetAlpha((type(tex) ~= "nil" or Setting("actionbars.showgrid", false) or Dragging()) and 1 or 0)
+    local seen = type(tex) ~= "nil" or Setting("actionbars.showgrid", false) or Dragging()
+    b:SetAlpha(seen and 1 or 0)
+    A.Mouse(b, (seen or b.FormalizePaged) and true or false)
     local macroName = ""
-    if type(tex) ~= "nil" and Setting("actionbars.macronames", false) and GetActionText then
-        local ok, t = pcall(GetActionText, slot)
+    if type(tex) ~= "nil" and Setting("actionbars.macronames", false) and Game.GetActionText then
+        local ok, t = pcall(Game.GetActionText, slot)
         if ok and type(t) == "string" then macroName = t end
     end
     if b.FormalizeMacro and not pcall(b.FormalizeMacro.SetText, b.FormalizeMacro, macroName) then b.FormalizeMacro:SetText("") end
-    SetCooldown(b, ActionCooldown(slot))
+    local filled = type(tex) ~= "nil"
+    UpdateCooldown(b, slot, filled)
     local text = ""
-    if type(tex) ~= "nil" then
-        local stack = (IsConsumableAction and IsConsumableAction(slot)) or (IsStackableAction and IsStackableAction(slot))
+    if filled then
+        local shows = C_ActionBar and C_ActionBar.GetActionDisplayCount
+        local stack = (Game.IsConsumableAction and Game.IsConsumableAction(slot)) or (Game.IsStackableAction and Game.IsStackableAction(slot))
         if A.IsRangedAction(slot) then
             text = A.AmmoText(A.AmmoCount())
-        elseif stack and GetActionCount then
-            local n = GetActionCount(slot)
+        elseif shows then   -- (the game's own text, which may be secret: handed on, never looked at)
+            local ok, t = pcall(shows, slot)
+            if ok then text = t end
+            if type(text) == "nil" then text = "" end
+        elseif stack and Game.GetActionCount then
+            local n = Game.GetActionCount(slot)
             if IsSecret(n) then text = n elseif tonumber(n) then text = n > 9999 and "*" or tostring(n) end
         elseif GetActionCharges then
             local ok, charges, maxCharges = pcall(GetActionCharges, slot)
@@ -633,18 +852,31 @@ local function UpdateActionButton(b, slot)
     end
     if not pcall(b.FormalizeCount.SetText, b.FormalizeCount, text) then b.FormalizeCount:SetText("") end
     if b.SetChecked then
-        local on = (IsCurrentAction and IsCurrentAction(slot)) or (IsAutoRepeatAction and IsAutoRepeatAction(slot))
-        b:SetChecked(on and true or false)
+        local on, goes = false, false
+        if filled then
+            -- attacking and shooting go on by themselves: what the events said counts before what is asked
+            if Game.IsAttackAction and Yes(Game.IsAttackAction(slot), false) then
+                if attacking ~= nil then goes = attacking else goes = Game.IsCurrentAction and Yes(Game.IsCurrentAction(slot), false) or false end
+            else
+                on = Game.IsCurrentAction and Yes(Game.IsCurrentAction(slot), false) or false
+                goes = Game.IsAutoRepeatAction and Yes(Game.IsAutoRepeatAction(slot), shooting and A.IsRangedAction(slot)) or false
+                if shooting == false then goes = false end
+            end
+        end
+        b:SetChecked(on or goes)
+        A.Flash(b, goes)
     end
-    if type(tex) ~= "nil" then
+    A.Glow(b, filled and A.Lit(slot) or false)
+    if filled then
+        WatchRange(slot)
         local usable, noMana = true, false
-        if IsUsableAction then usable, noMana = IsUsableAction(slot) end
-        local range = IsActionInRange and IsActionInRange(slot)
-        if IsSecret(range) then range = nil end
+        if Game.IsUsableAction then usable, noMana = Game.IsUsableAction(slot) end
+        local range = Game.IsActionInRange and Game.IsActionInRange(slot)
+        if IsSecret(range) or range == nil then range = nil if A.outOfRange[slot] then range = false end end
         if IsSecret(usable) then usable = true end
         if IsSecret(noMana) then noMana = false end
         Tint(b.FormalizeIcon, usable, noMana, range == false or range == 0)
-        if IsEquippedAction and IsEquippedAction(slot) then Border(b, 0.1, 0.7, 0.2, 0.9, true) end
+        if Game.IsEquippedAction and Yes(Game.IsEquippedAction(slot), false) then Border(b, 0.1, 0.7, 0.2, 0.9, true) end
     end
 end
 
@@ -654,36 +886,61 @@ function A.PetInfo(i)
     if not GetPetActionInfo then return nil end
     local a, b, c, d, e, f, g = GetPetActionInfo(i)
     if type(a) == "nil" then return nil end
-    local name, tex, token, active, allowed, enabled
+    local name, tex, token, active, allowed, enabled, spell
     if type(c) == "string" or type(c) == "number" then
         name, tex, token, active, allowed, enabled = a, c, d, e, f, g
     else
-        name, tex, token, active, allowed, enabled = a, b, c, d, e, f
+        name, tex, token, active, allowed, enabled, spell = a, b, c, d, e, f, g
     end
     tex = A.PetTexture(tex, token)
     if token and type(name) == "string" and type(_G[name]) == "string" then name = _G[name] end
-    return name, tex, active, allowed, enabled
+    return name, tex, active, allowed, enabled, spell
 end
 
 -- Pet bar icons (U1 4.1, no green squares): Attack / Follow / Stay / the stances come as a token
 -- ("PET_ATTACK_TEXTURE") naming a global; when the global is missing, the known path is used,
 -- and anything still not a picture becomes the question mark (never an empty green square).
 A.PET_TEXTURES = {
-    PET_ATTACK_TEXTURE = "Interface\\Icons\\Ability_GhoulFrenzy", PET_FOLLOW_TEXTURE = "Interface\\Icons\\Ability_Tracking",
-    PET_WAIT_TEXTURE = "Interface\\Icons\\Spell_Nature_TimeStop", PET_MOVE_TO_TEXTURE = "Interface\\Icons\\Ability_Hunter_Pet_Goto",
-    PET_AGGRESSIVE_TEXTURE = "Interface\\Icons\\Ability_Racial_BloodRage", PET_DEFENSIVE_TEXTURE = "Interface\\Icons\\Ability_Defend",
-    PET_PASSIVE_TEXTURE = "Interface\\Icons\\Ability_Seal", PET_ASSIST_TEXTURE = "Interface\\Icons\\Ability_Hunter_Pet_Assist",
+    PET_ATTACK_TEXTURE = 132152, PET_FOLLOW_TEXTURE = 132328, PET_WAIT_TEXTURE = 136106, PET_MOVE_TO_TEXTURE = 457329,
+    PET_AGGRESSIVE_TEXTURE = "Interface\\Icons\\Ability_Racial_BloodRage", PET_DEFENSIVE_TEXTURE = 132110,
+    PET_PASSIVE_TEXTURE = 132311, PET_ASSIST_TEXTURE = 524348, PET_DEFENSIVEASSIST_TEXTURE = 132110,
 }
+-- A file's number where the game knows it by its name.
+local function Number(path)
+    if type(path) ~= "string" or type(GetFileIDFromPath) ~= "function" then return path end
+    local ok, id = pcall(GetFileIDFromPath, path)
+    return ok and type(id) == "number" and id > 0 and id or path
+end
+-- Puts a picture on an icon and stays with it until it is there: one that is not loaded yet is drawn as a green box, and
+-- the game doesn't always draw it again by itself once it is (only when something else, like a tooltip, asks for it).
+local wanted = setmetatable({}, { __mode = "k" })   -- icon -> its picture
+function A.SetIcon(icon, tex)
+    local new = wanted[icon] ~= tex
+    wanted[icon] = tex
+    icon:SetTexture(tex)
+    if not new or type(tex) == "nil" or not icon.IsObjectLoaded then return end
+    local tries = 0
+    local function look()
+        if wanted[icon] ~= tex or tries >= 20 then return end
+        local ok, there = pcall(icon.IsObjectLoaded, icon)
+        if tries > 0 and (not ok or there) then return end
+        tries = tries + 1
+        icon:SetTexture(nil)
+        icon:SetTexture(tex)
+        S.After(tries < 5 and 0.2 or 1, look)
+    end
+    S.After(0.1, look)
+end
 A.UNKNOWN_ICON = 134400   -- (the question mark, by its number: every client has it)
 function A.PetTexture(tex, token)
     if type(tex) == "number" then return tex end
     if type(tex) ~= "string" or tex == "" then return A.UNKNOWN_ICON end
     if not tex:find("[\\/]") then   -- a token, not a path
         local g = _G[tex]
-        if type(g) == "number" or (type(g) == "string" and g ~= "") then return g end   -- (newer clients: the picture's number)
-        return A.PET_TEXTURES[tex] or A.UNKNOWN_ICON
+        if type(g) == "number" then return g end   -- (newer clients: the picture's number)
+        return A.PET_TEXTURES[tex] or (type(g) == "string" and g ~= "" and Number(g)) or A.UNKNOWN_ICON
     end
-    return tex
+    return Number(tex)
 end
 
 -- GetShapeshiftFormInfo: modern = icon, active, castable, spellID; older = icon, name, active, castable.
@@ -701,18 +958,22 @@ function A.StanceInfo(i)
 end
 
 local function UpdatePetButton(b, i)
-    local name, tex, active, allowed, enabled = A.PetInfo(i)
+    local name, tex, active, allowed, enabled, spell = A.PetInfo(i)
     if name then
-        b.FormalizeIcon:SetTexture(tex)
         b.FormalizeIcon:Show()
-        local usable = not GetPetActionSlotUsable or GetPetActionSlotUsable(i)
+        A.SetIcon(b.FormalizeIcon, tex)
+        local usable = not GetPetActionSlotUsable or Yes(GetPetActionSlotUsable(i), true)
         Tint(b.FormalizeIcon, usable, false, false)
-        if GetPetActionCooldown then SetCooldown(b, GetPetActionCooldown(i)) end
+        if GetPetActionCooldown then SpellCooldown(b, spell, GetPetActionCooldown(i)) end
     else
         b.FormalizeIcon:Hide()
         SetCooldown(b, 0, 0, 0)
     end
-    if b.SetChecked then b:SetChecked(active and true or false) end
+    active, allowed, enabled = Yes(active, false), Yes(allowed, false), Yes(enabled, false)
+    local attack = name and IsPetAttackAction and Yes(IsPetAttackAction(i), false)
+    if attack and petAttacking ~= nil then active = petAttacking end
+    if b.SetChecked then b:SetChecked(active) end
+    A.Flash(b, attack and active)
     b.FormalizeCount:SetText(enabled and "auto" or "")
     Border(b, allowed and 0.55 or 0, allowed and 0.45 or 0, 0, name and 0.8 or 0.45, allowed and true or false)
     -- right-click toggles autocast (attributes can only change out of combat)
@@ -742,9 +1003,9 @@ local function UpdateStanceButton(b, i, numForms)
     end
     b.FormalizeIcon:SetTexture(icon)
     b.FormalizeIcon:SetShown(type(icon) ~= "nil")
-    Tint(b.FormalizeIcon, castable ~= false, false, false)
-    if b.SetChecked then b:SetChecked(active and true or false) end
-    if GetShapeshiftFormCooldown then SetCooldown(b, GetShapeshiftFormCooldown(i)) end
+    Tint(b.FormalizeIcon, Yes(castable, true) or type(castable) == "nil", false, false)
+    if b.SetChecked then b:SetChecked(Yes(active, false)) end
+    if GetShapeshiftFormCooldown then SpellCooldown(b, spellID, GetShapeshiftFormCooldown(i)) end
 end
 
 -- The pictures round a bar are there only while the bar is: with nothing on it (and no empty buttons shown, nothing being
@@ -754,7 +1015,10 @@ local function BarArt(lf, buttons)
     local p = f and f.FormalizeDef
     if type(p) ~= "table" or S.unlocked then return end
     local used = false
-    for _, b in ipairs(buttons) do if b:GetAlpha() > 0 then used = true break end end
+    local hdr = lf.FormalizeBarHeader
+    if not hdr or hdr:IsShown() then   -- (away in a vehicle: the driver below)
+        for _, b in ipairs(buttons) do if b:GetAlpha() > 0 then used = true break end end
+    end
     lf.FormalizeUsed = used
     S.Render.BackArt(lf, used)
     local any = false
@@ -791,12 +1055,15 @@ local EVENTS = {
     PLAYER_ENTERING_WORLD = true, BAG_UPDATE = true, UNIT_INVENTORY_CHANGED = true,
     START_AUTOREPEAT_SPELL = true, STOP_AUTOREPEAT_SPELL = true, PLAYER_ENTER_COMBAT = true,
     PLAYER_LEAVE_COMBAT = true, UPDATE_VEHICLE_ACTIONBAR = true, UPDATE_OVERRIDE_ACTIONBAR = true,
+    SPELL_ACTIVATION_OVERLAY_GLOW_SHOW = true, SPELL_ACTIVATION_OVERLAY_GLOW_HIDE = true,
+    SPELL_UPDATE_ICON = true, LOSS_OF_CONTROL_ADDED = true, LOSS_OF_CONTROL_UPDATE = true, BAG_UPDATE_DELAYED = true,
     PLAYER_TARGET_CHANGED = true, ACTIONBAR_SHOWGRID = true, ACTIONBAR_HIDEGRID = true, UPDATE_MACROS = true,
 }
 local PET_EVENTS = {
     PET_BAR_UPDATE = true, PET_BAR_UPDATE_COOLDOWN = true, UNIT_PET = true, PET_UI_UPDATE = true,
     PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true, UPDATE_BINDINGS = true,
-    PLAYER_ENTERING_WORLD = true, PET_BAR_UPDATE_USABLE = true, UNIT_FLAGS = true,
+    PLAYER_ENTERING_WORLD = true, PET_BAR_UPDATE_USABLE = true, UNIT_FLAGS = true, PET_ATTACK_START = true,
+    PET_ATTACK_STOP = true,
 }
 local STANCE_EVENTS = {
     UPDATE_SHAPESHIFT_FORMS = true, UPDATE_SHAPESHIFT_FORM = true, UPDATE_SHAPESHIFT_COOLDOWN = true,
@@ -846,6 +1113,7 @@ function A.Build(lf, layout, l, preview, ctx)
             b:SetAttribute("type", "action")
             if def.paged then
                 b:SetID(i)
+                b.FormalizePaged = true
                 b:SetAttribute("useparent-actionpage", true)
                 b:SetAttribute("actionpage", 1)
                 if hdr.SetFrameRef then hdr:SetFrameRef("b" .. i, b) end
@@ -881,7 +1149,15 @@ function A.Build(lf, layout, l, preview, ctx)
         w.events = STANCE_EVENTS
         w.update = function()
             local numForms = GetNumShapeshiftForms and GetNumShapeshiftForms() or 0
-            if not InCombatLockdown() then hdr:SetShown(numForms > 0) end
+            if not InCombatLockdown() then
+                if numForms > 0 then
+                    if not hdr.FormalizeSide then hdr.FormalizeSide = true hdr:Show() A.SideDriver(hdr) end
+                else
+                    if hdr.FormalizeSide and UnregisterStateDriver then pcall(UnregisterStateDriver, hdr, "visibility") end
+                    hdr.FormalizeSide = nil
+                    hdr:Hide()
+                end
+            end
             for i, b in ipairs(buttons) do UpdateStanceButton(b, i, numForms) end
             HotKeys(bar, buttons)
         end
@@ -893,6 +1169,7 @@ function A.Build(lf, layout, l, preview, ctx)
             pcall(BarArt, lf, buttons)
             HotKeys(bar, buttons)
         end
+        if not def.paged then A.SideDriver(hdr) end
         if def.paged and RegisterStateDriver then
             if hdr.SetAttribute then
                 hdr:SetAttribute("_onstate-page", [[
@@ -906,7 +1183,7 @@ function A.Build(lf, layout, l, preview, ctx)
                     end
                 ]])
             end
-            pcall(RegisterStateDriver, hdr, "page", PageDriver())
+            A.FollowPage(hdr)
             hdr:HookScript("OnAttributeChanged", function(_, name)
                 if name == "actionpage" then refreshNumbered() end
             end)
@@ -976,6 +1253,8 @@ function A.Bind(lf, on)
     local def = BARS[lf.FormalizeBar]
     for i, b in ipairs(lf.FormalizeActionButtons or {}) do
         local name = b.GetName and b:GetName()
+        -- (a button that opens a row of spells, like a mage's portals, opens it into the screen)
+        if b.SetAttribute then b:SetAttribute("flyoutDirection", b:GetPopupDirection()) end
         if name then
             for _, key in ipairs(BindKeysFor(def, i)) do
                 SetOverrideBindingClick(lf, false, key, name, "LeftButton")
@@ -988,7 +1267,13 @@ end
 ---------------------------------------------------------------------------
 -- Pet bar and stance bar visibility, layer `collapse` (contract 0.6 §5/§6)
 ---------------------------------------------------------------------------
-local PET_DRIVER = "[@pet,exists] show; hide"
+-- (a vehicle or an override bar has its own abilities on bar 1: the pet and the other bars step aside, also in combat)
+local PET_DRIVER = "[petbattle][vehicleui][overridebar][possessbar] hide; [@pet,exists] show; hide"
+local SIDE_DRIVER = "[petbattle][vehicleui][overridebar] hide; show"
+function A.SideDriver(hdr)
+    if not RegisterStateDriver then return end
+    if not pcall(RegisterStateDriver, hdr, "visibility", SIDE_DRIVER) then hdr:Show() end
+end
 local petWanted = setmetatable({}, { __mode = "k" })   -- frame -> true while it follows the pet
 
 -- Has the player a pet with an action bar? (PetHasActionBar when the client has it.)
@@ -1059,7 +1344,7 @@ local function LayerEmpty(lf)
     if Setting("actionbars.showgrid", false) then return false end
     for i, _ in ipairs(lf.FormalizeActionButtons or {}) do
         local slot = A.Slot(bar, lf.FormalizeBarHeader, i)
-        if GetActionTexture and type((GetActionTexture(slot))) ~= "nil" then return false end
+        if Game.GetActionTexture and type((Game.GetActionTexture(slot))) ~= "nil" then return false end
     end
     return true
 end
@@ -1235,6 +1520,21 @@ if S.Config and S.Config.OnChange then
     S.Config.OnChange("actionbars.hotkeys", RefreshBars)
     S.Config.OnChange("actionbars.macronames", RefreshBars)
 end
+
+-- Attack, shooting, range and new forms: what the events say (see A.OnState).
+local states = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PET_ATTACK_START",
+                     "PET_ATTACK_STOP", "ACTION_RANGE_CHECK_UPDATE", "UPDATE_SHAPESHIFT_FORMS", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+    pcall(states.RegisterEvent, states, e)
+end
+states:SetScript("OnEvent", function(_, event, ...)
+    if event == "ACTION_RANGE_CHECK_UPDATE" then A.OnRange(...)   -- (drawn with the next look at the bar)
+    elseif event == "UPDATE_SHAPESHIFT_FORMS" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" then A.RefreshPages()
+    else
+        A.OnState(event)
+        RefreshBars()
+    end
+end)
 
 -- Key bindings changed: bars in use take the new keys.
 local watcher = CreateFrame("Frame")

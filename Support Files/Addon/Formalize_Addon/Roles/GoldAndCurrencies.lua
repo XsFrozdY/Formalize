@@ -7,7 +7,8 @@ local Call, Num = X.Call, X.Num
 local startMoney
 local function Coins(copper)
     copper = Num(copper) or 0
-    if GetCoinTextureString then return Call(GetCoinTextureString, math.abs(copper)) or "" end
+    local coins = S.Api("GetCoinTextureString")
+    if coins then return Call(coins, math.abs(copper)) or "" end
     return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper % 10000 / 100), copper % 100)
 end
 X.Define("gold", {
@@ -24,7 +25,7 @@ X.Define("gold", {
         if CI and CI.GetBackpackCurrencyInfo then
             for i = 1, 3 do
                 local c = Call(CI.GetBackpackCurrencyInfo, i)
-                if type(c) == "table" and c.name then list[#list + 1] = ("%s: %s"):format(c.name, tostring(c.quantity or 0)) end
+                if type(c) == "table" and type(c.name) ~= "nil" and type(c.quantity) ~= "nil" then list[#list + 1] = ("%s: %s"):format(c.name, c.quantity) end
             end
         end
         e.rows.Fill(list)

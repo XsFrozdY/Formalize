@@ -53,7 +53,7 @@ X.Define("restedicon", {
     poll = "slow",
     update = function(e)
         local u = UnitOf(e)
-        local resting = Call(UnitIsUnit, u, "player") and Call(IsResting) and true or false
+        local resting = (u == "player" or X.Is(UnitIsUnit, u, "player")) and X.Is(IsResting)
         e.lf:SetAlpha(resting and 1 or 0)
     end,
 })

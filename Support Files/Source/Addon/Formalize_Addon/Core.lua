@@ -28,20 +28,172 @@ S.built = false
 
 local PREFIX = "|cff3a86d9Formalize|r: "
 
+-- One line in the player's chat, written straight into the window: the game's print() goes through a handler that marks
+-- the chat as touched by an addon, which can break a whisper window later. wait: a message nobody asked for right now
+-- (a warning, a report) waits until the fight is over in dungeons, raids and battlegrounds, where the chat is guarded.
+local heldLines = {}
+local function Guarded()
+    if not (InCombatLockdown and InCombatLockdown() == true) then return false end
+    local inside, kind
+    if IsInInstance then inside, kind = IsInInstance() end
+    return inside == true and (kind == "raid" or kind == "party" or kind == "pvp" or kind == "arena")
+end
+function S.Line(text, wait)
+    if wait and Guarded() then
+        if #heldLines < 40 then heldLines[#heldLines + 1] = text end
+        return
+    end
+    local f = DEFAULT_CHAT_FRAME
+    if type(f) == "table" and type(f.AddMessage) == "function" then f:AddMessage(text) else print(text) end
+end
+function S.HeldLines()
+    local list = heldLines
+    heldLines = {}
+    for _, text in ipairs(list) do S.Line(text) end
+end
+
 function S.Print(msg)
-    print(PREFIX .. tostring(msg))
+    S.Line(PREFIX .. tostring(msg))
+end
+
+-- Many of the game's older function names are only copies of newer ones, and a game setting turns the copies off. Under
+-- the old name each of these is found either way. nil where the game has neither.
+local NEWER = {
+    GetActionTexture = { "C_ActionBar", "GetActionTexture" }, GetActionText = { "C_ActionBar", "GetActionText" },
+    GetActionCount = { "C_ActionBar", "GetActionUseCount" }, IsAttackAction = { "C_ActionBar", "IsAttackAction" },
+    IsCurrentAction = { "C_ActionBar", "IsCurrentAction" }, IsAutoRepeatAction = { "C_ActionBar", "IsAutoRepeatAction" },
+    IsUsableAction = { "C_ActionBar", "IsUsableAction" }, IsConsumableAction = { "C_ActionBar", "IsConsumableAction" },
+    IsStackableAction = { "C_ActionBar", "IsStackableAction" }, IsEquippedAction = { "C_ActionBar", "IsEquippedAction" },
+    IsActionInRange = { "C_ActionBar", "IsActionInRange" }, GetActionBarPage = { "C_ActionBar", "GetActionBarPage" },
+    GetOverrideBarIndex = { "C_ActionBar", "GetOverrideBarIndex" }, GetVehicleBarIndex = { "C_ActionBar", "GetVehicleBarIndex" },
+    GetTempShapeshiftBarIndex = { "C_ActionBar", "GetTempShapeshiftBarIndex" },
+    IsPlayerSpell = { "C_SpellBook", "IsSpellKnown" }, IsSpellKnown = { "C_SpellBook", "IsSpellInSpellBook" },
+    DoReadyCheck = { "C_PartyInfo", "DoReadyCheck" }, GetInventorySlotInfo = { "C_PaperDollInfo", "GetInventorySlotInfo" },
+    CombatLogGetCurrentEventInfo = { "C_CombatLog", "GetCurrentEventInfo" },
+    ChatFrame_AddMessageEventFilter = { "ChatFrameUtil", "AddMessageEventFilter" },
+    GetSpecialization = { "C_SpecializationInfo", "GetSpecialization" },
+    GetSpecializationInfo = { "C_SpecializationInfo", "GetSpecializationInfo" },
+    GetInspectSpecialization = { "C_SpecializationInfo", "GetInspectSpecialization" },
+    GetActiveSpecGroup = { "C_SpecializationInfo", "GetActiveSpecGroup" },
+    GetSpellSubtext = { "C_Spell", "GetSpellSubtext" }, PickupSpell = { "C_Spell", "PickupSpell" },
+    GetCoinTextureString = { "C_CurrencyInfo", "GetCoinTextureString" }, GetItemInfo = { "C_Item", "GetItemInfo" },
+    GetNumSkillLines = { "C_SkillInfo", "GetNumSkillLines" },
+}
+-- These answer differently under the new name (a table): turned back into the old answer.
+local REWORK = {
+    GetSpellInfo = function()
+        local fn = C_Spell and C_Spell.GetSpellInfo
+        return fn and function(id)
+            local d = fn(id)
+            if type(d) == "table" then return d.name, nil, d.iconID, d.castTime, d.minRange, d.maxRange, d.spellID end
+        end
+    end,
+    GetSkillLineInfo = function()
+        local fn = C_SkillInfo and C_SkillInfo.GetSkillLineInfo
+        return fn and function(i)
+            local d = fn(i)
+            if type(d) == "table" then return d.name, d.isHeader, not d.isCollapsed, d.rank, d.tempPoints, d.modifier, d.maxRank, d.isAbandonable end
+        end
+    end,
+    GetQuestTimers = function()   -- (the seconds left of each timed quest)
+        local fn = C_QuestLog and C_QuestLog.GetQuestTimers
+        return fn and function()
+            local list = fn()
+            local out = {}
+            for i, t in ipairs(type(list) == "table" and list or {}) do out[i] = t.questTimer end
+            return unpack(out)
+        end
+    end,
+}
+function S.Api(name)
+    local own = _G[name]
+    if type(own) == "function" then return own end
+    if REWORK[name] then return REWORK[name]() or nil end
+    local n = NEWER[name]
+    local space = n and _G[n[1]]
+    local fn = type(space) == "table" and space[n[2]]
+    return type(fn) == "function" and fn or nil
+end
+-- Who a combat log line is about ("Mine", "Party", "Raid", "Outsider"), under the game's new or old name.
+function S.CombatFlag(which)
+    local e = type(Enum) == "table" and Enum.CombatLogObject
+    return type(e) == "table" and e["Affiliation" .. which] or _G["COMBATLOG_OBJECT_AFFILIATION_" .. which:upper()]
+end
+-- The same as a table: S.Game.GetActionTexture is looked up when it is used.
+S.Game = setmetatable({}, { __index = function(_, name) return S.Api(name) end })
+
+-- The map you are on. The game is asked once per place, not on every look: asked over and over it can close the game in
+-- some spots. nil while there is none (it is asked again then, at most once a second).
+local place = { dirty = true }
+local placeEv = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_MAP_CHANGED" }) do
+    pcall(placeEv.RegisterEvent, placeEv, e)
+end
+placeEv:SetScript("OnEvent", function() place.dirty = true end)
+function S.PlayerMap()
+    if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+    local now = GetTime and GetTime() or 0
+    if place.dirty or (place.id == nil and now - (place.at or 0) >= 1) then
+        local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+        place.id, place.at, place.dirty = ok and id or nil, now, false
+    end
+    return place.id
+end
+
+-- WoW Forever: a modern client with the classic rules (levels, talent trees, ammunition).
+function S.Forever()
+    local toc = type(GetBuildInfo) == "function" and tonumber((select(4, GetBuildInfo()))) or 0
+    return toc >= 16000 and toc < 20000
+end
+-- WoW Forever's three talent trees of your build in their order, or of another talent set (`config`):
+-- { { name, spent }, ... }; nil while the game can't tell.
+function S.TalentTrees(config)
+    if not (S.Forever() and type(C_Traits) == "table") then return nil end
+    local ok, out = pcall(function()
+        config = config or (C_ClassTalents and C_ClassTalents.GetActiveConfigID())
+        local info = config and C_Traits.GetConfigInfo(config)
+        local tree = info and info.treeIDs and info.treeIDs[1]
+        if not tree then return nil end
+        local groups, list, ids, at = {}, {}, {}, {}
+        for i, g in ipairs(C_Traits.GetGroupDisplayInfoByTreeID(tree) or {}) do groups[i] = g end
+        table.sort(groups, function(a, b) return a.orderIndex < b.orderIndex end)
+        for i, g in ipairs(groups) do
+            list[i] = { name = g.displayName, spent = 0 }
+            ids[i], at[g.groupID] = g.groupID, list[i]
+        end
+        if #list == 0 then return nil end
+        for _, g in ipairs(C_Traits.GetGroupCurrencyInfo(config, ids) or {}) do
+            local points = g.currencyInfos and g.currencyInfos[1]
+            if points and at[g.traitNodeGroupID] then at[g.traitNodeGroupID].spent = tonumber(points.spent) or 0 end
+        end
+        return list
+    end)
+    return ok and out or nil
+end
+
+-- Says a line (say, party, raid, a channel, a whisper). false while the game blocks chat (some fights) or has no way to.
+-- The game's chat box is never opened for it: a box opened by an addon loses what is typed into it during such fights.
+function S.Say(text, where, target)
+    local info = type(C_ChatInfo) == "table" and C_ChatInfo or {}
+    local send = info.SendChatMessage or SendChatMessage
+    if type(send) ~= "function" then return false end
+    if type(info.InChatMessagingLockdown) == "function" then
+        local ok, locked = pcall(info.InChatMessagingLockdown)
+        if ok and locked == true then return false, "The game blocks addon chat during this fight." end
+    end
+    return (pcall(send, text, where, nil, target))
 end
 
 local warned = {}
 function S.Warn(key, msg)
     if warned[key] then return end
     warned[key] = true
-    print(PREFIX .. "|cffffb000" .. tostring(msg) .. "|r")
+    S.Line(PREFIX .. "|cffffb000" .. tostring(msg) .. "|r", true)
 end
 
 function S.Debug(msg)
     if FormalizeDB and FormalizeDB.debug then
-        print(PREFIX .. "|cff8b9aa6" .. tostring(msg) .. "|r")
+        S.Line(PREFIX .. "|cff8b9aa6" .. tostring(msg) .. "|r")
     end
 end
 
@@ -170,7 +322,7 @@ function S.ReportMissing(what, element)
     warned[key] = true
     local text = S.FormatReport("Missing", tostring(what) .. " doesn't exist.", S.ChainFrom(debugstack and debugstack(2, 12, 0) or ""), element)
     S.SaveReport(text)
-    print(PREFIX .. "|cffffb000" .. text:gsub("\n", "\n   ") .. "|r")
+    S.Line(PREFIX .. "|cffffb000" .. text:gsub("\n", "\n   ") .. "|r", true)
 end
 
 ---------------------------------------------------------------------------
@@ -194,6 +346,7 @@ function S.AfterCombat(fn)
 end
 
 function S.RunAfterCombat()
+    S.HeldLines()
     local list = afterCombat
     afterCombat = {}
     for _, fn in ipairs(list) do
@@ -219,13 +372,11 @@ function S.Fault(id, what, err, retry, chain, element)
         f.report = S.FormatReport("Error", f.what .. " failed and was switched off: " .. f.err,
             chain or S.ChainFrom(f.err), element or { path = f.what, id = id })
         S.SaveReport(f.report)
-        print(PREFIX .. "|cffffb000" .. f.report:gsub("\n", "\n   ") .. "|r")
-        print("   The rest keeps working. |cff3a86d9/formalize retry " .. id .. "|r tries it again.")
+        S.Line(PREFIX .. "|cffffb000" .. f.report:gsub("\n", "\n   ") .. "|r", true)
+        S.Line("   The rest keeps working. |cff3a86d9/formalize retry " .. id .. "|r tries it again.", true)
     end
     return f
 end
-
-function S.IsFaulted(id) local f = id and S.faults[tostring(id)]; return f and f.off or false end
 
 local function FindFault(id)
     if S.faults[id] then return S.faults[id] end
@@ -243,7 +394,7 @@ function S.Retry(id)
             local f = S.faults[k]
             if f and f.off then
                 any = true
-                print("   [" .. k .. "] " .. f.what .. ": " .. f.err)
+                S.Line("   [" .. k .. "] " .. f.what .. ": " .. f.err)
             end
         end
         S.Print(any and "Type /formalize retry <ID> (or /formalize retry all)." or "Nothing is switched off.")
@@ -1175,6 +1326,59 @@ function S.ApplyActive(quietConflicts)
     return result
 end
 
+-- What was moved, resized, hidden or recoloured in the game belongs to the export it was done on. A new export has other
+-- places and other parts, so what is left of the old one would be laid over it: it is put aside when the design was exported
+-- again (one step back is kept: /formalize restore). Settings, gold, quests and everything else of the player's stays.
+S.OF_EXPORT = { "parts", "offsets", "parentScale", "parentHidden", "parentShown", "adjust", "sectionScale", "sectionHidden", "fade" }
+local function Of(key, layout)   -- "Formalize_Addon:Halo/player_frame@3" belongs to "Formalize_Addon:Halo"
+    return type(key) == "string" and (key == layout or key:sub(1, #layout + 1) == layout .. "/" or key:sub(1, #layout + 1) == layout .. "@")
+end
+function S.FreshExports()
+    local db = FormalizeDB
+    if type(db) ~= "table" then return 0 end
+    db.exports = type(db.exports) == "table" and db.exports or {}
+    local cleared = 0
+    for _, l in ipairs(S.layouts) do
+        local now = l.exportedAt and (tostring(l.exportedAt) .. " " .. tostring(l.exported or "")) or nil
+        if now and l.key and db.exports[l.key] ~= now then
+            db.exports[l.key] = now
+            local old, any = {}, false
+            for _, name in ipairs(S.OF_EXPORT) do
+                local t = db[name]
+                if type(t) == "table" then
+                    for k, v in pairs(t) do
+                        if Of(k, l.key) then
+                            old[name] = old[name] or {}
+                            old[name][k] = v
+                            any = true
+                        end
+                    end
+                    for k in pairs(old[name] or {}) do t[k] = nil; cleared = cleared + 1 end
+                end
+            end
+            if any then
+                db.before = type(db.before) == "table" and db.before or {}
+                db.before[l.key] = old
+                S.After(3, function() S.Print(("%s was exported again: changes made in the game on the older export were put aside. /formalize restore brings them back."):format(tostring(l.name))) end)
+            end
+            db.client = nil   -- (what this client can draw is found out anew)
+        end
+    end
+    return cleared
+end
+function S.RestoreBefore()
+    local db, n = FormalizeDB, 0
+    for key, old in pairs(type(db) == "table" and type(db.before) == "table" and db.before or {}) do
+        for name, t in pairs(old) do
+            db[name] = type(db[name]) == "table" and db[name] or {}
+            for k, v in pairs(t) do db[name][k] = v; n = n + 1 end
+        end
+        db.before[key] = nil
+    end
+    S.Print(n > 0 and "Your earlier changes are back. Type /reload to see them." or "There is nothing to bring back.")
+    return n
+end
+
 function S.TryBuild()
     if InCombatLockdown() then
         S.pendingBuild = true
@@ -1183,6 +1387,10 @@ function S.TryBuild()
     end
     S.pendingBuild = false
 
+    if not S.built then
+        local ok, err = pcall(S.FreshExports)
+        if not ok then S.Debug("Saved changes: " .. tostring(err)) end
+    end
     if not S.root then
         S.root = CreateFrame("Frame", "FormalizeRoot", UIParent)
         S.root:SetSize(S.DESIGN_W, S.DESIGN_H)
@@ -1353,9 +1561,9 @@ function S.PrintTaint(arg)
             local n = log[i].fn
             if not seen[n] then seen[n] = true; names[#names + 1] = n end
         end
-        print("   Earlier: " .. table.concat(names, ", "))
+        S.Line("   Earlier: " .. table.concat(names, ", "))
     end
-    if e.stack and arg == "stack" then print(e.stack) elseif e.stack then print("   Type /formalize taint stack for the call stack.") end
+    if e.stack and arg == "stack" then S.Line(e.stack) elseif e.stack then S.Line("   Type /formalize taint stack for the call stack.") end
 end
 
 -- Blizzard may move or show frames a design replaces after login (Edit Mode layouts,
@@ -1408,6 +1616,7 @@ end)
 ---------------------------------------------------------------------------
 local HELP = {
     "|cff3a86d9/formalize designs|r - choose the design to use: one whole UI, or per widget",
+    "|cff3a86d9/formalize restore|r - bring back what you changed in the game before the last export",
     "|cff3a86d9/formalize conflicts|r - compare designs that both provide the same frame or bar",
     "|cff3a86d9/formalize settings|r - open or close the settings window",
     "|cff3a86d9/formalize ui|r, |cff3a86d9widgets|r or |cff3a86d9components|r - the settings of the design in use: all of it, one widget, or one part",
@@ -1486,9 +1695,9 @@ SlashCmdList.FORMALIZE = function(msg)
             S.Print("Designs and layouts:")
             for i, layout in ipairs(S.layouts) do
                 local mark = S.IsActive(layout) and " |cff3a86d9<- in use|r" or ""
-                print("   " .. i .. ". " .. layout.name .. "  |cff8b9aa6(" .. layout.folder .. ")|r" .. mark)
+                S.Line("   " .. i .. ". " .. layout.name .. "  |cff8b9aa6(" .. layout.folder .. ")|r" .. mark)
             end
-            print("   Type |cff3a86d9/formalize list 2|r to use only that one, or |cff3a86d9/formalize designs|r to choose several.")
+            S.Line("   Type |cff3a86d9/formalize list 2|r to use only that one, or |cff3a86d9/formalize designs|r to choose several.")
             return
         end
         local pick = S.layouts[tonumber(arg) or 0]
@@ -1509,7 +1718,7 @@ SlashCmdList.FORMALIZE = function(msg)
         -- /flz play <name>: plays every timeline set to "On a command" with that name
         local name = (msg:match("^%s*%S+%s+(%S+)") or ""):lower()
         if name == "" or not (S.Anim and S.Anim.Fire) then
-            print("|cff66ccffFormalize|r: /flz play <name> plays the animations set to that command.")
+            S.Line("|cff66ccffFormalize|r: /flz play <name> plays the animations set to that command.")
         else
             S.Anim.Fire("command:" .. name)
         end
@@ -1530,6 +1739,8 @@ SlashCmdList.FORMALIZE = function(msg)
         S.Print("Profiling " .. (S.profiling and "on: updates that take 1 ms or more are saved as reports." or "off."))
     elseif cmd == "retry" then
         S.Retry(msg:match("^%s*%S+%s+(.+)$") or "")
+    elseif cmd == "restore" then
+        S.RestoreBefore()
     elseif cmd == "debug" then
         FormalizeDB.debug = not FormalizeDB.debug
         S.Print("Debug messages " .. (FormalizeDB.debug and "on." or "off."))
@@ -1537,6 +1748,92 @@ SlashCmdList.FORMALIZE = function(msg)
         S.extraCommands[cmd](msg:match("^%s*%S+%s+(.+)$") or "")
     else
         S.Print("version " .. S.VERSION .. ". Commands:")
-        for _, line in ipairs(HELP) do print("   " .. line) end
+        for _, line in ipairs(HELP) do S.Line("   " .. line) end
     end
+end
+
+---------------------------------------------------------------------------
+-- Fonts. One font file rarely holds every alphabet, so a player's name in Russian, Korean or Chinese
+-- letters would show as boxes. A text therefore gets a font FAMILY: the chosen font for Latin letters,
+-- the client's own faces for the others, all at one size and outline. The game picks by the text itself,
+-- so this also works for texts the game keeps secret. A plain SetFont pins the file for good: every text
+-- of ours goes through S.SetFont. Returns false when the font can't be loaded (the caller falls back).
+---------------------------------------------------------------------------
+local ALPHABETS = { "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }
+local STOCK = { russian = "Fonts\\FRIZQT___CYR.TTF", korean = "Fonts\\2002.TTF",
+    simplifiedchinese = "Fonts\\ARKai_T.TTF", traditionalchinese = "Fonts\\blei00d.TTF" }
+local families, familySet, familyCount, stockRead, fontProbe = {}, setmetatable({}, { __mode = "k" }), 0, false, nil
+
+local function FontLoads(path)
+    if not fontProbe then
+        local holder = CreateFrame("Frame")
+        holder:Hide()
+        fontProbe = holder:CreateFontString()
+    end
+    local ok, done = pcall(fontProbe.SetFont, fontProbe, path, 12, "")
+    return ok and done ~= false
+end
+
+-- The client's own face of each alphabet, read from its own family once.
+local function ReadStock()
+    stockRead = true
+    local own = GameFontNormal
+    if type(own) ~= "table" or type(own.GetFontObjectForAlphabet) ~= "function" then return end
+    for alphabet in pairs(STOCK) do
+        local ok, member = pcall(own.GetFontObjectForAlphabet, own, alphabet)
+        if ok and type(member) == "table" then
+            local got, file = pcall(member.GetFont, member)
+            if got and type(file) == "string" and file ~= "" then STOCK[alphabet] = file end
+        end
+    end
+end
+
+local function Family(path, size, flags, shadow)
+    local key = path:lower() .. "|" .. size .. "|" .. flags .. (shadow and "|s" or "")
+    local fam = families[key]
+    if fam ~= nil then return fam end
+    if not FontLoads(path) then return nil end   -- (not kept: a fresh start may read it a moment later)
+    if not stockRead then ReadStock() end
+    local members = {}
+    for i, alphabet in ipairs(ALPHABETS) do
+        members[i] = { alphabet = alphabet, file = STOCK[alphabet] or path, height = size, flags = flags }
+    end
+    familyCount = familyCount + 1
+    local ok, made = pcall(CreateFontFamily, "FormalizeFontFamily" .. familyCount, members)
+    if not ok or type(made) ~= "table" then families[key] = false return false end
+    if shadow then   -- (a shadow only shows when it comes with the font)
+        pcall(function()
+            made:SetShadowColor(0, 0, 0, 0.9) made:SetShadowOffset(1, -1)
+            for _, alphabet in ipairs(ALPHABETS) do
+                local m = made:GetFontObjectForAlphabet(alphabet)
+                if m then m:SetShadowColor(0, 0, 0, 0.9) m:SetShadowOffset(1, -1) end
+            end
+        end)
+    end
+    families[key], familySet[made] = made, true
+    return made
+end
+
+function S.SetFont(fs, path, size, flags, shadow)
+    flags = flags or ""
+    if type(CreateFontFamily) ~= "function" or type(path) ~= "string" or type(size) ~= "number" or size <= 0
+        or type(fs.SetFontObject) ~= "function" or type(fs.GetFontObject) ~= "function" then
+        return fs:SetFont(path, size, flags)
+    end
+    local fam = Family(path, math.max(0.25, math.floor(size * 4 + 0.5) / 4), flags, shadow)
+    if fam == nil then return false end
+    if fam == false then return fs:SetFont(path, size, flags) end
+    local cur = fs:GetFontObject()
+    if cur == fam then return true end
+    if cur and familySet[cur] then fs:SetFontObject(fam) return true end
+    -- the first time, the text keeps its place and colour (which may be secret: only their type is looked at)
+    local jh, jv, r, g, b, a
+    if fs.GetJustifyH then jh = fs:GetJustifyH() end
+    if fs.GetJustifyV then jv = fs:GetJustifyV() end
+    if fs.GetTextColor then r, g, b, a = fs:GetTextColor() end
+    fs:SetFontObject(fam)
+    if type(jh) == "string" then fs:SetJustifyH(jh) end
+    if type(jv) == "string" then fs:SetJustifyV(jv) end
+    if type(r) == "number" then fs:SetTextColor(r, g, b, a) end
+    return true
 end

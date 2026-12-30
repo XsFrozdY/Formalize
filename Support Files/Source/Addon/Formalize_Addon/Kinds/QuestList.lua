@@ -51,6 +51,13 @@ local function Extras(q)
         total, elapsed = tonumber(total), tonumber(elapsed)
         if total and elapsed and total > 0 then q.timeLeft, q.timeTotal = math.max(0, total - elapsed), total end
     end
+    -- (the game's list of running timers knows best)
+    local running = q.id and C_QuestLog and SafeCall(C_QuestLog.GetQuestTimers)
+    if type(running) == "table" then
+        for _, t in ipairs(running) do
+            if t.questID == q.id and tonumber(t.questTimer) then q.timeLeft = math.max(0, tonumber(t.questTimer)) end
+        end
+    end
     if not q.timeLeft and q.index and GetQuestTimers and GetQuestIndexForTimer then
         local timers = { SafeCall(GetQuestTimers) }
         for t, left in ipairs(timers) do
@@ -66,20 +73,193 @@ local function Extras(q)
 end
 W.QuestExtras = Extras
 
+-- The game's own tracker, when a list of ours stands in for it. It is never moved, hidden or given another
+-- parent: that would run its layout, and later the map's, as ours, and the game then blocks both in combat. It
+-- turns invisible and lets the mouse through instead, so its quests stay there to be clicked (see W.OverQuest).
+local MODULES = { "CampaignQuestObjectiveTracker", "QuestObjectiveTracker", "AdventureObjectiveTracker", "AchievementObjectiveTracker",
+    "MonthlyActivitiesObjectiveTracker", "ProfessionsRecipeTracker", "BonusObjectiveTracker", "WorldQuestObjectiveTracker",
+    "InitiativeTasksObjectiveTracker" }
+-- (these two share their parts with the game's tooltips: only their headers may be touched)
+local HEADS_ONLY = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker" }
+local muted, mutedAlpha = false, 1
+local quiet = setmetatable({}, { __mode = "k" })        -- frame -> what of its mouse was on: "both", "click" or "motion"
+local trackerHooks = setmetatable({}, { __mode = "k" })
+local function Quiet(f)
+    if type(f) ~= "table" or not f.EnableMouse or quiet[f] then return end
+    local click, motion
+    if f.IsMouseClickEnabled and f.IsMouseMotionEnabled then
+        click, motion = SafeCall(f.IsMouseClickEnabled, f), SafeCall(f.IsMouseMotionEnabled, f)
+    else
+        click = SafeCall(f.IsMouseEnabled, f)
+        motion = click
+    end
+    if not click and not motion then return end
+    quiet[f] = click and motion and "both" or click and "click" or "motion"
+    pcall(f.EnableMouse, f, false)
+end
+local function QuietBlock(b)
+    if type(b) ~= "table" then return end
+    Quiet(b); Quiet(b.HeaderButton); Quiet(b.ItemButton); Quiet(b.poiButton)
+    for _, line in pairs(type(b.usedLines) == "table" and b.usedLines or {}) do Quiet(line) end
+    for part in pairs(type(b.addedRegions) == "table" and b.addedRegions or {}) do
+        Quiet(part)
+        if type(part) == "table" then Quiet(part.Bar) end
+    end
+end
+local function QuietModule(m)
+    Quiet(type(m.Header) == "table" and m.Header.MinimizeButton)
+    for _, byTemplate in pairs(type(m.usedBlocks) == "table" and m.usedBlocks or {}) do
+        for _, b in pairs(type(byTemplate) == "table" and byTemplate or {}) do QuietBlock(b) end
+    end
+    if m.AddBlock and hooksecurefunc and not trackerHooks[m] then
+        trackerHooks[m] = true
+        hooksecurefunc(m, "AddBlock", function(_, b) if muted then QuietBlock(b) end end)
+    end
+end
+function W.MuteTracker(on)
+    local f = rawget(_G, "ObjectiveTrackerFrame")
+    if type(f) ~= "table" then return false end
+    if on then
+        if not muted then
+            local a = SafeCall(f.GetAlpha, f)
+            mutedAlpha = type(a) == "number" and not IsSecret(a) and a > 0 and a or 1
+        end
+        muted = true
+        if hooksecurefunc and not trackerHooks[f] then
+            trackerHooks[f] = true
+            hooksecurefunc(f, "SetAlpha", function(self, a)   -- (Edit Mode and the fades of others give it back)
+                if muted and (IsSecret(a) or a ~= 0) then self:SetAlpha(0) end
+            end)
+        end
+        f:SetAlpha(0)
+        local head = f.HeaderMenu or f.Header
+        if type(head) == "table" then Quiet(head.MinimizeButton); Quiet(head.FilterButton) end
+        for _, n in ipairs(MODULES) do
+            local m = rawget(_G, n)
+            if type(m) == "table" then pcall(QuietModule, m) end
+        end
+        for _, n in ipairs(HEADS_ONLY) do
+            local m = rawget(_G, n)
+            if type(m) == "table" and type(m.Header) == "table" then Quiet(m.Header.MinimizeButton) end
+        end
+    elseif muted then
+        muted = false
+        for part, what in pairs(quiet) do
+            quiet[part] = nil
+            if what == "both" or not part.SetMouseClickEnabled then pcall(part.EnableMouse, part, true)
+            elseif what == "click" then pcall(part.SetMouseClickEnabled, part, true)
+            else pcall(part.SetMouseMotionEnabled, part, true) end
+        end
+        f:SetAlpha(mutedAlpha)
+    end
+    return true
+end
+function W.TrackerMuted() return muted end
+
+-- What the game itself clicks to show this quest: its line in the game's tracker (true: at the quest), else the
+-- quest log's own button (false: just the log). nil: a client without either, where opening it ourselves is fine.
+function W.QuestDoor(q)
+    if not rawget(_G, "QuestMapFrame_OpenToQuestDetails") then return nil end
+    for _, n in ipairs({ "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }) do
+        local m = rawget(_G, n)
+        local b = q and q.id and type(m) == "table" and m.GetExistingBlock and SafeCall(m.GetExistingBlock, m, q.id)
+        if type(b) == "table" and type(b.HeaderButton) == "table" then return b.HeaderButton, true end
+    end
+    local log = rawget(_G, "QuestLogMicroButton")
+    if type(log) == "table" then return log, false end
+end
+
+-- Opening the map or its quest log from an addon makes the game block the map's pins in combat. So a protected
+-- button of ours lies over whatever is pointed at (a quest's row, a line of its menu) and hands the click to
+-- the game's own button. Any other click goes on to `other(button)`, as if the button weren't there. Out of combat only.
+local over
+function W.LeaveQuest()
+    if over and not InCombatLockdown() then over:Hide(); over.on = nil end
+end
+function W.OverQuest(frame, q, other, done, strata, wheel)
+    if InCombatLockdown() then return false end
+    local door, exact = W.QuestDoor(q)
+    local left, bottom = frame.GetLeft and frame:GetLeft(), frame.GetBottom and frame:GetBottom()
+    if not door or not tonumber(left) or not tonumber(bottom) then W.LeaveQuest() return false end
+    if not over then
+        over = CreateFrame("Button", "FormalizeQuestDoor", UIParent, "SecureActionButtonTemplate")
+        over:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        over:SetAttribute("useOnKeyDown", false)
+        over:SetScript("PostClick", function(self, button)
+            local on = self.on
+            if not on then return end
+            local key = IsShiftKeyDown and IsShiftKeyDown() and "shift-type1" or "type1"
+            if button == "LeftButton" and self:GetAttribute(key) == "click" then
+                if on.done then on.done() end
+            elseif on.other then on.other(button) end
+        end)
+        over:SetScript("OnLeave", function(self)
+            local on = self.on
+            W.LeaveQuest()
+            local leave = on and on.frame.GetScript and on.frame:GetScript("OnLeave")
+            if leave then leave(on.frame) end
+        end)
+        over:EnableMouseWheel(true)
+        over:SetScript("OnMouseWheel", function(self, d)
+            local on = self.on
+            W.LeaveQuest()
+            if on and on.wheel then on.wheel(on.frame, d) end
+        end)
+        over:RegisterEvent("PLAYER_REGEN_DISABLED")   -- (the last moment it may still go)
+        over:SetScript("OnEvent", function(self) self:Hide(); self.on = nil end)
+        W.questDoor = over
+    end
+    local k = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    over:SetFrameStrata(strata or frame:GetFrameStrata() or "MEDIUM")
+    over:SetFrameLevel((frame:GetFrameLevel() or 0) + 5)
+    over:ClearAllPoints()
+    over:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * k, bottom * k)
+    over:SetSize(math.max(1, (frame:GetWidth() or 1) * k), math.max(1, (frame:GetHeight() or 1) * k))
+    over:SetAttribute("type1", "click")
+    over:SetAttribute("clickbutton1", door)
+    over:SetAttribute("shift-type1", exact and "click" or "none")   -- (the game's own shift-click: stop tracking)
+    over:SetAttribute("shift-clickbutton1", exact and door or nil)
+    over.on = { frame = frame, other = other, done = done, wheel = wheel, quest = q }
+    over:Show()
+    return true
+end
+
 -- Quest item buttons beside their quest (checklist 4.9, U1 9.5): the game's secure item button,
 -- so the press uses the item. They are made, given their item and placed only out of combat, at a
 -- fixed spot on the screen (never anchored to the list's rows, so scrolling stays free in combat);
 -- in combat they stay where they are and are placed again when it ends.
 W.questItemButtons = {}
 local itemPending
+-- They fade and go with their list, though they aren't part of it: all of them stand on this one layer.
+local itemLayer = CreateFrame("Frame", nil, UIParent)
+W.questItemLayer = itemLayer
+-- Cooldown sweep and number of uses on such a button (the helper's too).
+function W.ItemExtras(b)
+    local ok, cd = pcall(CreateFrame, "Cooldown", nil, b, "CooldownFrameTemplate")
+    if ok and cd then cd:SetAllPoints(b); b.cd = cd end
+    b.uses = b:CreateFontString(nil, "OVERLAY")
+    S.SetFont(b.uses, NUMBER_FONT or FONT, 10, "OUTLINE")
+    b.uses:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+end
+function W.ItemState(b, q)
+    if not b or not q then return end
+    local n = q.item and q.item.charges
+    if b.uses then b.uses:SetText(not IsSecret(n) and tonumber(n) and n > 1 and tostring(n) or "") end
+    if not (b.cd and q.index) then return end
+    local start, length, on = SafeCall(GetQuestLogSpecialItemCooldown, q.index)
+    if IsSecret(start) or IsSecret(length) or IsSecret(on) then return end   -- (the sweep already running goes on)
+    if tonumber(start) and tonumber(length) and length > 0 and on ~= 0 then b.cd:SetCooldown(start, length)
+    elseif b.cd.Clear then b.cd:Clear() end
+end
 local function ItemButton(i)
     local b = W.questItemButtons[i]
     if b then return b end
-    b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    b = CreateFrame("Button", nil, itemLayer, "SecureActionButtonTemplate")
     b:SetSize(22, 22)
     if b.RegisterForClicks then b:RegisterForClicks("AnyUp", "AnyDown") end
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints(b)
+    W.ItemExtras(b)
     b:SetScript("OnEnter", function(self)
         if GameTooltip and self.link then GameTooltip:SetOwner(self, "ANCHOR_LEFT"); pcall(GameTooltip.SetHyperlink, GameTooltip, self.link); GameTooltip:Show() end
     end)
@@ -88,6 +268,11 @@ local function ItemButton(i)
     return b
 end
 function W.LayoutQuestItems(state)
+    W.questState = state
+    local lf = state.lf
+    local gone = state.hidden or (lf.IsVisible and lf:IsVisible() == false)
+    itemLayer:SetAlpha(gone and 0 or 1)
+    for _, b in ipairs(W.questItemButtons) do if b.quest then W.ItemState(b, b.quest) end end
     if InCombatLockdown() then
         if not itemPending and S.AfterCombat then
             itemPending = true
@@ -97,21 +282,26 @@ function W.LayoutQuestItems(state)
     end
     local QM = S.QuestMenu
     local used = 0
+    local Hp, helped = S.QuestHelper, false
     local scale = (state.lf.GetEffectiveScale and state.lf:GetEffectiveScale() or 1) / (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1)
     for _, row in ipairs(state.rows) do
         local line = row.line
         local q = line and line.kind == "quest" and line.quest
-        if q and q.item and row:IsShown() and not (QM and QM.IconsHidden(q)) and not state.hidden then
+        if q and q.item and row:IsShown() and not (QM and QM.IconsHidden(q)) and not gone then
             local left, top, bottom = row:GetLeft(), row:GetTop(), row:GetBottom()
-            if left and top and bottom then
+            local x, y = left and left * scale - 2, top and bottom and (top + bottom) / 2 * scale
+            if x and y and Hp and Hp.Is and Hp.Is(q) then
+                helped = Hp.PlaceAt(x, y)   -- (the helper's button is this quest's: it also finds who the item is for)
+            elseif x and y then
                 used = used + 1
                 local b = ItemButton(used)
                 b.link, b.quest = q.item.link, q
                 b:SetAttribute("type", "item")
                 b:SetAttribute("item", q.item.link)
                 b.icon:SetTexture(q.item.texture)
+                W.ItemState(b, q)
                 b:ClearAllPoints()
-                b:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", left * scale - 2, (top + bottom) / 2 * scale)
+                b:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", x, y)
                 b:Show()
             end
         end
@@ -122,6 +312,7 @@ function W.LayoutQuestItems(state)
         b:SetAttribute("item", nil)
     end
     state.itemButtons = used
+    if Hp and Hp.PlaceAt and not helped then Hp.PlaceAt(nil) end   -- (folded, scrolled away or hidden with its list)
 end
 
 -- Time left as text and its urgency colour: white, then yellow under half (or 5 minutes), red
@@ -207,6 +398,7 @@ function W.QuestColor(level)
 end
 
 local function OpenQuest(q)
+    if InCombatLockdown() then S.Print("The quest log can't be opened from here in combat.") return end
     if q.id and QuestMapFrame_OpenToQuestDetails then
         if pcall(QuestMapFrame_OpenToQuestDetails, q.id) then return end
     end
@@ -224,16 +416,26 @@ end
 
 W.OpenQuest = OpenQuest
 
+-- What the game tracks is only changed out of combat and with the map shut: otherwise the map's own pins suffer.
+local function Calm(fn)
+    local map = rawget(_G, "WorldMapFrame")
+    if InCombatLockdown() and S.AfterCombat then S.AfterCombat(function() Calm(fn) end)
+    elseif type(map) == "table" and SafeCall(map.IsShown, map) == true and C_Timer and C_Timer.After then
+        C_Timer.After(1, function() Calm(fn) end)
+    else pcall(fn) end
+end
+W.Calm = Calm
+
 -- Untrack only (the menu's "Untrack quest").
 function W.Untrack(q)
-    pcall(function()
+    Calm(function()
         if q.id and C_QuestLog and C_QuestLog.RemoveQuestWatch then C_QuestLog.RemoveQuestWatch(q.id)
         elseif q.index and RemoveQuestWatch then RemoveQuestWatch(q.index); if QuestWatch_Update then QuestWatch_Update() end end
     end)
 end
 
 local function ToggleTrack(q)
-    pcall(function()
+    Calm(function()
         if q.id and C_QuestLog and C_QuestLog.GetQuestWatchType and C_QuestLog.AddQuestWatch then
             if C_QuestLog.GetQuestWatchType(q.id) ~= nil then C_QuestLog.RemoveQuestWatch(q.id)
             else C_QuestLog.AddQuestWatch(q.id) end
@@ -286,7 +488,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
         row:SetSize(math.max(1, w - 6), lineH)
         if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
         local fs = row:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(FONT, size, "OUTLINE")
+        S.SetFont(fs, FONT, size, "OUTLINE")
         fs:SetJustifyH("LEFT")
         if fs.SetJustifyV then fs:SetJustifyV("MIDDLE") end
         if fs.SetWordWrap then fs:SetWordWrap(false) end
@@ -312,6 +514,11 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             elseif line.quest then
                 if IsShiftKeyDown and IsShiftKeyDown() then ToggleTrack(line.quest) else OpenQuest(line.quest) end
             end
+        end)
+        row:SetScript("OnEnter", function(self)
+            local line = self.line
+            if preview or not (line and line.quest) then return end
+            W.OverQuest(self, line.quest, function(button) self:GetScript("OnClick")(self, button) end, nil, nil, wheel)
         end)
         if state.hidden and row.EnableMouse then row:EnableMouse(false) end
         rows[i] = row
@@ -411,6 +618,12 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             rows[i]:Hide()
         end
         state.visible = k
+        local on = W.questDoor and W.questDoor.on   -- (its row may show another quest now)
+        if on then
+            for _, r in ipairs(rows) do
+                if on.frame == r and not (r.line and r.line.quest and r.line.quest.id == on.quest.id) then W.LeaveQuest() break end
+            end
+        end
         if not preview and S.Extras and S.Extras.Fit then pcall(S.Extras.Fit, lf, w, #lines > 0 and math.min(h, y + 2) or 0, true) end
         if not preview and W.LayoutQuestItems then pcall(W.LayoutQuestItems, state) end
         if #lines > k and #lines > 0 then
@@ -514,7 +727,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
     hideBtn:SetFrameStrata(lf:GetFrameStrata() or "MEDIUM")
     hideBtn:SetFrameLevel((lf:GetFrameLevel() or 0) + 20)
     hideBtn.fs = hideBtn:CreateFontString(nil, "OVERLAY")
-    hideBtn.fs:SetFont(FONT, size, "OUTLINE")
+    S.SetFont(hideBtn.fs, FONT, size, "OUTLINE")
     hideBtn.fs:SetPoint("CENTER")
     state.hideBtn = hideBtn
     function state.SetHidden(on)
@@ -523,6 +736,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
         if on then lf:SetAlpha(0); hideBtn.fs:SetText("Q") else lf:SetAlpha(1); hideBtn.fs:SetText("-") end
         for _, r in ipairs(rows) do if r.EnableMouse then r:EnableMouse(not on) end end
         state.hidden = on and true or nil
+        if W.LayoutQuestItems then pcall(W.LayoutQuestItems, state) end   -- (their items go and come with them)
     end
     hideBtn:SetScript("OnClick", function() state.SetHidden(not state.hidden) end)
     state.SetHidden(S.QuestMenu and S.QuestMenu.View().hidden)
@@ -531,5 +745,16 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
     S.Bindings.Register({ name = l.name, frame = lf, poll = "slow",
         events = { QUEST_LOG_UPDATE = true, QUEST_WATCH_LIST_CHANGED = true, UNIT_QUEST_LOG_CHANGED = true,
                    PLAYER_LEVEL_UP = true, PLAYER_ENTERING_WORLD = true, QUEST_ACCEPTED = true, QUEST_REMOVED = true },
-        update = function() rebuild() end })
+        update = function()
+            -- several of these events come at once: one rebuild for all; none while nobody sees it
+            if lf.IsVisible and lf:IsVisible() == false then state.stale = true return end
+            if state.soon then return end
+            if not (C_Timer and C_Timer.After) then rebuild() return end
+            state.soon = true
+            C_Timer.After(0, function() state.soon = nil; rebuild() end)
+        end })
+    if lf.HookScript then
+        lf:HookScript("OnShow", function() if state.stale then state.stale = nil; rebuild() else pcall(W.LayoutQuestItems, state) end end)
+        lf:HookScript("OnHide", function() W.LeaveQuest(); pcall(W.LayoutQuestItems, state) end)
+    end
 end

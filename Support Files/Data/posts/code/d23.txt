@@ -1,0 +1,158 @@
+@file Designer/Export/Layout/Model.h|changed|1|1
+@@ 458|458
+ // Largest upright rectangle of true cells: x, y, w, h. false when there is none.
+ bool LargestRect(const std::vector<bool>& cells, int w, int h, int out[4]);
+ // 64x64 32-bit TGA (top-left origin): white where the shape is, transparent elsewhere (4x4 samples per pixel).
+>std::string MaskTga(const OutLayer& l, int size = 64);   // size: px on each side
+<std::string MaskTga(const OutLayer& l);
+ // White, for the addon to colour: the outline of these shapes with a soft edge around (kHaloPad px more on every side).
+ constexpr int kHaloPad = 10;
+ std::wstring HaloSvg(const std::vector<const OutLayer*>& layers, int x0, int y0, int x1, int y1, double inside);
+@file Designer/Export/Layout/Svg.cpp|changed|2|2
+@@ 574|574
+     return best > 0;
+ }
+ 
+>std::string MaskTga(const OutLayer& l, int size) {
+<std::string MaskTga(const OutLayer& l) {
+     FZ_TRACE();
+>    const int n = size, ss = size > 64 ? 2 : 4;
+<    const int n = 64, ss = 4;
+     std::vector<bool> fine = InsideMask(l, n * ss, n * ss, 0);
+     std::string out(18, '\0');
+     out[2] = 2;                                   // uncompressed true colour
+@file Designer/Export/Layout/Writer.cpp|changed|2|1
+@@ 556|556
+             if (l.role == Role::Text || l.shapes.empty() || l.blank) continue;
+             if (!l.maskFile.empty()) {   // portraits: the circle-square / squircle mask, made from the outline
+                 l.maskFile = base + L"_mask.tga";
+>                const bool map = l.mapShape == L"rounded" || l.mapShape == L"custom";   // (a map is large: a coarse edge shows)
+<                files.binary.push_back({l.maskFile, MaskTga(l)});
++                files.binary.push_back({l.maskFile, MaskTga(l, map ? 256 : 64)});
+             }
+             if (l.role == Role::Bar) {
+                 if (l.segments > 0) { l.marksSvg = base + L"-t.svg"; files.list.push_back({l.marksSvg, MarksSvg(l)}); }
+@file Designer/Render/RolePreview.cpp|changed|18|4
+@@ 188|188
+         text(L"Z", { b.l, b.t + h * 0.30, b.l + w * 0.5, b.b }, gold, Align::Center, 24);
+         text(L"z", { b.l + w * 0.36, b.t + h * 0.12, b.l + w * 0.76, b.t + h * 0.72 }, gold, Align::Center, 24);
+         text(L"z", { b.l + w * 0.64, b.t, b.r, b.t + h * 0.46 }, gold, Align::Center, 24);
+>    } else if (role == "fps" || role == "status" || role == "ammo" || role == "bagspace") {
+<    } else if (role == "fps") text(L"60 fps", b, white);
+>        // a small picture and the number after it, as in the game (the addon's X.Mark, Media\Icons\info_*.svg)
+<    else if (role == "status") text(L"In combat", b, Color::Rgb(0xFF5A4A, a));
+>        Rect rest = b;
+<    else if (role == "ammo") text(L"200", b, white);
+>        if (w >= 44 && h >= 10) {
+<    else if (role == "bagspace") text(L"14 / 80", b, white);
++            const double s = std::min(16.0, h - 4), x = b.l + 4, y = b.t + (h - s) / 2, u = s / 64;
++            auto box = [&](double l, double t, double r, double bt, unsigned c) { g.FillRect({ x + l * u, y + t * u, x + r * u, y + bt * u }, Color::Rgb(c, a)); };
++            auto line = [&](double x0, double y0, double x1, double y1, unsigned c, double t) { g.Line({ x + x0 * u, y + y0 * u }, { x + x1 * u, y + y1 * u }, Color::Rgb(c, a), (float)(t * u)); };
++            if (role == "fps") { box(5, 9, 59, 45, 0xC9D3E2); box(10, 14, 54, 40, 0x1E3A5C); line(14, 34, 30, 26, 0x6BE08A, 5); line(30, 26, 50, 22, 0x6BE08A, 5); box(27, 45, 37, 53, 0x8E9AAD); box(16, 53, 48, 58, 0xC9D3E2); }
++            else if (role == "status") { line(9, 8, 48, 47, 0xDCE3EC, 9); line(55, 8, 16, 47, 0xDCE3EC, 9); line(36, 52, 52, 38, 0xE0523F, 7); line(28, 52, 12, 38, 0xE0523F, 7); }
++            else if (role == "ammo") { line(10, 54, 46, 18, 0xB98A4A, 7); line(44, 20, 58, 6, 0xDCE3EC, 14); line(6, 47, 20, 45, 0xE0523F, 8); line(17, 58, 19, 45, 0xE0523F, 8); }
++            else { box(24, 5, 40, 15, 0xB4793A); box(11, 14, 53, 58, 0xB4793A); box(11, 14, 53, 32, 0xD49A55); box(20, 42, 44, 54, 0x8C5A28); box(28, 30, 36, 40, 0xF2C14E); }
++            rest.l = b.l + s + 5; rest.r = b.r - 2;
++        }
++        if (role == "fps") text(L"60 fps", rest, white);
++        else if (role == "status") text(L"Combat", rest, Color::Rgb(0xFF5A4A, a));
++        else if (role == "ammo") text(L"200", rest, white);
++        else text(L"14/80", rest, white);
++    }
+     else if (role == "gold" || role == "bagmoney") text(L"128g 45s 12c", b, gold);
+     else if (role == "bagcurrency") text(L"Honor 1240   Marks 20", b, soft);
+     else if (role == "bagsearch") text(L"Search", { b.l + 6, b.t, b.r, b.b }, soft, Align::Left);
+@file Designer/SelfTestLevels.cpp|changed|2|2
+@@ 205|205
+         const std::wstring exported = paths::Join(S.folder, L"FakeWoW Bj\u00F6rn\\Game\\interface\\ADDONS\\Formalize_Addon\\Export.lua");
+         std::vector<RunJob> jobs;
+         std::vector<std::string> names;
+>        for (const wchar_t* t : { L"check_controls", L"check_scrolldrag", L"check_questdoor", L"check_banktabs", L"check_aurasealed", L"check_healshield", L"check_threat", L"check_bagspace", L"check_fonts", L"check_sources", L"check_fxplay", L"check_damage", L"check_logic", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_groupfinder", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_gearscore", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_cover", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_groupmarks", L"check_reveal", L"check_ping", L"check_oldnames", L"check_chatline", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup", L"check_idle", L"check_raidcd", L"check_minimapload" }) {
+<        for (const wchar_t* t : { L"check_controls", L"check_sources", L"check_fxplay", L"check_damage", L"check_logic", L"check_tabs", L"check_adjust", L"check_icons", L"check_choose", L"check_menu", L"check_core", L"check_social", L"check_fct", L"check_barfx", L"check_nativebars", L"check_barlayout", L"check_settingkeys", L"check_bags", L"check_recipes", L"check_flightmap", L"check_cdtracker", L"check_mapexplore", L"check_keyaction", L"check_chat", L"check_meter", L"check_auras", L"check_merchant", L"check_nav", L"check_journal", L"check_questauto", L"check_questtip", L"check_reward", L"check_flight", L"check_palette", L"check_motion", L"check_fade", L"check_keybind", L"check_bugswin", L"check_raid", L"check_groupfinder", L"check_alts", L"check_durability", L"check_profcd", L"check_craftbar", L"check_tippos", L"check_wardrobe", L"check_containers", L"check_questhelper", L"check_questlevels", L"check_rates", L"check_shopping", L"check_gearscore", L"check_questtext", L"check_inspect", L"check_testlist", L"check_windowskin", L"check_cover", L"check_mapclean", L"check_addonbox", L"check_grouprange", L"check_pet", L"check_nameplates", L"check_ask", L"check_castgrow", L"check_lagqueue", L"check_peticons", L"check_load", L"check_secret", L"check_taint", L"check_blizzard", L"check_combat", L"check_status", L"check_guarded", L"check_testmode", L"check_proclaim", L"check_hpdanger", L"check_unitclick", L"check_unittip", L"check_quartz", L"check_frameauras", L"check_nativegroup", L"check_idle", L"check_raidcd", L"check_minimapload" }) {
+             const std::wstring out = paths::Join(S.folder, std::wstring(t) + L".txt");
+             std::wstring args = L"\"" + paths::Join(rootDir, std::wstring(L"Build\\Test\\lua\\") + t + L".lua") + L"\" \"" + addon + L"\"";
+             if (std::wstring(t) == L"check_settingkeys") args += L" \"" + paths::Support(L"Data\\setting_keys.txt") + L"\"";
+@@ 213|213
+                 args += L" \"" + exported + L"\" \"" + paths::Join(rootDir, L"Formalize Designer\\Support Files\\Source\\Designer\\Export\\Layout\\Parts\\Skins.cpp") +
+                         L"\" \"" + paths::Support(L"Data\\frame_types.txt") + L"\"";
+             }
+>            if (std::wstring(t) == L"check_questdoor" || std::wstring(t) == L"check_banktabs" || std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim" || std::wstring(t) == L"check_hpdanger" || std::wstring(t) == L"check_unitclick" || std::wstring(t) == L"check_unittip" || std::wstring(t) == L"check_quartz" || std::wstring(t) == L"check_frameauras" || std::wstring(t) == L"check_nativegroup") {
+<            if (std::wstring(t) == L"check_load" || std::wstring(t) == L"check_secret" || std::wstring(t) == L"check_taint" || std::wstring(t) == L"check_blizzard" || std::wstring(t) == L"check_combat" || std::wstring(t) == L"check_status" || std::wstring(t) == L"check_guarded" || std::wstring(t) == L"check_testmode" || std::wstring(t) == L"check_proclaim" || std::wstring(t) == L"check_hpdanger" || std::wstring(t) == L"check_unitclick" || std::wstring(t) == L"check_unittip" || std::wstring(t) == L"check_quartz" || std::wstring(t) == L"check_frameauras" || std::wstring(t) == L"check_nativegroup") {
+                 if (!paths::Exists(exported)) { Check(false, "Addon checks: " + Narrow(t) + ".lua has the self-test's export", Narrow(exported)); continue; }
+                 args += L" \"" + exported + L"\"";
+             }
+@file Designer/Support/Files/Data/presets/Catalogues/SettingKeys.lua|changed|3|1
+@@ 59|59
+     { "General/Professions and materials in item tooltips", "professions.uses", "bool;true" },
+     { "General/Quest windows: background opacity", "quests.bgalpha", "number;0.85;0.3;1;0.05" },
+     { "General/Proc toasts: the proc's icon above your character", "proclaim.toast", "bool;true" },
+>    { "General/World map: open without the quest log", "map.cleanquest", "bool;false" },
+<    { "General/World map: no quest log panel or search fields", "map.cleanquest", "bool;true" },
+     { "General/World map shows", "map.explore", "choice;explored;explored=Explored only,all=Everything my characters know,darkened=Unexplored darkened" },
+     { "General/Quest marks on the flight map", "map.flightquests", "bool;true" },
+     { "General/Addon box at the minimap (other addons' buttons gathered)", "minimap.addonbox", "bool;true" },
+     { "General/Mail icon at the minimap when there's mail", "minimap.mail", "bool;true" },
+     { "Raid Frames/Party  or  raid: red when out of range", "group.range", "bool;true" },
+     { "Raid Frames/Party  or  raid: grey when out of line of sight", "group.los", "bool;true" },
++    { "Raid Frames/Party  or  raid: ready check, summon and resurrection signs", "group.marks", "bool;true" },
+     { "Unit Frames/Unit frame tooltip", "unitframes.tooltip", "choice;always;always=Always,nocombat=Out of combat only,never=Never" },
+     { "Action Bars/Ask before replacing a lower spell rank", "actionbars.askrank", "bool;true" },
+     { "Cast Bars/Unit frames grow and shrink with their cast bar", "castbar.grow", "bool;true" },
+@@ 131|130
+     { "General/Show a combat  or  rested  or  PvP badge when the design has none", "status.native", "bool;true" },
+     { "General/Floating combat text (damage taken and heals) when the design has none", "fct.native", "bool;true" },
+     { "General/Swing timer bar when the design has none", "swing.native", "bool;true" },
++    { "General/Mana bar in bear and cat form when the design has none", "mana.native", "bool;true" },
+     { "General/Totem timers when the design has none", "totem.native", "bool;true" },
+     { "Action Bars/The game's action bars", "bars.layout", "choice;blizzard;blizzard=Blizzard,narrow=Stacked Narrow,wide=Stacked Wide" },
+     { "Action Bars/Rows of bars", "bars.rows", "number;4;1;4;1" },
+@file Designer/Support/Files/Data/setting_keys.txt|changed|3|1
+@@ 59|59
+ General/Professions and materials in item tooltips|professions.uses|bool;true
+ General/Quest windows: background opacity|quests.bgalpha|number;0.85;0.3;1;0.05
+ General/Proc toasts: the proc's icon above your character|proclaim.toast|bool;true
+>General/World map: open without the quest log|map.cleanquest|bool;false
+<General/World map: no quest log panel or search fields|map.cleanquest|bool;true
+ General/World map shows|map.explore|choice;explored;explored=Explored only,all=Everything my characters know,darkened=Unexplored darkened
+ General/Quest marks on the flight map|map.flightquests|bool;true
+ General/Addon box at the minimap (other addons' buttons gathered)|minimap.addonbox|bool;true
+ General/Mail icon at the minimap when there's mail|minimap.mail|bool;true
+ Raid Frames/Party  or  raid: red when out of range|group.range|bool;true
+ Raid Frames/Party  or  raid: grey when out of line of sight|group.los|bool;true
++Raid Frames/Party  or  raid: ready check, summon and resurrection signs|group.marks|bool;true
+ Unit Frames/Unit frame tooltip|unitframes.tooltip|choice;always;always=Always,nocombat=Out of combat only,never=Never
+ Action Bars/Ask before replacing a lower spell rank|actionbars.askrank|bool;true
+ Cast Bars/Unit frames grow and shrink with their cast bar|castbar.grow|bool;true
+@@ 131|130
+ General/Show a combat  or  rested  or  PvP badge when the design has none|status.native|bool;true
+ General/Floating combat text (damage taken and heals) when the design has none|fct.native|bool;true
+ General/Swing timer bar when the design has none|swing.native|bool;true
++General/Mana bar in bear and cat form when the design has none|mana.native|bool;true
+ General/Totem timers when the design has none|totem.native|bool;true
+ Action Bars/The game's action bars|bars.layout|choice;blizzard;blizzard=Blizzard,narrow=Stacked Narrow,wide=Stacked Wide
+ Action Bars/Rows of bars|bars.rows|number;4;1;4;1
+@file Designer/Support/Files/Data/text_sources.txt|changed|3|1
+@@ 618|618
+ Settings/General/Professions and materials in item tooltips|setting:professions.uses|On
+ Settings/General/Quest windows: background opacity|setting:quests.bgalpha|0.85
+ Settings/General/Proc toasts: the proc's icon above your character|setting:proclaim.toast|On
+>Settings/General/World map: open without the quest log|setting:map.cleanquest|Off
+<Settings/General/World map: no quest log panel or search fields|setting:map.cleanquest|On
+ Settings/General/World map shows|setting:map.explore|Explored only
+ Settings/General/Quest marks on the flight map|setting:map.flightquests|On
+ Settings/General/Addon box at the minimap (other addons' buttons gathered)|setting:minimap.addonbox|On
+ Settings/General/Mail icon at the minimap when there's mail|setting:minimap.mail|On
+ Settings/Raid Frames/Party  or  raid: red when out of range|setting:group.range|On
+ Settings/Raid Frames/Party  or  raid: grey when out of line of sight|setting:group.los|On
++Settings/Raid Frames/Party  or  raid: ready check, summon and resurrection signs|setting:group.marks|On
+ Settings/Unit Frames/Unit frame tooltip|setting:unitframes.tooltip|Always
+ Settings/Action Bars/Ask before replacing a lower spell rank|setting:actionbars.askrank|On
+ Settings/Cast Bars/Unit frames grow and shrink with their cast bar|setting:castbar.grow|On
+@@ 690|689
+ Settings/General/Show a combat  or  rested  or  PvP badge when the design has none|setting:status.native|On
+ Settings/General/Floating combat text (damage taken and heals) when the design has none|setting:fct.native|On
+ Settings/General/Swing timer bar when the design has none|setting:swing.native|On
++Settings/General/Mana bar in bear and cat form when the design has none|setting:mana.native|On
+ Settings/General/Totem timers when the design has none|setting:totem.native|On
+ Settings/Action Bars/The game's action bars|setting:bars.layout|Blizzard
+ Settings/Action Bars/Rows of bars|setting:bars.rows|4

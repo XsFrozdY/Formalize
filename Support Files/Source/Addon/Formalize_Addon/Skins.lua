@@ -207,7 +207,7 @@ local function Level(f, t)
     local base = t:GetFrameLevel()
     local art = {}
     for _, o in ipairs(K.Art(t)) do art[o] = true end
-    local lowest = math.huge
+    local lowest = 1e6   -- never math.huge: WoW Forever stops at sums with infinity
     for _, c in ipairs({ t:GetChildren() }) do
         if c ~= f and not art[c] and c.GetFrameLevel and not (S.Style and S.Style.IsOwn(c)) then
             lowest = math.min(lowest, c:GetFrameLevel())
@@ -410,9 +410,8 @@ function K.Disable(f)
     end)
 end
 
-function K.IsOwner(f)
-    return f.FormalizeSkinTarget ~= nil and owners[f.FormalizeSkinTarget] == f
-end
+-- The skin parent drawing window t now, or nil.
+function K.OwnerOf(t) local f = owners[t] return f and f.FormalizeSkinOn and f or nil end
 
 -- A load-on-demand window may exist now.
 function K.OnAddonLoaded()
@@ -465,15 +464,17 @@ G.WINDOWS = { "GameMenuFrame", "CharacterFrame", "PlayerSpellsFrame", "SpellBook
     "ClassTalentLoadoutCreateDialog", "CalendarViewHolidayFrame", "CalendarViewEventFrame", "CalendarViewRaidFrame", "CalendarCreateEventFrame",
     "CalendarEventPickerFrame", "AuctionHouseMultisellProgressFrame", "BattleTagInviteFrame", "RecruitAFriendFrame", "SplashFrame",
     "WorldStateScoreFrame", "PVPMatchResults", "PVPMatchScoreboard", "BattlefieldFrame", "ArenaFrame", "MinigameFrame", "GuildRegistrarFrame",
-    "GuildControlUI", "TutorialFrame", "WorldMapQuestDetailFrame", "ReputationDetailFrame", "TokenFramePopup", "KeyringFrame",
-    "EquipmentFlyoutFrame", "LootFrameTutorial", "EventTraceFrame", "UIOptionsFrame", "AudioOptionsFrame", "WhoFrameDialog" }
+    "GuildControlUI", "BNToastFrame", "TutorialFrame", "WorldMapQuestDetailFrame", "ReputationDetailFrame", "TokenFramePopup", "KeyringFrame",
+    "FriendsFrame.IgnoreListWindow", "QuickKeybindFrame", "EquipmentFlyoutFrame", "LootFrameTutorial", "EventTraceFrame", "UIOptionsFrame", "AudioOptionsFrame", "WhoFrameDialog" }
 G.TOOLTIPS = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefShoppingTooltip1",
-    "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "FriendsTooltip" }
+    "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "FriendsTooltip", "LFGBrowseSearchEntryTooltip" }
+-- Notices with a frame of their own that comes and goes (a world about to be refreshed).
+G.NOTICES = { "ShardTransferImminentFrame" }
 -- Per window: frame = the child holding the window's art and title/close (the map keeps its
 -- canvas: only that child is stripped), walk = false (don't reskin the content), extra = a
 -- function finishing the window (G.WorldMap).
 -- (the flight master's window: its points and the map stay the game's; FlightMap.lua draws the map)
-G.SPECIAL = { WorldMapFrame = { frame = "BorderFrame", walk = false, extra = "WorldMap" }, TaxiFrame = { walk = false } }
+G.SPECIAL = { SocialUIFrame = { walk = false }, WorldMapFrame = { frame = "BorderFrame", walk = false, extra = "WorldMap" }, TaxiFrame = { walk = false } }
 
 -- Border pieces of a window (keys / name suffixes): made invisible, and the one kit panel grows
 -- to cover the room they took. Never given kit art themselves.
@@ -515,6 +516,28 @@ end
 local function IsOurs(c)
     if St() and St().IsOwn(c) then return true end
     return rawget(c, "FormalizeKey") ~= nil or rawget(c, "FormalizeLayerDef") ~= nil or rawget(c, "FormalizeDef") ~= nil
+end
+
+-- Something another addon put into a window of the game (a button on the map, a line on the character's page)? It keeps the
+-- look its maker gave it.
+local foreign = setmetatable({}, weak)
+function G.IsForeign(c, parent)
+    local v = foreign[c]
+    if v ~= nil then return v end
+    v = false
+    if type(issecurevariable) == "function" then
+        local n, ok, sec, by = NameOf(c), nil, nil, nil
+        if n and rawget(_G, n) == c then
+            ok, sec, by = pcall(issecurevariable, n)
+        elseif type(parent) == "table" and c.GetParentKey then
+            local okk, key = pcall(c.GetParentKey, c)
+            if okk and type(key) == "string" and rawget(parent, key) == c then ok, sec, by = pcall(issecurevariable, parent, key) end
+        end
+        v = ok and sec == false and type(by) == "string" and by ~= "" and not by:find("^Formalize") and not by:find("^Blizzard_")
+            and not by:find("^%*") or false
+    end
+    foreign[c] = v
+    return v
 end
 
 local SKIP = { Model = true, PlayerModel = true, DressUpModel = true, ModelScene = true, CinematicModel = true,
@@ -570,6 +593,7 @@ local function ArrowDir(c)
 end
 
 -- Does a button say something ("Close", "Accept")?
+G.IsOurs = IsOurs
 function G.HasWords(b)
     local fs = St().TextOf(b)
     if not fs or not fs.GetText then return false end
@@ -600,6 +624,12 @@ function G.Classify(c)
     local n = NameOf(c) or ""
     local key = (Y.DebugName(c):match("([^%.]+)$") or ""):lower()
     if (ot == "Button" or ot == "CheckButton" or ot == "Frame") and IsIconTab(c, n, key) then return "icontab" end
+    local big = false   -- (a list or a page that can also open a menu is not a dropdown, whatever it has in common with one)
+    do
+        local ok, w, h = pcall(function() return c:GetWidth(), c:GetHeight() end)
+        if ok and type(w) == "number" and type(h) == "number" and not (issecretvalue and (issecretvalue(w) or issecretvalue(h))) then big = h > 56 and w > 56 end
+    end
+    if big and (ot == "Button" or ot == "DropdownButton" or ot == "Frame") and (Y.IsModernDropdown(c) or Y.IsOldDropdown(c) or ArrowDir(c)) then return nil end
     if ot == "CheckButton" then
         if n:match("Tab%d*$") then return "tab" end
         if HasIcon(c) then return "slot" end
@@ -720,10 +750,13 @@ local function ArtFile(r)
     return false
 end
 G.ArtFile = ArtFile
+-- Pictures that are what a page shows (an instance, a boss, the talents' own background), though their names sound like art.
+local PICTURE = { "bgimage", "creature", "lorebg", "classbackground" }
 local function IsDecor(r)
     local Y = St()
     local last = (Y.DebugName(r):match("([^%.]+)$") or ""):lower()
     if Y.IsIcon(r) then return false end
+    for _, w in ipairs(PICTURE) do if last:find(w, 1, true) then return false end end
     if last == "" or last:find("anon", 1, true) or last:find("^%$") or last:find("^0x") or last:find("^%x+$") then return ArtFile(r) end
     for _, w in ipairs(DECOR) do
         if last:find(w, 1, true) then return true end
@@ -734,13 +767,63 @@ end
 -- Text the game wrote for its parchment (nearly black) would vanish on a dark kit: it takes the
 -- kit's text colour, and again whenever the game sets it dark. Every other colour stays.
 local inkHooked = setmetatable({}, weak)
+local fonted = setmetatable({}, weak)     -- text -> the kit its font came from
+local LATIN = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, itIT = true, ptBR = true, ptPT = true }
+local function Font(fs)
+    if fonted[fs] == G.Kit() or IsOurs(fs) then return end
+    if type(GetLocale) == "function" and not LATIN[GetLocale() or "enUS"] then return end   -- (the kit's fonts have no other letters)
+    fonted[fs] = G.Kit()
+    St().StyleText(fs, G.Kit(), nil)
+end
+-- A colour written into the text itself wins over the text's colour: the game writes black and dark grey that way for its
+-- parchment. Those two become light; every other colour (item links, quest difficulty) stays, and so does a link of any colour.
+local BAKED = { ["000000"] = "ffffff", ["414141"] = "b8b8b8" }
+local bakedHooked = setmetatable({}, weak)
+local function Baked(fs)
+    if not G.on or not fs.GetText then return end
+    local ok, t = pcall(fs.GetText, fs)
+    if not ok or (issecretvalue and issecretvalue(t)) or type(t) ~= "string" or not t:find("|c", 1, true) then return end
+    local new, n = t:gsub("|c[fF][fF](%x%x%x%x%x%x)()", function(hex, at)
+        local to = BAKED[hex:lower()]
+        if to and t:sub(at, at + 1) ~= "|H" then return "|cff" .. to end
+    end)
+    if n > 0 and new ~= t then pcall(fs.SetText, fs, new) end
+end
+-- Pages written in the game's small HTML (letters, books, the adventure guide) have a colour for each kind of paragraph.
+-- The game sets them again for every page it turns, so they are kept.
+local htmlHooked, htmlBusy = setmetatable({}, weak), false
+local function Html(c)
+    if not G.on or not c.SetTextColor or htmlBusy then return end
+    local kr, kg, kb = St().Color(G.Kit(), "text")
+    if 0.3 * kr + 0.59 * kg + 0.11 * kb < 0.5 then return end
+    for _, el in ipairs({ "P", "H1", "H2", "H3" }) do
+        htmlBusy = true
+        pcall(c.SetTextColor, c, el, kr, kg, kb)
+        htmlBusy = false
+    end
+    if not htmlHooked[c] and hooksecurefunc then
+        htmlHooked[c] = true
+        pcall(hooksecurefunc, c, "SetTextColor", Html)
+    end
+end
+G.Html = Html
 local function Ink(fs)
     if not G.on then return end
+    Font(fs)
     local ok, r, g, b = pcall(fs.GetTextColor, fs)
     if not ok or type(r) ~= "number" or (issecretvalue and (issecretvalue(r) or issecretvalue(g) or issecretvalue(b))) then return end
     local kr, kg, kb = St().Color(G.Kit(), "text")
     if 0.3 * kr + 0.59 * kg + 0.11 * kb < 0.5 then return end   -- (a light kit keeps dark text)
     if 0.3 * r + 0.59 * g + 0.11 * b < 0.33 then pcall(fs.SetTextColor, fs, kr, kg, kb) end
+    if St().IsQuiet(fs) then return end
+    Baked(fs)
+    if not bakedHooked[fs] then
+        bakedHooked[fs] = true
+        local busy = false
+        if hooksecurefunc then
+            pcall(hooksecurefunc, fs, "SetText", function(self) if not busy then busy = true Baked(self) busy = false end end)
+        end
+    end
     if not inkHooked[fs] then
         inkHooked[fs] = true
         if hooksecurefunc then pcall(hooksecurefunc, fs, "SetTextColor", Ink) end
@@ -782,6 +865,57 @@ function G.MirrorTimers()
     end
 end
 
+-- The countdown before a battleground starts, and a group leader's: its bar gets the design's look (the big numbers stay).
+function G.Countdowns()
+    if not G.on then return end
+    local list = type(_G.TimerTracker) == "table" and rawget(_G.TimerTracker, "timerList")
+    for _, t in ipairs(type(list) == "table" and list or {}) do
+        local bar = rawget(t, "bar")
+        if type(bar) == "table" and bar.SetStatusBarTexture then G.StatusBar(bar, G.Kit()) end
+    end
+end
+
+-- The enemies carrying a flag or an orb in a battleground (the game's old arena frames): the design's bars and text, their
+-- class and talent pictures kept. They are secure buttons in a column the game lays out: only faded, coloured and drawn on.
+local carrierBars = setmetatable({}, weak)
+function G.Carriers()
+    if not G.on then return end
+    if InCombatLockdown() then G.carriersWait = true return end
+    G.carriersWait = nil
+    local Y, kit = St(), G.Kit()
+    for i = 1, 5 do
+        for _, n in ipairs({ "ArenaEnemyMatchFrame" .. i, "ArenaEnemyMatchFrame" .. i .. "PetFrame" }) do
+            local f = _G[n]
+            if type(f) == "table" and f.GetObjectType then
+                for _, k in ipairs({ "Texture", "Background", "SpecBorder", "Flash" }) do
+                    local t = _G[n .. k]
+                    if type(t) == "table" then Y.StripRegion(t, SCOPE) end
+                end
+                for _, k in ipairs({ "HealthBar", "ManaBar" }) do
+                    local bar = _G[n .. k]
+                    if type(bar) == "table" and bar.SetStatusBarTexture then
+                        G.StatusBar(bar, kit)
+                        carrierBars[bar] = k
+                        for _, side in ipairs({ "Text", "TextLeft", "TextRight" }) do Y.StyleText(_G[n .. k .. side], kit, "text") end
+                    end
+                end
+                Y.StyleText(_G[n .. "Name"], kit, "text")
+            end
+        end
+    end
+    -- the game draws some powers with a coloured picture and a white bar; on our plain fill the colour has to come back
+    if not G.carriersHooked and hooksecurefunc and type(UnitFrameManaBar_UpdateTypeOld) == "function" then
+        G.carriersHooked = true
+        hooksecurefunc("UnitFrameManaBar_UpdateTypeOld", function(bar)
+            if not G.on or not bar or carrierBars[bar] ~= "ManaBar" or bar.lockColor then return end
+            local token = bar.powerToken
+            if type(token) ~= "string" or (issecretvalue and issecretvalue(token)) then return end
+            local c = type(PowerBarColor) == "table" and PowerBarColor[token]
+            if type(c) == "table" and c.atlas and c.r then pcall(bar.SetStatusBarColor, bar, c.r, c.g, c.b) end
+        end)
+    end
+end
+
 -- A notice that slides in (loot received, new recipe, achievement ...): one kit panel, its icon and
 -- text kept, its art invisible.
 function G.Toast(f)
@@ -789,9 +923,17 @@ function G.Toast(f)
     if InCombatLockdown() and IsProtected(f) then return end
     local Y, kit = St(), G.Kit()
     Y.StripBlizzard(f, { scope = SCOPE })
+    G.NoGlow(f)
     Y.Apply(f, "panel", kit, { scope = SCOPE, inset = 6 })
     for _, r in ipairs({ f:GetRegions() }) do
         if ObjType(r) == "FontString" then Ink(r) end
+    end
+end
+-- The flash over a notice is moved by an animation of its own, which wins over an alpha of 0: it loses its picture instead.
+function G.NoGlow(f)
+    for _, k in ipairs({ "glow", "shine", "Glow", "Shine" }) do
+        local t = rawget(f, k)
+        if type(t) == "table" and ObjType(t) == "Texture" then St().StripRegion(t, SCOPE) pcall(t.SetTexture, t, "") end
     end
 end
 local toastHooked = false
@@ -819,12 +961,88 @@ end
 function G.HookScrollBox(box)
     if boxHooked[box] then return end
     boxHooked[box] = true
+    if select(3, G.RowsOf(box)) then St().Quiet(box) end
     if ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
         pcall(ScrollUtil.AddInitializedFrameCallback, box, function(a, b)
             local frame = (type(b) == "table" and b.GetObjectType) and b or a
-            if G.on and type(frame) == "table" and frame.GetObjectType then G.SkinTree(frame) end
+            if G.on and type(frame) == "table" and frame.GetObjectType then
+                local fn, only, isQuiet = G.RowsOf(box)
+                local function paint()
+                    if not G.on then return end
+                    if not only then G.SkinTree(frame) end
+                    if fn then pcall(fn, frame, G.Kit()) end
+                end
+                if isQuiet then S.After(0, paint) else paint() end   -- (never inside the game's own filling of such a list)
+            end
         end, {}, true)
     end
+end
+-- G.ROWS: frame name -> { fn, only, quiet }: how the rows of its list (key ScrollBox) look; only = nothing else touches
+-- them; quiet = nothing of ours may run inside that list (Style.lua Y.Quiet), nor inside its scroll bar.
+G.ROWS = {}
+function G.RowsOf(box)
+    for name, r in pairs(G.ROWS) do
+        local f = _G[name]
+        if type(f) == "table" and rawget(f, "ScrollBox") == box then return r[1], r[2], r[3] end
+    end
+end
+-- Lists the game must fill without anything of ours in it: one of them moves currency between characters, which a single
+-- hook of an addon in the list forbids. Their art goes; nothing else.
+G.LEAVE = { TokenFrame = true, CurrencyTransferMenu = true, CurrencyTransferLog = true }
+function G.Leave(frame, kit)
+    local Y = St()
+    Y.StripBlizzard(frame, { scope = SCOPE })
+    local bar = rawget(frame, "ScrollBar")
+    if type(bar) == "table" then G.SkinWidget(bar, "scrollbar", kit) end
+end
+
+-- Places nothing of ours may enter.
+-- The list of guild members: a line read back with a width or a hook of an addon in it makes the game refuse notes, ranks and
+-- whispers for the rest of the session. Only its art goes; its lines, their size and their scripts are the game's.
+-- The talents' buttons: hundreds of the game's own, all of them content.
+local rosterHooked = setmetatable({}, weak)
+function G.Roster(list, kit)
+    local Y = St()
+    local inset = rawget(list, "InsetFrame")
+    if type(inset) == "table" then Y.StripBlizzard(inset, { scope = SCOPE }) end
+    if type(rawget(list, "ScrollBar")) == "table" then G.SkinWidget(list.ScrollBar, "scrollbar", kit) end
+    if type(rawget(list, "MemberCount")) == "table" then Ink(list.MemberCount) end
+    local check = rawget(list, "ShowOfflineButton")
+    if type(check) == "table" then G.SkinWidget(check, "check", kit) end
+    local function heads()
+        local cd = rawget(list, "ColumnDisplay")
+        if not G.on or type(cd) ~= "table" or not cd.GetChildren then return end
+        for _, o in ipairs({ cd, cd:GetChildren() }) do
+            for _, r in ipairs({ o:GetRegions() }) do
+                if ObjType(r) == "Texture" then Y.StripRegion(r, SCOPE) elseif ObjType(r) == "FontString" then Ink(r) end
+            end
+        end
+    end
+    heads()
+    if not rosterHooked[list] and hooksecurefunc and type(list.RefreshListDisplay) == "function" then
+        rosterHooked[list] = true
+        pcall(hooksecurefunc, list, "RefreshListDisplay", function() S.After(0, heads) end)
+    end
+end
+-- The game's widgets (progress of an event, the choices' reputation bars): their values are secret, and anything an addon
+-- writes in there makes the game fail when it lays them out. A frame that will not even be asked is one of them.
+local WIDGET_MARKS = { "OnAcquireWidget", "widgetPools", "widgetSetID", "widgetContainer", "widgetType", "RegisterForWidgetSet" }
+function G.IsWidget(c)
+    for _, k in ipairs(WIDGET_MARKS) do
+        local ok, v = pcall(rawget, c, k)
+        if not ok or v ~= nil then return true end
+    end
+    return false
+end
+-- (the green glow of a trade that was accepted says something: it is no decoration)
+local KEPT = { TradeHighlightPlayer = true, TradeHighlightRecipient = true, TradeHighlightPlayerEnchant = true, TradeHighlightRecipientEnchant = true }
+function G.HandsOff(c, kit)
+    local okF, no = pcall(function() return c.IsForbidden and c:IsForbidden() end)
+    if not okF or no or KEPT[NameOf(c) or ""] or G.IsWidget(c) then return true end
+    local cf, ps = _G.CommunitiesFrame, _G.PlayerSpellsFrame
+    if type(cf) == "table" and rawget(cf, "MemberList") == c then G.Roster(c, kit) return true end
+    local tf = type(ps) == "table" and rawget(ps, "TalentsFrame")
+    return type(tf) == "table" and rawget(tf, "ButtonsParent") == c
 end
 
 -- Reskins one frame (a row, a page) and everything in it.
@@ -832,6 +1050,7 @@ function G.SkinTree(frame, kit)
     if not G.on or type(frame) ~= "table" or IsOurs(frame) then return end
     if InCombatLockdown() and IsProtected(frame) then queue[frame] = true return end
     kit = kit or G.Kit()
+    if G.HandsOff(frame, kit) then return end
     local kind = G.Classify(frame)
     if kind and kind ~= "scrollbox" then
         G.SkinWidget(frame, kind, kit)
@@ -846,11 +1065,21 @@ function G.Walk(frame, kit, depth)
     depth = depth or 0
     if depth > 14 or not frame.GetChildren then return end
     for _, c in ipairs({ frame:GetChildren() }) do
-        if type(c) == "table" and not IsOurs(c) and not G.IsDecorFrame(c, frame) then
+        if type(c) == "table" and not IsOurs(c) and not G.IsDecorFrame(c, frame) and not G.IsForeign(c, frame) then
             local ot = ObjType(c)
-            if ot and not SKIP[ot] then
+            if ot == "SimpleHTML" then Html(c) end
+            if ot and not SKIP[ot] and not G.HandsOff(c, kit) then
                 local kind = G.Classify(c)
-                if kind == "scrollbox" then
+                local fn, only
+                if kind == "scrollbox" then fn, only = G.RowsOf(c) end
+                if kind == "scrollbar" and (G.ROWS[NameOf(frame) or ""] or {})[3] then Y.Quiet(c) end
+                if G.LEAVE[NameOf(c) or ""] then
+                    G.Leave(c, kit)
+                elseif fn then
+                    G.HookScrollBox(c)
+                    if not only then G.Walk(c, kit, depth + 1) end
+                    if c.ForEachFrame then pcall(c.ForEachFrame, c, function(row) pcall(fn, row, kit) end) end
+                elseif kind == "scrollbox" then
                     G.HookScrollBox(c)
                     G.Walk(c, kit, depth + 1)
                 elseif kind then
@@ -913,6 +1142,196 @@ function G.PlacePanel(win, kit)
     return Y.Apply(win, "panel", kit, { scope = SCOPE, inset = { -l, -t, -r, -b } })
 end
 
+-- The name the game writes on a window. A design has a title of its own: the game's is then out of sight (never hidden, the
+-- game asks for it), and where it says something the design can't know (the page open, who is talked to) the design's says it.
+G.FOLLOW = { CharacterFrame = true, InspectFrame = true, LFGParentFrame = true, PVEFrame = true, ProfessionsFrame = true, TradeSkillFrame = true,
+    CraftFrame = true, GossipFrame = true, QuestFrame = true, MerchantFrame = true, ItemTextFrame = true, ClassTrainerFrame = true, FriendsFrame = true,
+    PlayerSpellsFrame = true, TaxiFrame = true, BankFrame = true, CommunitiesFrame = true, TradeFrame = true }
+G.CENTRED = { LFGParentFrame = true, PVEFrame = true }
+local titleHooked = setmetatable({}, weak)
+function G.TitlesOf(win)
+    local n, list, seen = NameOf(win) or "", {}, {}
+    local function add(o)
+        if type(o) == "table" and not seen[o] and ObjType(o) == "FontString" then seen[o] = true; list[#list + 1] = o end
+    end
+    local function of(f)
+        if type(f) ~= "table" or not f.GetObjectType then return end
+        local tc = rawget(f, "TitleContainer")
+        if type(tc) == "table" then add(rawget(tc, "TitleText")) end
+        add(rawget(f, "TitleText")); add(rawget(f, "Title"))
+        for _, k in ipairs({ "NineSlice", "Header" }) do
+            local o = rawget(f, k)
+            if type(o) == "table" then add(rawget(o, "Text")); add(rawget(o, "Title")) end
+        end
+    end
+    of(win); of(rawget(win, "BorderFrame"))
+    if n == "ReadyCheckFrame" then of(_G.ReadyCheckListenerFrame) end   -- (all there is to see of it is on that one)
+    if n ~= "" then add(_G[n .. "TitleText"]); add(_G[n .. "HeaderText"]) end
+    return list
+end
+local function OwnTitle(f)
+    for _, lf in ipairs(f and f.FormalizeLayerFrames or {}) do
+        local l = lf.FormalizeLayerDef
+        if l and lf.FormalizeFS and (l.id == "title_text" or tostring(l.name or ""):lower() == "title text") then return lf end
+    end
+end
+function G.Title(win, kit)
+    local Y = St()
+    local f = owners[win]
+    local mine = f and f.FormalizeSkinOn and OwnTitle(f) or nil
+    for _, fs in ipairs(G.TitlesOf(win)) do
+        if not mine then
+            Y.Unstrip(fs)
+            Y.StyleText(fs, kit, "text")
+        else
+            Y.StripRegion(fs, SCOPE)
+            local function say()
+                local o = owners[win]
+                local at = o and o.FormalizeSkinOn and OwnTitle(o)
+                if not at or not G.on or not G.FOLLOW[NameOf(win) or ""] then return end
+                local ok, t = pcall(fs.GetText, fs)
+                if ok and type(t) == "string" and (issecretvalue and issecretvalue(t) or t ~= "") then pcall(at.FormalizeFS.SetText, at.FormalizeFS, t) end
+            end
+            say()
+            if not titleHooked[fs] and hooksecurefunc then
+                titleHooked[fs] = true
+                for _, m in ipairs({ "SetText", "SetFormattedText" }) do if fs[m] then pcall(hooksecurefunc, fs, m, say) end end
+            end
+        end
+    end
+    if mine and G.CENTRED[NameOf(win) or ""] then mine.FormalizeFS:SetJustifyH("CENTER") end
+end
+
+-- The tabs of a window: one row under it. Those that change the page stand at its left, those that only belong to a page at
+-- its right (a second row when there is no room). The room round the names shrinks first, then the names.
+local homes = setmetatable({}, weak)       -- tab -> where the game had it
+local rowHooked = setmetatable({}, weak)
+local TAB_H = 26
+local function Num(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) and v or nil end
+local function WindowOf(o)
+    local p = o
+    for _ = 1, 12 do
+        local ok, up = pcall(p.GetParent, p)
+        if not ok or type(up) ~= "table" then return nil end
+        p = up
+        if tracked[p] then return p end
+    end
+end
+G.WindowOf = WindowOf
+local function Home(t)
+    if homes[t] then return end
+    local h = { w = Num(t:GetWidth()), h = Num(t:GetHeight()) }
+    for i = 1, t:GetNumPoints() or 0 do h[i] = { t:GetPoint(i) } end
+    homes[t] = h
+end
+function G.TabsHome()
+    for t, h in pairs(homes) do
+        homes[t] = nil
+        if h[1] and not (InCombatLockdown() and IsProtected(t)) then
+            pcall(t.ClearAllPoints, t)
+            for _, p in ipairs(h) do pcall(t.SetPoint, t, unpack(p)) end
+            if h.w and h.h then pcall(t.SetSize, t, h.w, h.h) end
+        end
+    end
+end
+G.PAGETABS = { PaperDollSidebarTab1 = true, PaperDollSidebarTab2 = true, PaperDollSidebarTab3 = true, PaperDollSidebarTab4 = true, PaperDollSidebarTab5 = true,
+    PaperDollSidebarTab6 = true, overviewTab = true, lootTab = true, bossTab = true, modelTab = true }
+local function Later(win)
+    if rowHooked[win] == "soon" then return end
+    rowHooked[win] = "soon"
+    S.After(0, function() rowHooked[win] = true if G.on then pcall(G.TabRow, win) end end)
+end
+G.TabsLater = Later
+function G.TabRow(win)
+    local Y = St()
+    local left, right = {}, {}
+    local function add(t, fs, isRight)
+        if not rowHooked[t] then
+            rowHooked[t] = true
+            for _, sc in ipairs({ "OnShow", "OnHide" }) do pcall(t.HookScript, t, sc, function() if G.on then Later(win) end end) end
+        end
+        local ok, up = pcall(t.IsVisible, t)
+        if not ok or not up then return end
+        if fs and fs.SetWidth then pcall(fs.SetWidth, fs, 0) end
+        local w = Num(fs and fs:GetStringWidth()) or 40
+        local list = isRight and right or left
+        list[#list + 1] = { t = t, fs = fs, w = w }
+    end
+    local found = {}
+    for t, d in pairs(Y.NameTabs()) do if Y.Skinned(t) and Y.Skinned(t).kind == "nametab" and WindowOf(t) == win then found[#found + 1] = { t, d } end end
+    table.sort(found, function(a, b) return a[2].n < b[2].n end)
+    -- the window's own tabs with words (Friends, Who ...)
+    local n, words = NameOf(win) or "", {}
+    for i = 1, 12 do
+        local t = (type(rawget(win, "Tabs")) == "table" and rawget(win, "Tabs")[i]) or (n ~= "" and _G[n .. "Tab" .. i]) or nil
+        if type(t) == "table" and t.GetObjectType and Y.Skinned(t) and Y.Skinned(t).kind == "tab" and t:GetParent() == win then words[#words + 1] = t end
+    end
+    for _, t in ipairs(words) do add(t, Y.TextOf(t), false) end
+    for _, q in ipairs(found) do
+        local key = NameOf(q[1]) or Y.DebugName(q[1]):match("([^%.]+)$") or ""
+        add(q[1], q[2].label, G.PAGETABS[key] or false)
+    end
+    if #left + #right == 0 then return 0 end
+    if InCombatLockdown() then queue[win] = true return 0 end
+    local ww = Num(win:GetWidth())
+    if not ww or ww < 80 then return 0 end
+    local low = owners[win] and owners[win].FormalizeSkinOn and owners[win].FormalizeOut and owners[win].FormalizeOut[4] or select(4, Y.Outset(win, G.Pieces(win)))
+    low = Num(low) or 0
+    -- (a map over the whole screen has no room under it)
+    local inside = false
+    if win.IsMaximized then local ok, m = pcall(win.IsMaximized, win) inside = ok and m == true end
+    local function text(list) local s = 0 for _, q in ipairs(list) do s = s + q.w end return s end
+    local GAP, room = 2, ww - 24
+    local function pad(list, space) return #list == 0 and 14 or math.min(14, ((space - (#list - 1) * GAP) - text(list)) / (2 * #list)) end
+    local one = #right == 0 or #left == 0
+    local both = math.min(14, (room - 16 - (#left + #right - 2) * GAP - text(left) - text(right)) / (2 * (#left + #right)))
+    local together = one or both >= 6
+    local function place(list, row, p, atRight)
+        local fit = 1
+        if p < 5 then
+            p = 5
+            fit = math.max(0.3, (room - (#list - 1) * GAP - 2 * p * #list) / math.max(1, text(list)))
+        end
+        local x, y = 12, -low + 1 - row * (TAB_H + 1)
+        local from, to, step = 1, #list, 1
+        if atRight then from, to, step = #list, 1, -1 end
+        for i = from, to, step do
+            local q = list[i]
+            if not IsProtected(q.t) or not InCombatLockdown() then
+                Home(q.t)
+                local w = math.max(16, q.w * fit + 2 * p)
+                q.t:ClearAllPoints()
+                if inside then q.t:SetPoint(atRight and "BOTTOMRIGHT" or "BOTTOMLEFT", win, atRight and "BOTTOMRIGHT" or "BOTTOMLEFT", atRight and -x or x, 2 + row * TAB_H)
+                else q.t:SetPoint(atRight and "TOPRIGHT" or "TOPLEFT", win, atRight and "BOTTOMRIGHT" or "BOTTOMLEFT", atRight and -x or x, y) end
+                q.t:SetSize(w, TAB_H)
+                if q.t.SetHitRectInsets then pcall(q.t.SetHitRectInsets, q.t, 0, 0, 0, 0) end
+                if q.fs then
+                    q.fs:ClearAllPoints()
+                    q.fs:SetPoint("CENTER", q.t, "CENTER", 0, 0)
+                    if fit < 1 then q.fs:SetWidth(math.max(1, q.w * fit)) end
+                end
+                x = x + w + GAP
+            end
+        end
+    end
+    if together then
+        local p = one and pad(#left > 0 and left or right, room) or both
+        place(left, 0, p, false); place(right, 0, p, true)
+    else
+        place(left, 0, pad(left, room), false); place(right, 1, pad(right, room), true)
+    end
+    return #left + #right
+end
+-- A whole set of tabs the game lays out itself (TabSystem): moved as one.
+function G.TabSet(win, set, atRight)
+    if type(set) ~= "table" or not set.GetNumPoints then return end
+    if InCombatLockdown() then queue[win] = true return end
+    Home(set)
+    local low = owners[win] and owners[win].FormalizeSkinOn and owners[win].FormalizeOut and owners[win].FormalizeOut[4] or 0
+    set:ClearAllPoints()
+    set:SetPoint(atRight and "TOPRIGHT" or "TOPLEFT", win, atRight and "BOTTOMRIGHT" or "BOTTOMLEFT", atRight and -12 or 12, -(Num(low) or 0) + 1)
+end
+
 -- Kit panel (+ title bar) behind a window, its art stripped, its controls reskinned.
 function G.Reskin(win)
     if not G.on or type(win) ~= "table" or not win.GetObjectType then return end
@@ -967,9 +1386,7 @@ function G.Reskin(win)
         if before and before.kind == "button" then for _, a in pairs(Y.Arts(close)) do a:Hide() end end
         pcall(Y.SkinClose, close, kit, { scope = SCOPE })
     end
-    local title = (tcf and rawget(tcf, "TitleText")) or rawget(win, "TitleText") or rawget(win, "Title")
-        or (name ~= "" and _G[name .. "TitleText"]) or nil
-    if type(title) == "table" and title.SetTextColor then Y.StyleText(title, kit, "text") end
+    G.Title(win, kit)
     if spec.walk ~= false then
         for _, r in ipairs({ win:GetRegions() }) do
             if ObjType(r) == "FontString" then Ink(r) end
@@ -984,6 +1401,10 @@ function G.Reskin(win)
     if more then
         local ok, err = pcall(more, win, kit)
         if not ok then S.Debug("Reskin " .. name .. ": " .. tostring(err)) end
+    end
+    do
+        local ok, err = pcall(G.TabRow, win)
+        if not ok then S.Debug("Tabs " .. name .. ": " .. tostring(err)) end
     end
     if name == "EditModeManagerFrame" then pcall(G.EditModeSelections, kit) end
     if name:match("^StaticPopup%d$") then pcall(G.PopupButtons, win, kit) end
@@ -1189,6 +1610,7 @@ end
 -- Tooltips: Blizzard's NineSlice / backdrop at alpha 0, kit `tooltip` behind the text.
 function G.Tooltip(tip)
     if type(tip) ~= "table" or not tip.GetObjectType then return end
+    if rawget(tip, "IsEmbedded") then return end   -- (lies on another window's own ground)
     local Y = St()
     Y.StripBlizzard(tip, { scope = SCOPE, regions = false })
     Y.Apply(tip, "tooltip", G.Kit(), { scope = SCOPE })
@@ -1198,6 +1620,67 @@ function G.Tooltip(tip)
         itemHooked[bar] = true
         pcall(bar.SetStatusBarTexture, bar, "Interface\\Buttons\\WHITE8X8")
     end
+end
+
+-- The bars inside a tooltip (a quest's progress, a standing): the game takes them from a pool each time one is asked for.
+function G.TipBars(tip)
+    if not G.on or type(tip) ~= "table" then return end
+    local Y, kit = St(), G.Kit()
+    for _, k in ipairs({ "progressBarPool", "statusBarPool" }) do
+        local pool = rawget(tip, k)
+        if type(pool) == "table" and pool.EnumerateActive then
+            for f in pool:EnumerateActive() do
+                local bar = rawget(f, "Bar") or f
+                Y.StripBlizzard(f, { scope = SCOPE, regions = bar ~= f })
+                if bar.SetStatusBarTexture then pcall(G.StatusBar, bar, kit) end
+            end
+        end
+    end
+end
+local tipBars = false
+function G.HookTipBars()
+    if tipBars or not hooksecurefunc then return end
+    tipBars = true
+    for _, fn in ipairs({ "GameTooltip_AddProgressBar", "GameTooltip_AddStatusBar" }) do
+        if type(_G[fn]) == "function" then
+            pcall(hooksecurefunc, fn, function(tip) S.After(0, function() pcall(G.TipBars, tip) end) end)
+        end
+    end
+end
+
+-- The items to choose from beside a slot of the character: the game lays more strips of its art behind them as they grow.
+function G.Flyout()
+    local f = _G.EquipmentFlyoutFrame
+    if not G.on or type(f) ~= "table" then return end
+    local Y, kit = St(), G.Kit()
+    if type(rawget(f, "Highlight")) == "table" then Y.StripRegion(f.Highlight, SCOPE) end
+    for _, k in ipairs({ "buttonFrame", "NavigationFrame" }) do
+        local box = rawget(f, k)
+        if type(box) == "table" and box.GetRegions then
+            for _, r in ipairs({ box:GetRegions() }) do if ObjType(r) == "Texture" then Y.StripRegion(r, SCOPE) end end
+            Y.Apply(box, "panel", kit, { scope = SCOPE })
+        end
+    end
+    for _, b in ipairs(type(rawget(f, "buttons")) == "table" and rawget(f, "buttons") or {}) do pcall(G.SkinWidget, b, "slot", kit) end
+end
+local flyout = false
+function G.HookFlyout()
+    if flyout or not hooksecurefunc or type(_G.EquipmentFlyout_UpdateItems) ~= "function" then return end
+    flyout = true
+    pcall(hooksecurefunc, "EquipmentFlyout_UpdateItems", function() pcall(G.Flyout) end)
+end
+
+function G.HookNotices()
+    for _, n in ipairs(G.NOTICES) do
+        local f = Resolve(n)
+        if f and not listHooked[f] then
+            listHooked[f] = true
+            pcall(f.HookScript, f, "OnShow", function(self) pcall(G.Toast, self) end)
+            if f:IsShown() then pcall(G.Toast, f) end
+        end
+    end
+    local b = Resolve("ShardTransferImminentMinimizeButton")
+    if b then pcall(G.SkinWidget, b, "arrowdown", G.Kit()) end
 end
 
 -- Menus. Modern Menu system (unit frame right-click, dropdowns): reskinned when a menu opens.
@@ -1262,7 +1745,7 @@ local function MenuItem(b, kit, m)
     end
     if not itemHooked[b] then
         itemHooked[b] = true
-        pcall(b.HookScript, b, "OnEnter", function(self)
+        St().OnHover(b, function(self)
             local c = itemMenu[self] and covers[itemMenu[self]]
             if c and G.on then
                 c.hl:ClearAllPoints()
@@ -1273,8 +1756,7 @@ local function MenuItem(b, kit, m)
                 if h and G.on then h:Show() end
             end
             S.After(0.05, function() pcall(G.Menus) end)   -- a submenu may open
-        end)
-        pcall(b.HookScript, b, "OnLeave", function(self)
+        end, function(self)
             local c = itemMenu[self] and covers[itemMenu[self]]
             if c then c.hl:Hide() end
             local h = Y.Art(self, "menu.highlight")
@@ -1361,6 +1843,13 @@ function G.HookMenus()
             end
         end
     end
+    -- (a menu that opens beside another one is never asked for at the manager)
+    for _, n in ipairs({ "MenuStyle1Mixin", "MenuStyle2Mixin" }) do
+        local mixin = rawget(_G, n)
+        if type(mixin) == "table" and type(mixin.Generate) == "function" then
+            pcall(hooksecurefunc, mixin, "Generate", function() S.After(0, function() pcall(G.Menus) end) end)
+        end
+    end
     if type(UnitPopup_OpenMenu) == "function" then
         pcall(hooksecurefunc, "UnitPopup_OpenMenu", function() S.After(0, function() pcall(G.Menus) end) end)
     end
@@ -1401,6 +1890,14 @@ function G.ExtraButtons()
             if type(o) == "table" then if k == "Style" then Y.StripRegion(o, SCOPE) else list[#list + 1] = o end end
         end
     end
+    local pool = zone and rawget(zone, "SpellButtonContainer")
+    if type(pool) == "table" and pool.EnumerateActive then
+        pcall(function() for b in pool:EnumerateActive() do list[#list + 1] = b end end)
+    end
+    if zone and not listHooked[zone] and hooksecurefunc and type(zone.UpdateDisplayedZoneAbilities) == "function" then
+        listHooked[zone] = true
+        pcall(hooksecurefunc, zone, "UpdateDisplayedZoneAbilities", function() S.After(0, function() pcall(G.ExtraButtons) end) end)
+    end
     for _, b in ipairs(list) do
         local style = rawget(b, "style") or rawget(b, "Style")
         if type(style) == "table" then Y.StripRegion(style, SCOPE) end
@@ -1420,7 +1917,12 @@ function G.HookAll()
         if t then pcall(G.Tooltip, t) end
     end
     pcall(G.MirrorTimers)
+    pcall(G.Carriers)
+    pcall(G.Countdowns)
     G.HookToasts()
+    G.HookNotices()
+    G.HookTipBars()
+    G.HookFlyout()
     G.HookMenus()
     pcall(G.ExtraButtons)
 end
@@ -1446,6 +1948,8 @@ function G.Refresh()
         G.on = false
         G.lastKit = nil
         Y.Release(SCOPE)
+        pcall(Y.UpdateIconTabs)
+        pcall(G.TabsHome)
     end
 end
 
@@ -1457,15 +1961,22 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 pcall(ev.RegisterEvent, ev, "MIRROR_TIMER_START")
+pcall(ev.RegisterEvent, ev, "START_TIMER")
+pcall(ev.RegisterEvent, ev, "START_PLAYER_COUNTDOWN")
 ev:SetScript("OnEvent", function(_, event)
     if event == "MIRROR_TIMER_START" then
         S.After(0, function() pcall(G.MirrorTimers) end)
+        return
+    end
+    if event == "START_TIMER" or event == "START_PLAYER_COUNTDOWN" then
+        S.After(0, function() pcall(G.Countdowns) end)   -- (the game makes the bar in the same moment)
         return
     end
     if event == "ADDON_LOADED" then
         if S.built then K.OnAddonLoaded() end
         if G.on then pcall(G.HookAll) end
     else
+        if G.carriersWait then pcall(G.Carriers) end
         if K.waiting then
             K.waiting = false
             for t, f in pairs(owners) do

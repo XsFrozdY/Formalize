@@ -9,8 +9,8 @@ local function BuildText(lf, layout, l)
     local fs = lf:CreateFontString(nil, "OVERLAY")
     local font = l.font and AssetPath(layout, l.font) or DEFAULT_FONT
     local outline = l.outline == "NONE" and "" or (l.outline or "OUTLINE")
-    if not fs:SetFont(font, l.size or 14, outline) then
-        fs:SetFont(DEFAULT_FONT, l.size or 14, outline)
+    if not S.SetFont(fs, font, l.size or 14, outline) then
+        S.SetFont(fs, DEFAULT_FONT, l.size or 14, outline)
     end
     fs:SetAllPoints(lf)
     fs:SetJustifyH(tostring(l.justifyH or "CENTER"):upper())

@@ -71,7 +71,36 @@ end
 -- so they're read from the weapon slots and shown after the buffs as half-dark purple buffs.
 -- { { slot = 16|17, name, icon, count, expires, duration, weapon = true }, ... }
 local weaponMax = {}   -- the longest time seen per slot: the bar's full length
+-- WoW Forever tells every enhancement of a weapon (a shaman's imbue and an oil can be on one), the older question
+-- knows one per hand.
+local function WeaponLists()
+    local WS = Enum and Enum.WeaponSlot
+    if not (WS and C_Item and C_Item.GetWeaponEnchantInfo) then return nil end
+    local out, now = {}, (GetTime and GetTime()) or 0
+    for _, hand in ipairs({ { "MainHand", 16, "Main hand" }, { "OffHand", 17, "Off hand" }, { "Ranged", 18, "Ranged" } }) do
+        local ok, list = false, nil
+        if WS[hand[1]] ~= nil then ok, list = pcall(C_Item.GetWeaponEnchantInfo, WS[hand[1]]) end
+        if ok and not IsSecret(list) and type(list) == "table" then
+            local link = GetInventoryItemLink and GetInventoryItemLink("player", hand[2])
+            local name = link and GetItemInfo and select(1, GetItemInfo(link)) or hand[3]
+            for _, e in ipairs(list) do
+                local ms, icon = e.timeLeft, e.enchantIconID
+                if not IsSecret(e.hasEnchant) and e.hasEnchant and not IsSecret(ms) and (tonumber(ms) or 0) > 0 then
+                    local left = ms / 1000
+                    local key = hand[2] .. ":" .. (IsSecret(e.enchantID) and "?" or tostring(e.enchantID))
+                    if left > (weaponMax[key] or 0) then weaponMax[key] = left end
+                    if IsSecret(icon) or not tonumber(icon) or icon == 0 then icon = GetInventoryItemTexture and GetInventoryItemTexture("player", hand[2]) end
+                    out[#out + 1] = { slot = hand[2], weapon = true, name = tostring(name), count = not IsSecret(e.charges) and tonumber(e.charges) or 0,
+                        icon = icon, expires = now + left, duration = weaponMax[key], left = left }
+                end
+            end
+        end
+    end
+    return out
+end
 function W.WeaponEnchants()
+    local lists = WeaponLists()
+    if lists then return lists end
     if type(GetWeaponEnchantInfo) ~= "function" then return {} end
     local ok, hasMain, mainMs, mainCharges, _, hasOff, offMs, offCharges = pcall(GetWeaponEnchantInfo)
     if not ok then return {} end
@@ -92,14 +121,40 @@ function W.WeaponEnchants()
 end
 W.WEAPON_RGB = { 0.55, 0.25, 0.85 }
 
+-- The colour of a debuff whose type the game keeps secret: the game picks it from ours. nil = it can't.
+local typeCurves = {}
+local TYPE_IDS = { [0] = false, [1] = "Magic", [2] = "Curse", [3] = "Disease", [4] = "Poison" }
+function W.SecretDebuffRGB(u, auraID)
+    local ask = C_UnitAuras and C_UnitAuras.GetAuraDispelTypeColor
+    if not (ask and type(auraID) ~= "nil" and C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
+    local pal = S.Palette.Name()
+    local c = typeCurves[pal]
+    if c == nil then
+        local ok, made = pcall(C_CurveUtil.CreateColorCurve)
+        c = ok and made or false
+        if c then
+            if c.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+            for id = 0, 4 do
+                local r, g, b = S.Palette.Debuff(TYPE_IDS[id] or nil)
+                c:AddPoint(id, CreateColor(r, g, b, 1))
+            end
+            local r, g, b = S.Palette.Debuff(nil)
+            c:AddPoint(5, CreateColor(r, g, b, 1))
+        end
+        typeCurves[pal] = c
+    end
+    if not c then return nil end
+    local ok, col = pcall(ask, u, auraID, c)
+    if ok and type(col) == "table" and col.GetRGB then return col:GetRGB() end
+end
+
 -- Did the player (or the player's pet) put aura i on the unit?
 function W.AuraMine(unit, i, filter)
     local yes
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
         local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
         if not ok or type(d) ~= "table" then return false end
-        yes = d.isFromPlayerOrPlayerPet
-        if type(yes) == "nil" then yes = d.sourceUnit end
+        yes = d.sourceUnit   -- (isFromPlayerOrPlayerPet is true for every player's aura, not only yours)
         if (type(yes) == "nil" or IsSecret(yes)) and C_UnitAuras.IsAuraFilteredOutByInstanceID and d.auraInstanceID then
             local okF, out = pcall(C_UnitAuras.IsAuraFilteredOutByInstanceID, unit, d.auraInstanceID, filter .. "|PLAYER")
             if okF and not IsSecret(out) then return out == false end
@@ -110,7 +165,7 @@ function W.AuraMine(unit, i, filter)
         yes = ok and source or nil
     end
     if type(yes) == "nil" or IsSecret(yes) then return false end
-    return yes == true or yes == "player" or yes == "pet" or yes == "vehicle"
+    return yes == "player" or yes == "pet" or yes == "vehicle"
 end
 
 function W.FormatTime(left)
@@ -130,6 +185,8 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
     if n > fits then n = fits end
     if n < 1 then n = 1 elseif n > 40 then n = 40 end
     lf.FormalizeAuraFilter = filter
+    local st = lf.FormalizeAura
+    W.AuraGrid(st, { n = n, perCol = n, rowH = h, colW = h, gap = gap, colGap = gap, harmful = filter == "HARMFUL" })   -- (AuraSeal)
     local parentType = ctx and ctx.parentType
     local function Query(u) return W.FrameFilter(filter, u or unit, parentType) end
     local cancel = unit == "player" and filter == "HELPFUL"
@@ -238,21 +295,29 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
             ic.count:SetText(cnt > 1 and tostring(cnt) or "")
         end
         if filter == "HARMFUL" then
-            local c = { S.Palette.Debuff(not IsSecret(dtype) and dtype or nil) }
-            ic.border:SetColorTexture(c[1], c[2], c[3], 1)
+            local r, g, b
+            if IsSecret(dtype) then r, g, b = W.SecretDebuffRGB(u, auraID) end
+            if type(r) == "nil" then r, g, b = S.Palette.Debuff(not IsSecret(dtype) and dtype or nil) end
+            ic.border:SetColorTexture(r, g, b, 1)
         else
             ic.border:SetColorTexture(0, 0, 0, 0.8)
         end
+        local clock = (IsSecret(duration) or IsSecret(expires)) and S.Bindings.AuraClock(u, auraID) or nil
         if not IsSecret(duration) and not IsSecret(expires) and tonumber(duration) and duration > 0 and tonumber(expires) then
             ic.expires = expires
             if ic.cd then pcall(ic.cd.SetCooldown, ic.cd, expires - duration, duration) end
+        elseif clock then   -- (times only the game may read: it turns the swipe and writes the time)
+            ic.expires = nil
+            if ic.cd and ic.cd.SetCooldownFromDurationObject then pcall(ic.cd.SetCooldownFromDurationObject, ic.cd, clock) end
         else
             ic.expires = nil
             if ic.cd then
                 if ic.cd.Clear then pcall(ic.cd.Clear, ic.cd) else pcall(ic.cd.SetCooldown, ic.cd, 0, 0) end
             end
         end
-        if ic.expires then
+        if S.Bindings.ClockText(ic.time, clock) then
+            -- (the game writes it)
+        elseif ic.expires then
             local left = ic.expires - GetTime()
             ic.time:SetText(left > 0 and W.FormatTime(left) or "")
         else
@@ -305,9 +370,14 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
     end
 
     S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = host, poll = "fast",
-        events = { UNIT_AURA = true, PLAYER_ENTERING_WORLD = true },
+        events = { UNIT_AURA = true, PLAYER_ENTERING_WORLD = true, WEAPON_ENCHANT_CHANGED = true, WEAPON_SLOT_CHANGED = true },
         clear = function() for _, ic in ipairs(icons) do setIcon(ic, unit, nil) end end,
         update = function(wg)
+            if st and W.Sealed(st, wg.unit) then   -- (the game shows them: AuraSeal)
+                for _, ic in ipairs(icons) do if ic.has ~= false then ic.weapon = nil setIcon(ic, wg.unit, nil) end end
+                W.AuraBackground(lf)
+                return
+            end
             local weapons = (filter == "HELPFUL" and wg.unit == "player") and W.WeaponEnchants() or {}
             local k, used = 1, 0
             while k <= #icons do
@@ -381,6 +451,14 @@ function W.AuraBackground(lf, w, h)
     back:SetPoint("BOTTOMRIGHT", lf, "TOPLEFT", w, -h)
 end
 
+-- Where a layer's list stands and how large its parts are (per look: st.key), for the game's own buttons (AuraSeal.lua).
+function W.AuraGrid(st, grid)
+    if not st then return end
+    st.grids = st.grids or {}
+    st.grids[st.building or st.key or ""] = grid
+end
+function W.Sealed() return false end   -- (AuraSeal.lua)
+
 W.auraStates = {}   -- every aura layer: { lf, l, hosts = { bars = frame, icons = frame }, style, ... }
 
 local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
@@ -407,6 +485,8 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
     local fsize = math.max(8, math.min(14, math.floor(rowH * 0.55 + 0.5)))
     local barX, barW, nameX, nameW, timeW = Rr.RowLane(colW, rowH, tl, l, fsize)
     local tr, tg, tb = Rr.KitTextColor(kit)
+    W.AuraGrid(st, { n = n, perCol = perCol, rowH = rowH, colW = colW, gap = gap, colGap = colGap, harmful = filter == "HARMFUL",
+        tl = tl, fsize = fsize, barX = barX, barW = barW, nameX = nameX, nameW = nameW, timeW = timeW })   -- (AuraSeal)
     local rows = {}
     for i = 1, n do
         local b
@@ -512,9 +592,13 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         if e.expires then
             local left = e.expires - now
             if left < 0 then left = 0 end
-            row.frac = left / e.duration
+            row.frac = (tonumber(e.duration) or 0) > 0 and left / e.duration or 0
             S.Render.SetClone(row.bar, row.frac)
             row.time:SetText(left > 0 and W.FormatTime(left) or "")
+        elseif e.clock then
+            row.frac = 1
+            local share = S.Bindings.ClockShare(e.clock, true)
+            if type(share) ~= "nil" then S.Render.SetClone(row.bar, share, S.Bindings.ClockFn(e.clock, true)) end
         else
             row.frac = 1
             S.Render.SetClone(row.bar, 1)
@@ -554,7 +638,11 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
             if not S.Palette.IsNormal() or not d then d = c end
             if S.Palette.IsNormal() then S.Render.PaintClone(row.bar, layout, tl or {}, look, d[1] * z, d[2] * z, d[3] * z)
             else S.Render.PaintClone(row.bar, layout, {}, look .. S.Palette.Name(), d[1] * z, d[2] * z, d[3] * z) end
-            if not IsSecret(e.dtype) then row.border:SetColorTexture(d[1], d[2], d[3], 1) end
+            if not IsSecret(e.dtype) then row.border:SetColorTexture(d[1], d[2], d[3], 1)
+            else
+                local r, g, b = W.SecretDebuffRGB(u, e.auraID)
+                if type(r) ~= "nil" then row.border:SetColorTexture(r, g, b, 1) end
+            end
         elseif e.weapon then
             -- a weapon enhancement: purple border, the bar darkened purple
             local c = W.WEAPON_RGB
@@ -571,6 +659,7 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         elseif row.secure and not InCombatLockdown() and row.button:GetAttribute("index") ~= e.index then
             row.button:SetAttribute("index", e.index)
         end
+        if not S.Bindings.ClockText(row.time, e.clock) and e.clock then row.time:SetText("") end
         tick(row, GetTime())
         row.holder:Show()
         if not row.secure then row.button:Show() end
@@ -583,8 +672,10 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
             if type(name) == "nil" then break end
             local e = { index = i, name = name, icon = icon, count = cnt, dtype = dtype, auraID = auraID }
             if S.Damage and data then e.kind = S.Damage.Kind(u, data, filter == "HELPFUL") end
-            if IsSecret(name) or IsSecret(duration) or IsSecret(expires) then
+            if IsSecret(name) then sortable = false end
+            if IsSecret(duration) or IsSecret(expires) then
                 sortable = false
+                e.clock = S.Bindings.AuraClock(u, auraID)
             elseif tonumber(duration) and duration > 0 and tonumber(expires) then
                 e.duration, e.expires, e.left = duration, expires, expires - now
             end
@@ -628,7 +719,7 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         acc = 0
         local now = GetTime()
         for _, row in ipairs(rows) do
-            if row.entry and row.entry.expires then tick(row, now) end
+            if row.entry and (row.entry.expires or row.entry.clock) then tick(row, now) end
         end
     end)
 
@@ -652,9 +743,14 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         end
     end
     st.barsWidget = S.Bindings.Register({ name = l.name, unit = unit, units = { [unit] = true }, frame = host, poll = "fast",
-        events = { UNIT_AURA = true, PLAYER_ENTERING_WORLD = true },
+        events = { UNIT_AURA = true, PLAYER_ENTERING_WORLD = true, WEAPON_ENCHANT_CHANGED = true, WEAPON_SLOT_CHANGED = true },
         clear = function() for _, row in ipairs(rows) do setRow(row, unit, nil) end end,
         update = function(wg)
+            if W.Sealed(st, wg.unit) then   -- (the game shows them: AuraSeal)
+                for _, row in ipairs(rows) do if row.entry or row.holder:IsShown() then setRow(row, wg.unit, nil) end end
+                W.AuraBackground(lf)
+                return
+            end
             local list = collect(wg.unit)
             if cancel and InCombatLockdown() then
                 -- in combat the secure buttons can't change: each row shows the aura its button cancels
@@ -709,6 +805,7 @@ function W.ShowAuraStyle(st)
         host:SetSize(st.lf:GetWidth(), st.lf:GetHeight())
         host:SetFrameLevel(st.lf:GetFrameLevel())
         st.hosts[key] = host
+        st.building = key
         if style == "bars" then
             BuildAuraBars(st.lf, host, st.layout, st.l, st.unit, st.preview, st.ctx, st)
             st.built = st.built or {}

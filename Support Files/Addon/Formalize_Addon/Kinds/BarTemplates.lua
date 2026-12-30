@@ -113,8 +113,17 @@ function R.KitBar(host, layout, kit, w, h, level, bgAlpha)
     return { frame = f, widget = { bar = sb }, w = w, h = h, colorFill = true, bg = bg, kit = true }
 end
 
-function R.SetClone(clone, frac)
+function R.SetClone(clone, frac, fn)
     if not clone then return end
+    if S.Bindings.IsSecret(frac) then   -- (a share only the game may read; fn: it works out a slice)
+        local wd = clone.widget
+        if wd.fill then S.Bindings.SetSlicesSecret(wd.fill, fn)
+        elseif wd.bar then
+            if clone.kit then pcall(wd.bar.SetValue, wd.bar, frac)
+            else S.Bindings.SetSingle({ bar = wd.bar, clip = wd.clip }, frac, 1) end
+        end
+        return
+    end
     frac = tonumber(frac) or 0
     if frac < 0 then frac = 0 elseif frac > 1 then frac = 1 end
     local wd = clone.widget

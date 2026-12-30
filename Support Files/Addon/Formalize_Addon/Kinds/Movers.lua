@@ -11,7 +11,7 @@ local MICRO_NAMES = { "CharacterMicroButton", "ProfessionMicroButton", "PlayerSp
     "SocialsMicroButton", "LFDMicroButton", "LFGMicroButton", "PVPMicroButton", "CollectionsMicroButton", "EJMicroButton",
     "WorldMapMicroButton", "StoreMicroButton", "MainMenuMicroButton", "HelpMicroButton" }
 local BAG_NAMES = { "CharacterReagentBag0Slot", "CharacterBag3Slot", "CharacterBag2Slot", "CharacterBag1Slot",
-    "CharacterBag0Slot", "MainMenuBarBackpackButton" }
+    "CharacterBag0Slot", "MainMenuBarBackpackButton", "KeyRingButton" }
 
 local movers = {}   -- "micromenu" / "bags" -> { lf = owner, buttons = {...} }
 

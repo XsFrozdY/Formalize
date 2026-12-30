@@ -188,7 +188,8 @@ local function Turn(f, rad, depth, any)
     if depth > 3 then return end
     if f.FormalizeTurns then S.Render.ShowTurn(f, -rad)   -- (drawn turned: its pictures stay upright)
     else for _, r in ipairs({ f:GetRegions() }) do
-        if r and any and not r.SetRotation and type(r.FormalizeSvg) == "table" and rad ~= 0 and not r.FormalizeTwin then
+        if r and any and not r.SetRotation and type(r.FormalizeSvg) == "table" and rad ~= 0 and not r.FormalizeTwin
+            and not S.Render.Reveal.Masked(r.FormalizeSvg.host) then   -- (there it has a twin that turns: Kinds/Reveal.lua)
             -- a vector object can't turn: the same picture as a texture takes its place
             local v = r.FormalizeSvg
             local t = S.Render.MakeVector(v.host, v.layout, v.file, v.layer, true)
@@ -393,9 +394,10 @@ local function Apply(e, ms, fxms)
         e.at = ms
         return
     end
-    if e.sized or e.wide or (u and (u.w or u.h)) then
+    if e.sized or e.wide or e.boxed or (u and (u.w or u.h)) then
         e.sized = e.wide ~= nil or u ~= nil and (u.w or u.h) ~= nil
         f:SetSize(w, h)
+        e.boxed = nil
     end
     scale = math.max(0.01, scale)
     Place(e, f, scale, (cx - w * scale / 2) / scale, -(cy - h * scale / 2) / scale)
@@ -448,10 +450,22 @@ driver:SetScript("OnUpdate", Tick)
 -- Starts a layer frame's animation: its own (l.anim), its effects (l.fx) and its parent's (p.anim).
 -- holder is the frame the layer is placed in; l and p are the exported tables.
 function A.Entry(lf, holder, p, l)
+    local b = lf.FormalizeBox
+    if b then l = setmetatable({ x = b[1], y = b[2], w = b[3], h = b[4] }, { __index = l }) end
     return { design = holder and holder.FormalizeLayout and holder.FormalizeLayout.key, frame = lf, holder = holder,
         x = tonumber(l.x) or 0, y = tonumber(l.y) or 0, w = tonumber(l.w or p.w) or 100, h = tonumber(l.h or p.h) or 100,
         pw = tonumber(p.w) or 100, ph = tonumber(p.h) or 100, alpha = tonumber(l.alpha) or 1, turned = 0,
         any = tostring(l.kind or "shape"):lower() ~= "bar" }
+end
+
+-- The place and size a layer rests at has changed (Extras.lua, Fit): its animation and the player's own changes go from
+-- there. Without this the next picture of the animation would put it back where the design has it.
+function A.Rebox(lf, x, y, w, h)
+    lf.FormalizeBox = { x, y, w, h }
+    local e = lf.FormalizeAnim
+    if not e then return end
+    e.x, e.y, e.w, e.h, e.boxed = x, y, w, h, true
+    pcall(Apply, e, e.at or 0)
 end
 
 -- Places a layer frame again where it is now, with what the player changed (user = { x, y, s, w, h, r, a };
@@ -520,7 +534,6 @@ function A.SetRate(design, rate)
     end
     if #playing > 0 then driver:Show() end
 end
-function A.Rate(design) return rates[design] or 1 end
 
 -- Stops a layer frame's animation (it stays where it is).
 function A.Stop(lf)
@@ -618,7 +631,7 @@ end
 local watch = CreateFrame("Frame")
 -- A share of the most (0..1). Health and power may be secret values addons can't do maths on: then
 -- it isn't known, and low / full never fire.
-local function plain(v) if v == nil or (issecretvalue and issecretvalue(v)) then return nil end return tonumber(v) end
+local function plain(v) if (issecretvalue and issecretvalue(v)) or v == nil then return nil end return tonumber(v) end
 function A.Share(percent, cur, max, unit)
     unit = unit or "player"
     local ok, pct = pcall(percent or plain, percent and unit or nil)
@@ -631,9 +644,30 @@ function A.Share(percent, cur, max, unit)
     return pct
 end
 local Share = A.Share
-local function Health()
+-- Whether your health is low while the game keeps it secret: its own red warning at the edge of the screen says so, at
+-- the same 35 percent. nil: it can't tell (the player turned that warning off, or a window fills the screen).
+function A.LowSensor()
+    local f = rawget(_G, "LowHealthFrame")
+    if type(f) ~= "table" or not f.IsShown then return nil end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
+    local ok, off = pcall(function() return GetCVarBool("doNotFlashLowHealthWarning") end)
+    if ok and off or (GetUIPanel and GetUIPanel("fullscreen")) then return nil end
+    return f:IsShown() and true or false
+end
+local sensed = false
+local Health
+function Health()
     local h = Share(UnitHealthPercent, UnitHealth, UnitHealthMax)
-    if h then A.State("lowhealth", h < 0.35) A.State("fullhealth", h >= 0.999) end
+    if h then A.State("lowhealth", h < 0.35) A.State("fullhealth", h >= 0.999) return end
+    local low = A.LowSensor()
+    if low ~= nil then A.State("lowhealth", low) end
+    local f = rawget(_G, "LowHealthFrame")
+    if not sensed and type(f) == "table" and f.HookScript then
+        sensed = true
+        for _, e in ipairs({ "OnShow", "OnHide" }) do
+            f:HookScript(e, function() Health() if S.Logic then S.Logic.Asked("UNIT_HEALTH", "player") end end)
+        end
+    end
 end
 local function Power()
     local p = Share(UnitPowerPercent, UnitPower, UnitPowerMax)
@@ -668,7 +702,8 @@ watch:SetScript("OnEvent", function(_, ev, unit, a2, a3)
         if unit ~= "player" then return end
         -- (spellID is the third value in this client; the name comes from it)
         local id = tonumber(a3) or tonumber(a2)
-        local name = id and GetSpellInfo and GetSpellInfo(id)
+        local info = S.Api("GetSpellInfo")
+        local name = id and info and info(id)
         A.Fire("casting", name, true)
     elseif ev == "UNIT_SPELLCAST_STOP" or ev == "UNIT_SPELLCAST_CHANNEL_STOP" then if unit == "player" then A.End("casting") end
     elseif ev == "PLAYER_REGEN_DISABLED" then A.State("combat", true)

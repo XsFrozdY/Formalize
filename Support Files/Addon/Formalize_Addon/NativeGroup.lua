@@ -34,6 +34,9 @@ end
 local function Get(k, d) local v = C and C.Get(k) if v == nil then return d end return v end
 local function Call(fn, ...) if type(fn) == "function" then local ok, a, b, c, d, e, f, g = pcall(fn, ...) if ok then return a, b, c, d, e, f, g end end end
 local function Secret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) end
+-- a yes only when the game says so openly (a hidden yes may not even be compared)
+local function Yes(fn, ...) local v = Call(fn, ...) return not Secret(v) and v == true end
+local function No(fn, ...) local v = Call(fn, ...) return not Secret(v) and v == false end
 local function Combat() return InCombatLockdown and InCombatLockdown() end
 
 N.MAX = 40
@@ -55,14 +58,14 @@ function N.Roster()
         for i = 1, math.min(N.MAX, n) do
             local u = "raid" .. i
             local _, _, sub = Call(GetRaidRosterInfo, i)
-            local me = Call(UnitIsUnit, u, "player") == true
-            out[#out + 1] = { unit = u, party = tonumber(sub) or 1, role = role(u), me = me, index = i }
+            local me = Yes(UnitIsUnit, u, "player")
+            out[#out + 1] = { unit = u, party = not Secret(sub) and tonumber(sub) or 1, role = role(u), me = me, index = i }
         end
     elseif Call(IsInGroup) then
         out[1] = { unit = "player", party = 1, role = role("player"), me = true, index = 0 }
         for i = 1, 4 do
             local u = "party" .. i
-            if Call(UnitExists, u) then out[#out + 1] = { unit = u, party = 1, role = role(u), me = false, index = i } end
+            if Yes(UnitExists, u) then out[#out + 1] = { unit = u, party = 1, role = role(u), me = false, index = i } end
         end
     end
     return out
@@ -108,43 +111,68 @@ function N.Layout(order, cols, colsize)
     return out
 end
 
+-- Places for people who are not there yet: a frame's unit can't be set in a fight, but one that waits for "party3" or
+-- "raid26" shows by itself the moment that person joins. They come after everyone else until the fight is over.
+function N.Spares(slots, cols, colsize)
+    cols, colsize = math.max(1, cols or 4), math.max(1, colsize or 5)
+    local used, column, out = {}, -1, {}
+    for _, s in ipairs(slots) do
+        used[s.unit] = true
+        column = math.max(column, math.floor(s.row / colsize) * cols + s.col)
+    end
+    local waiting, at = {}, 0
+    if Call(IsInRaid) then
+        for i = 1, N.MAX do if not used["raid" .. i] then waiting[#waiting + 1] = "raid" .. i end end
+        column = column + 1
+    else
+        for _, u in ipairs({ "player", "party1", "party2", "party3", "party4" }) do if not used[u] then waiting[#waiting + 1] = u end end
+        column, at = 0, #slots
+    end
+    for i = 1, math.min(#waiting, N.MAX - #slots) do
+        local n = at + i - 1
+        local c = column + math.floor(n / colsize)
+        out[i] = { unit = waiting[i], col = c % cols, row = math.floor(c / cols) * colsize + n % colsize }
+    end
+    return out
+end
+
 ------------------------------------------------------------------------------- frames
 N.cells = {}
 local container
 
 local function ClassRGB(u)
-    local _, class = Call(UnitClass, u)
-    local c = type(class) == "string" and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
-    if c then return c.r, c.g, c.b end
+    local r, g, b = S.Bindings.UnitClassRGB(u)
+    if type(r) ~= "nil" then return r, g, b end
     return 0.3, 0.75, 0.3
 end
 
 function N.UpdateCell(cell)
     local u = cell.FormalizeUnit
-    if not u or not Call(UnitExists, u) then return end
+    if not u or not Yes(UnitExists, u) then return end
+    -- (the numbers may be hidden ones: handed on as they are, only their kind is looked at)
+    local function num(v, other) if type(v) == "number" then return v end return other end
     local hp, max = Call(UnitHealth, u), Call(UnitHealthMax, u)
-    pcall(cell.health.SetMinMaxValues, cell.health, 0, max or 1)
-    pcall(cell.health.SetValue, cell.health, hp or 0)
+    pcall(cell.health.SetMinMaxValues, cell.health, 0, num(max, 1))
+    pcall(cell.health.SetValue, cell.health, num(hp, 0))
     cell.health:SetStatusBarColor(ClassRGB(u))
     local p, pm = Call(UnitPower, u), Call(UnitPowerMax, u)
-    pcall(cell.power.SetMinMaxValues, cell.power, 0, pm or 1)
-    pcall(cell.power.SetValue, cell.power, p or 0)
+    pcall(cell.power.SetMinMaxValues, cell.power, 0, num(pm, 1))
+    pcall(cell.power.SetValue, cell.power, num(p, 0))
     local token = R and R.PowerToken and R.PowerToken(u)
     local r, g, b = R and R.PowerRGB and token and R.PowerRGB(token)
     cell.power:SetStatusBarColor(r or 0.2, g or 0.4, b or 0.9)
     if not pcall(cell.name.SetFormattedText, cell.name, S.Bindings.NameText(u)) then cell.name:SetText("") end
     local state = ""
-    if Call(UnitIsConnected, u) == false then state = "Offline"
-    elseif Call(UnitIsGhost, u) == true then state = "Ghost"
-    elseif Call(UnitIsDead, u) == true then state = "Dead" end
+    if No(UnitIsConnected, u) then state = "Offline"
+    elseif Yes(UnitIsGhost, u) then state = "Ghost"
+    elseif Yes(UnitIsDead, u) then state = "Dead" end
     cell.state:SetText(state)
 end
 
 local function MakeCell(i)
-    local ok, b = pcall(CreateFrame, "Button", "FormalizeGroupCell" .. i, container, "SecureUnitButtonTemplate")
-    if not ok or not b then return nil end
-    b:SetAttribute("type1", "target")
-    b:SetAttribute("type2", "togglemenu")
+    local b = R.UnitButton("FormalizeGroupCell" .. i, container)
+    if not b then return nil end
+    R.UnitClicks(b)
     b:RegisterForClicks("AnyUp")
     b.FormalizeCell, b.FormalizeNative = true, true
     local bg = b:CreateTexture(nil, "BACKGROUND")
@@ -167,13 +195,14 @@ local function MakeCell(i)
     over:SetFrameLevel(hpb:GetFrameLevel() + 2)
     b.name = over:CreateFontString(nil, "OVERLAY")
     b.state = over:CreateFontString(nil, "OVERLAY")
-    b.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+    S.SetFont(b.name, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
     b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -3)
     b.name:SetPoint("TOPRIGHT", b.state, "TOPLEFT", -2, 0)
     b.name:SetJustifyH("LEFT")
-    b.state:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
+    S.SetFont(b.state, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
     b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -4, -3)
     if S.UnitTooltip and S.UnitTooltip.Attach then pcall(S.UnitTooltip.Attach, b) end
+    b:HookScript("OnShow", function(self) pcall(N.UpdateCell, self) end)   -- (someone joined in a fight)
     b:Hide()
     return b
 end
@@ -230,8 +259,9 @@ function N.Arrange()
     container:SetPoint("TOPLEFT", UIParent, "TOPLEFT", Get("group.x", 16), -Get("group.y", 220))
     local slots = N.Layout(N.Order(N.Roster()), cols, colsize)
     N.slots = slots
+    local spares = N.Spares(slots, cols, colsize)
     for i, c in ipairs(N.cells) do
-        local s = slots[i]
+        local s = slots[i] or spares[i - #slots]
         if UnregisterUnitWatch then pcall(UnregisterUnitWatch, c) end
         if s then
             local x, y = s.col, s.row
@@ -241,8 +271,8 @@ function N.Arrange()
             c:SetPoint("TOPLEFT", container, "TOPLEFT", x * (w + gap), -y * (h + gap))
             c:SetAttribute("unit", s.unit)
             c.FormalizeUnit = s.unit
+            if slots[i] then c:Show() else c:Hide() end
             if RegisterUnitWatch then pcall(RegisterUnitWatch, c) end
-            c:Show()
             N.UpdateCell(c)
         else
             c:SetAttribute("unit", nil)
@@ -250,7 +280,7 @@ function N.Arrange()
             c:Hide()
         end
     end
-    if RegisterStateDriver then pcall(RegisterStateDriver, container, "visibility", "[group] show; hide") else container:Show() end
+    if RegisterStateDriver then pcall(RegisterStateDriver, container, "visibility", "[@raid1,exists][@party1,exists][group] show; hide") else container:Show() end
     return true
 end
 
@@ -275,12 +305,14 @@ end
 ev:SetScript("OnEvent", function(_, e, unit)
     if e == "PLAYER_ENTERING_WORLD" or e == "GROUP_ROSTER_UPDATE" or e == "PLAYER_ROLES_ASSIGNED" then
         pcall(N.Arrange)
+        if pending then for _, c in ipairs(N.cells) do pcall(N.UpdateCell, c) end end   -- (in a fight: the same places, maybe other people)
         N.HideBlizzard()
     elseif e == "PLAYER_REGEN_ENABLED" then
         if pending then pcall(N.Arrange) end
     else
+        if Secret(unit) then return end
         for _, c in ipairs(N.cells) do
-            if c.FormalizeUnit and (c.FormalizeUnit == unit or Call(UnitIsUnit, c.FormalizeUnit, unit) == true) then pcall(N.UpdateCell, c) end
+            if c.FormalizeUnit == unit then pcall(N.UpdateCell, c) end   -- (the game sends each event once per name a member goes by)
         end
     end
 end)

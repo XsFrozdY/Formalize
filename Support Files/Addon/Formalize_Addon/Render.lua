@@ -91,6 +91,7 @@ local function MakeVector(host, layout, file, drawLayer, tex)
     end
     vg.FormalizeSvg = { host = host, layout = layout, file = file, layer = drawLayer }
     if q and vg.SetRotation then pcall(vg.SetRotation, vg, -q * math.pi / 2) end
+    if host.FormalizeReveal then R.Reveal.Took(host, vg) end   -- (inside a fill: Kinds/Reveal.lua)
     return vg
 end
 
@@ -153,6 +154,8 @@ function R.Turns(lf, layout, l)
     local t = l.turns
     if type(t) ~= "table" or type(t.svg) ~= "string" or not lf.FormalizeArt then return end
     local w, h, side = tonumber(l.w) or 1, tonumber(l.h) or 1, tonumber(t.w) or 1
+    if w <= 0 then w = 1 end
+    if h <= 0 then h = 1 end
     local pics = { round = tonumber(t.round) or 360, shown = 1 }
     for k = 1, math.min(72, tonumber(t.n) or 0) do
         local pic = MakeVector(lf, layout, t.svg:format(k), "ARTWORK")
@@ -197,7 +200,7 @@ end
 
 local function Label(host, text, size)
     local fs = host:CreateFontString(nil, "OVERLAY")
-    fs:SetFont(DEFAULT_FONT, size or 12, "OUTLINE")
+    S.SetFont(fs, DEFAULT_FONT, size or 12, "OUTLINE")
     fs:SetText(text or "")
     return fs
 end
@@ -329,10 +332,10 @@ function R.KitFont(fs, layout, kit, size, outline, fallback)
     if type(f) == "string" and f ~= "" then
         local path = f
         if type(layout) == "table" and layout.folder then path = AssetPath(layout, f) end
-        if fs:SetFont(path, size, outline or "OUTLINE") then return end
+        if S.SetFont(fs, path, size, outline or "OUTLINE") then return end
     end
-    if not fs:SetFont(fallback or DEFAULT_FONT, size, outline or "OUTLINE") then
-        fs:SetFont(DEFAULT_FONT, size, outline or "OUTLINE")
+    if not S.SetFont(fs, fallback or DEFAULT_FONT, size, outline or "OUTLINE") then
+        S.SetFont(fs, DEFAULT_FONT, size, outline or "OUTLINE")
     end
 end
 
@@ -622,6 +625,11 @@ local function IsFrame(fr) return fr.GetObjectType ~= nil and fr.HookScript ~= n
 -- Hides one Blizzard frame (or texture) the way that is safe for it right now.
 local function HideNow(n, h)
     local fr = h[1]
+    if n == "ObjectiveTrackerFrame" and S.Widgets and S.Widgets.MuteTracker then
+        h.muted = true   -- (stays where it is, invisible: Kinds\QuestList.lua says why)
+        S.Widgets.MuteTracker(true)
+        return
+    end
     if InCombatLockdown() and fr.IsProtected and fr:IsProtected() then
         -- protected frames can't be moved or hidden in combat: make them invisible meanwhile
         pcall(fr.SetAlpha, fr, 0)
@@ -664,7 +672,7 @@ function R.HideBlizzard(names)
             local okA, alpha = pcall(function() return fr:GetAlpha() end)
             local h = { fr, okP and parent or UIParent, okS and shown, okA and alpha or 1 }
             hidden[n] = h
-            Watch(n, fr)
+            if n ~= "ObjectiveTrackerFrame" then Watch(n, fr) end
             h.busy = true
             HideNow(n, h)
             h.busy = false
@@ -702,6 +710,8 @@ function R.RestoreBlizzard(names)
         rehideQueue[n] = nil
         if not fr then
             -- (already given back)
+        elseif h.muted then
+            S.Widgets.MuteTracker(false)
         elseif InCombatLockdown() and fr.IsProtected and fr:IsProtected() then
             pcall(fr.SetAlpha, fr, alpha or 1)
         else
@@ -720,12 +730,86 @@ function R.ReHide()
     for n, h in pairs(hidden) do
         rehideQueue[n] = nil
         local fr = h[1]
-        if fr:GetParent() ~= hiddenParent or (fr.GetAlpha and fr:GetAlpha() == 0 and h[4] ~= 0) then
+        if h.muted then
+            HideNow(n, h)
+        elseif fr:GetParent() ~= hiddenParent or (fr.GetAlpha and fr:GetAlpha() == 0 and h[4] ~= 0) then
             pcall(fr.SetAlpha, fr, h[4] or 1)
             HideNow(n, h)
         end
     end
 end
+
+-- A unit button's clicks: left targets, right opens the unit's menu. The game drops both on such a button unless
+-- the player's own click settings list that very click (a plain left click always is), so they go through a small
+-- secure button of ours, which it does not hold back; opening the menu ourselves would break its Set Focus and Follow.
+local clicks = 0
+-- A clickable frame for a unit. The game's own ping piece on it makes the ping key work over the frame, for foes too:
+-- it reads the unit from the attribute alone, so such a button must never get a `unit` field of ours (a value the
+-- addon wrote makes the game refuse the ping while names are hidden).
+function R.UnitButton(name, parent)
+    local ok, b = pcall(CreateFrame, "Button", name, parent, "SecureUnitButtonTemplate, PingableUnitFrameTemplate")
+    if not ok or not b then ok, b = pcall(CreateFrame, "Button", name, parent, "SecureUnitButtonTemplate") end
+    return ok and b or nil
+end
+
+-- Your own frame: a ping on the health bar calls out your health, anywhere else it names you, as on the game's own.
+-- (Your own id is never hidden, so these two may be ours.)
+function R.OwnPing(f)
+    if not f.GetTargetInfo then return end
+    local function onHealth()
+        for _, lf in ipairs(f.FormalizeHealthLayers or {}) do
+            if lf:IsVisible() and lf:IsMouseOver() then return true end
+        end
+        return false
+    end
+    f.GetAllowRadialWheel = function() return not onHealth() end
+    f.GetTargetInfo = function() return { guid = UnitGUID("player"), isPlayerResource = onHealth() } end
+end
+
+function R.UnitClicks(f)
+    local function through(what)
+        clicks = clicks + 1
+        local name = "FormalizeUnitClick" .. clicks
+        local ok, b = pcall(CreateFrame, "Button", name, f, "SecureActionButtonTemplate")
+        if not ok or not b then return nil end
+        b:SetAllPoints(f)   -- (the menu opens beside it)
+        b:SetAlpha(0)
+        b:EnableMouse(false)
+        b:RegisterForClicks("AnyUp")
+        for i = 0, 5 do b:SetAttribute(i == 0 and "type" or "type" .. i, what) end
+        b:SetAttribute("useparent-unit", true)
+        b:SetAttribute("useOnKeyDown", false)
+        return "/click " .. name
+    end
+    f:SetAttribute("type1", "target")
+    local target, menu = through("target"), through("togglemenu")
+    if target then
+        f:SetAttribute("*type1", "macro")
+        f:SetAttribute("*macrotext1", target)
+    end
+    if menu then
+        f:SetAttribute("*type2", "macro")
+        f:SetAttribute("*macrotext2", menu)
+    else f:SetAttribute("type2", "togglemenu") end
+    f.FormalizeUnitClicks = true
+    -- (addons that let the player cast by clicking on frames find ours here)
+    ClickCastFrames = ClickCastFrames or {}
+    ClickCastFrames[f] = true
+end
+
+-- The game's target frame plays the sound of losing a target when it goes away; put aside, it never does.
+local lost = CreateFrame("Frame")
+local had = false
+lost:RegisterEvent("PLAYER_TARGET_CHANGED")
+lost:SetScript("OnEvent", function()
+    local ok, there = pcall(UnitExists, "target")
+    there = ok and not S.Bindings.IsSecret(there) and there == true
+    if had and not there and hidden.TargetFrame and PlaySound and SOUNDKIT and SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT
+        and not (IsTargetLoose and IsTargetLoose()) then
+        pcall(PlaySound, SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT, nil, true)
+    end
+    had = there
+end)
 
 -- A parent hides Blizzard frames only while it is in use.
 local function ParentInUse(layout, p)
@@ -889,6 +973,9 @@ end)
 --   Party Frames: hidden in a raid when the design has Raid Frames in use, and also in a
 --                 party when those Raid Frames have when = "always"
 ---------------------------------------------------------------------------
+-- (Who is there is asked by unit: the game's own "in a group" condition stands still during a fight, so a group
+-- joined, or a party turned raid, in a fight would only show when it ends.)
+local IN_RAID, IN_PARTY = "[@raid1,exists][group:raid]", "[@party1,exists][group:party]"
 local function InUseFrames(layout, p)
     for _, f in ipairs(layout.frames or {}) do
         if f.FormalizeDef == p and f.FormalizeOn then return true end
@@ -898,23 +985,23 @@ end
 
 function R.GroupDriver(layout, c)
     local p = c.FormalizeGroupDef
-    if c.FormalizeMode == "raid" then return "[group:raid] show; hide" end
+    if c.FormalizeMode == "raid" then return IN_RAID .. " show; hide" end
     if c.FormalizeMode == "partyAsRaid" then
         if R.RaidWhen(p) ~= "always" then return "hide" end
-        return "[group:raid] hide; [group:party] show; hide"
+        return IN_RAID .. " hide; " .. IN_PARTY .. " show; hide"
     end
     if c.FormalizeMode == "partySelf" then   -- you, after the others (a setting of the UI)
         if not (S.UiTab and S.UiTab.PartySelf(layout)) then return "hide" end
         for _, other in ipairs(type(layout.parents) == "table" and layout.parents or {}) do
             if tostring(other.group or ""):lower() == "raid" and InUseFrames(layout, other) and R.RaidWhen(other) == "always" then return "hide" end
         end
-        return "[group:raid] hide; [group:party] show; hide"
+        return IN_RAID .. " hide; " .. IN_PARTY .. " show; hide"
     end
     -- party frames: look for raid frames in use in the same design
     for _, other in ipairs(type(layout.parents) == "table" and layout.parents or {}) do
         if other ~= p and tostring(other.group or ""):lower() == "raid" and InUseFrames(layout, other) then
-            if R.RaidWhen(other) == "always" then return "[group] hide; show" end
-            return "[group:raid] hide; show"
+            if R.RaidWhen(other) == "always" then return IN_RAID .. IN_PARTY .. " hide; show" end
+            return IN_RAID .. " hide; show"
         end
     end
     return nil
@@ -1144,11 +1231,11 @@ local function BuildOne(layout, p, index, unit, cell, cellX, cellY, remap, holde
     -- Unit frames are clickable: left-click targets the unit, right-click opens its menu.
     local f
     if unit and p.click ~= false and not castParent and not skin then
-        local ok, btn = pcall(CreateFrame, "Button", nil, holder or root, "SecureUnitButtonTemplate")
-        if ok and btn then
+        local btn = R.UnitButton(nil, holder or root)
+        if btn then
             f = btn
-            f:SetAttribute("type1", "target")
-            f:SetAttribute("type2", "togglemenu")
+            if unit == "player" then R.OwnPing(f) end
+            R.UnitClicks(f)
             -- Release only: SecureUnitButton_OnClick runs its action on EVERY click it gets (it has
             -- no ActionButtonUseKeyDown logic), so "AnyDown" too would target twice and open and
             -- close the menu again. (This is what Blizzard's own unit frames register.)
@@ -1195,6 +1282,10 @@ local function BuildOne(layout, p, index, unit, cell, cellX, cellY, remap, holde
             if not ok then return false, lfOrErr end
             f.FormalizeLayerFrames[#f.FormalizeLayerFrames + 1] = lfOrErr
             if kind == "actionbar" then f.FormalizeHasActionBar = true end
+            if kind == "bar" and S.Parts and S.Parts.Kind(l) == "bar.health" then
+                f.FormalizeHealthLayers = f.FormalizeHealthLayers or {}
+                f.FormalizeHealthLayers[#f.FormalizeHealthLayers + 1] = lfOrErr
+            end
             if kind == "minimap" or kind == "map" then f.FormalizeHasMinimap = true end
             return true
         end

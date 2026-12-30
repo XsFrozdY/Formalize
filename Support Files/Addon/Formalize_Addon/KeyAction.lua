@@ -139,7 +139,7 @@ function K.Native()
                 if k then k:SetAttribute("action", (page - 1) * 12 + i) end
             end
         ]])
-        if RegisterStateDriver then pcall(RegisterStateDriver, h, "page", A.PageDriver()) end
+        A.FollowPage(h)
     end
     if not (SetOverrideBindingClick and ClearOverrideBindings) then return end
     ClearOverrideBindings(host)

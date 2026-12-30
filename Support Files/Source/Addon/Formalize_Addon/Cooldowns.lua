@@ -185,10 +185,19 @@ end
 ---------------------------------------------------------------------------
 -- Spells and their cooldowns
 ---------------------------------------------------------------------------
+-- (the fourth: the game's own duration, when the times are secret and a cooldown other than the global one runs)
 local function SpellCooldown(id)
     if C_Spell and C_Spell.GetSpellCooldown then
         local ok, info = pcall(C_Spell.GetSpellCooldown, id)
-        if ok and type(info) == "table" then return info.startTime, info.duration, info.isEnabled end
+        if ok and type(info) == "table" then
+            local object
+            if (IsSecret(info.startTime) or IsSecret(info.duration)) and C_Spell.GetSpellCooldownDuration
+                and not IsSecret(info.isActive) and not IsSecret(info.isOnGCD) and info.isActive and not info.isOnGCD then
+                local fine, d = pcall(C_Spell.GetSpellCooldownDuration, id)
+                if fine and type(d) ~= "nil" then object = d end
+            end
+            return info.startTime, info.duration, info.isEnabled, object, info.isActive
+        end
         if ok then return nil end
     end
     if GetSpellCooldown then
@@ -240,15 +249,25 @@ function Cd.Collect()
     for _, e in ipairs(Cd.entries) do old[e.id] = e end
     local list = {}
     for id in pairs(Cd.spells) do
-        local start, duration, enabled = SpellCooldown(id)
-        if IsSecret(start) or IsSecret(duration) or IsSecret(enabled) then
-            local e = old[id]   -- keep what was known
-            if e and e.start + e.duration > now then list[#list + 1] = e end
+        local start, duration, enabled, object, active = SpellCooldown(id)
+        if object then
+            -- runs from the game's duration; its usual length only says where in the row it goes
+            local e = old[id]
+            if not e then
+                local ok, base = pcall(GetSpellBaseCooldown or error, id)
+                base = ok and not IsSecret(base) and tonumber(base) or 0
+                e = { id = id, icon = SpellIcon(id), start = now, duration = base > 0 and base / 1000 or 600 }
+            end
+            e.object = object
+            list[#list + 1] = e
+        elseif IsSecret(start) or IsSecret(duration) or IsSecret(enabled) then
+            local e = old[id]   -- keep what was known, unless it is known to be over
+            if e and (IsSecret(active) or active ~= false) and e.start + e.duration > now then list[#list + 1] = e end
         else
             start, duration = tonumber(start) or 0, tonumber(duration) or 0
             if enabled ~= false and enabled ~= 0 and duration > MIN_DURATION and start > 0 and start + duration > now then
                 local e = old[id] or { id = id, icon = SpellIcon(id) }
-                e.start, e.duration = start, duration
+                e.start, e.duration, e.object = start, duration, nil
                 list[#list + 1] = e
             end
         end
@@ -306,6 +325,7 @@ local function MakeSlot(host, size, layout, kit)
         cd:SetPoint("TOPLEFT", icon, "TOPLEFT")
         cd:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT")
         if cd.SetHideCountdownNumbers then pcall(cd.SetHideCountdownNumbers, cd, true) end
+        if cd.HookScript then pcall(cd.HookScript, cd, "OnCooldownDone", function() if b.object then Cd.Refresh() end end) end
         b.cd = cd
     end
     if kit and art then
@@ -348,17 +368,23 @@ local function Draw(host, entries, now)
             s:SetPoint("TOPLEFT", host.frame, "TOPLEFT", (host.x or 0) + off, -(host.y or 0))
         end
         local e = entries[i]
-        if s.id ~= e.id or s.start ~= e.start or s.duration ~= e.duration then
-            s.id, s.start, s.duration = e.id, e.start, e.duration
+        if s.id ~= e.id or s.start ~= e.start or s.duration ~= e.duration or s.object ~= e.object then
+            s.id, s.start, s.duration, s.object = e.id, e.start, e.duration, e.object
             s.icon:SetTexture(e.icon)
-            if s.cd then pcall(s.cd.SetCooldown, s.cd, e.start, e.duration) end
+            -- (a secret time is counted down by the game, in our font)
+            if s.cd and s.cd.SetHideCountdownNumbers then pcall(s.cd.SetHideCountdownNumbers, s.cd, not e.object) end
+            if s.cd and e.object then
+                local ok, fs = pcall(s.cd.GetCountdownFontString, s.cd)
+                if ok and type(fs) == "table" and s.time.GetFont then pcall(function() fs:SetFont(s.time:GetFont()) fs:SetTextColor(s.time:GetTextColor()) end) end
+                pcall(s.cd.SetCooldownFromDurationObject, s.cd, e.object)
+            elseif s.cd then pcall(s.cd.SetCooldown, s.cd, e.start, e.duration) end
         end
-        s.time:SetText(Cd.TimeText(math.max(0, e.start + e.duration - now)))
+        s.time:SetText(e.object and "" or Cd.TimeText(math.max(0, e.start + e.duration - now)))
         s:Show()
     end
     for i = n + 1, #host.slots do
         local s = host.slots[i]
-        s.id = nil
+        s.id, s.object = nil, nil
         s:Hide()
     end
     host.shown = n
@@ -512,13 +538,13 @@ local function Tick()
     if not Cd.active then return end
     local now = Now()
     for _, e in ipairs(Cd.entries) do
-        if e.start + e.duration <= now then Cd.Refresh() return end
+        if not e.object and e.start + e.duration <= now then Cd.Refresh() return end
     end
     local function texts(host)
         for i = 1, host.shown do
             local s, e = host.slots[i], nil
             for _, x in ipairs(Cd.entries) do if x.id == s.id then e = x break end end
-            if e then s.time:SetText(Cd.TimeText(math.max(0, e.start + e.duration - now))) end
+            if e and not e.object then s.time:SetText(Cd.TimeText(math.max(0, e.start + e.duration - now))) end
         end
     end
     for _, host in ipairs(Cd.layers) do if host.shown > 0 then texts(host) end end
@@ -569,7 +595,9 @@ function Cd.Start()
         if tSlow >= 1 then
             tSlow = 0
             Cd.ApplyViewers()
-            if Enabled() ~= (Cd.active == true) then Cd.Refresh() end
+            local secret = false
+            for _, e in ipairs(Cd.entries) do secret = secret or e.object ~= nil end
+            if secret or Enabled() ~= (Cd.active == true) then Cd.Refresh() end
         end
     end)
 end

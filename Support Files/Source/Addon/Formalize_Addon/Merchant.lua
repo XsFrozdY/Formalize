@@ -32,7 +32,8 @@ local function IsSecret(v) return S.Bindings and S.Bindings.IsSecret and S.Bindi
 local function Money(c)
     local D = S.Bags and S.Bags.Data
     if D and D.MoneyString then return D.MoneyString(c) end
-    if GetCoinTextureString then return GetCoinTextureString(c) end
+    local coins = S.Api("GetCoinTextureString")
+    if coins then return coins(c) end
     return tostring(c)
 end
 

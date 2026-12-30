@@ -42,7 +42,11 @@ end
 -- "item:19019:1900:0:..." from a link (the exact copy: enchants and gems included)
 function W.ItemString(link)
     if type(link) ~= "string" then return nil end
-    return link:match("|H(item:[^|]+)|h") or link:match("^(item:[%-%d:]+)$")
+    local s = link:match("|H(item:[^|]+)|h") or link:match("^(item:[%-%d:]+)$")
+    if not s then return nil end
+    -- The ninth and tenth numbers are your own level and specialization, not the item's: they change as you level.
+    local head, tail = s:match("^(item:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:)[^:]*:?[^:]*(.*)$")
+    return head and (head .. ":" .. tail) or s
 end
 
 function W.Save(name, spec)
@@ -72,12 +76,22 @@ function W.FindInBags(itemString)
         end
     end
 end
+-- A free slot in an ordinary bag (a quiver or a herb bag takes no gear).
 function W.FreeSlot()
     for bag = 0, 4 do
-        for slot = 1, NumSlots(bag) do
-            if not LinkAt(bag, slot) then return bag, slot end
+        local _, family = Call(C_().GetContainerNumFreeSlots or GetContainerNumFreeSlots, bag)
+        if bag == 0 or not family or family == 0 then
+            for slot = 1, NumSlots(bag) do
+                if not LinkAt(bag, slot) then return bag, slot end
+            end
         end
     end
+end
+-- The other slot an item is worn in (two rings or trinkets the other way round), or nil.
+local PAIRS = { [11] = 12, [12] = 11, [13] = 14, [14] = 13, [16] = 17, [17] = 16 }
+local function WornIn(slot, itemString)
+    local other = PAIRS[slot]
+    if other and W.ItemString(Call(GetInventoryItemLink, "player", other)) == itemString then return other end
 end
 
 -------------------------------------------------------------------- swapping
@@ -90,6 +104,7 @@ function W.Plan(name)
         local want = p.slots[s]
         if want ~= nil then
             local have = W.ItemString(Call(GetInventoryItemLink, "player", s)) or false
+            if want then want = W.ItemString(want) or want end
             if have ~= want then steps[#steps + 1] = { slot = s, want = want } end
         end
     end
@@ -99,18 +114,22 @@ end
 -- One step: true when done (or impossible), false to try again next tick (item locked).
 function W.Step(st)
     if st.want then
+        if W.ItemString(Call(GetInventoryItemLink, "player", st.slot)) == st.want then return true end
         local bag, slot = W.FindInBags(st.want)
-        if not bag then st.missing = true return true end
-        local pickup = C_().PickupContainerItem or PickupContainerItem
+        local worn = not bag and WornIn(st.slot, st.want)
+        if not bag and not worn then return false end   -- (it may still be on its way into a bag)
         if Call(CursorHasItem) then Call(ClearCursor) end
-        Call(pickup, bag, slot)
+        if bag then Call(C_().PickupContainerItem or PickupContainerItem, bag, slot) else Call(PickupInventoryItem, worn) end
+        if not Call(CursorHasItem) then return false end   -- locked: once more
         Call(EquipCursorItem, st.slot)
         if Call(CursorHasItem) then Call(ClearCursor) return false end
         return true
     else
         local bag, slot = W.FreeSlot()
+        if not Call(GetInventoryItemLink, "player", st.slot) then return true end
         if not bag then st.nospace = true return true end
         Call(PickupInventoryItem, st.slot)
+        if not Call(CursorHasItem) then return false end
         local put = C_().PickupContainerItem or PickupContainerItem
         Call(put, bag, slot)
         if Call(CursorHasItem) then Call(ClearCursor) return false end
@@ -137,16 +156,26 @@ end
 function W.Run()
     local q = W.queue
     if not q or InCombat() then return end
+    -- nothing can be put on while you are dead or casting (a cast's name can be hidden: only whether there is one counts)
+    if Call(UnitIsDeadOrGhost, "player") == true or type((Call(UnitCastingInfo, "player"))) ~= "nil" then return end
     local st = q.steps[q.i]
     if not st then
         W.queue = nil
-        local note = #q.missing > 0 and (" (not in your bags: " .. #q.missing .. ")") or ""
-        S.Print("Now wearing " .. q.name .. note .. ".")
+        local gone, left = 0, 0
+        for _, s in ipairs(W.Plan(q.name) or {}) do
+            if s.want and not W.FindInBags(s.want) then gone = gone + 1 else left = left + 1 end
+        end
+        if gone + left == 0 then S.Print("Now wearing " .. q.name .. ".")
+        else
+            S.Print(q.name .. " is not complete." .. (gone > 0 and (" Not in your bags: " .. gone .. ".") or "")
+                .. (left > 0 and (" Could not be changed: " .. left .. (q.nospace and " (your bags are full)." or ".")) or ""))
+        end
         W.lastDone = q
         return
     end
     if W.Step(st) or q.tries >= 10 then
-        if st.missing or st.nospace then q.missing[#q.missing + 1] = st.slot end
+        if q.tries >= 10 or st.nospace then q.missing[#q.missing + 1] = st.slot end
+        if st.nospace then q.nospace = true end
         q.i, q.tries = q.i + 1, 0
     else
         q.tries = q.tries + 1
@@ -155,10 +184,12 @@ end
 
 -- dual spec: the profile linked to the talent set now active
 function W.ActiveSpec()
-    return tonumber(Call(GetActiveTalentGroup) or Call(GetActiveSpecGroup) or 1) or 1
+    return tonumber(Call(GetActiveTalentGroup) or Call(S.Api("GetActiveSpecGroup")) or 1) or 1
 end
 function W.OnSpecChanged()
     local spec = W.ActiveSpec()
+    if W.lastSpec == spec then return end   -- (the same events come with every talent you learn)
+    W.lastSpec = spec
     for _, name in ipairs(W.Names()) do
         if W.Profiles()[name].spec == spec then return W.Wear(name), name end
     end
@@ -222,9 +253,12 @@ function W.Open()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_REGEN_DISABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+local SPEC_EVENTS = { ACTIVE_TALENT_GROUP_CHANGED = true, ACTIVE_COMBAT_CONFIG_CHANGED = true, PLAYER_TALENT_UPDATE = true }
+for e in pairs(SPEC_EVENTS) do pcall(ev.RegisterEvent, ev, e) end
+pcall(ev.RegisterEvent, ev, "PLAYER_ENTERING_WORLD")
 ev:SetScript("OnEvent", function(_, e)
-    if e == "ACTIVE_TALENT_GROUP_CHANGED" then pcall(W.OnSpecChanged) end
+    if e == "PLAYER_ENTERING_WORLD" then W.lastSpec = W.lastSpec or W.ActiveSpec()   -- (logging in is no change)
+    elseif SPEC_EVENTS[e] and W.lastSpec then pcall(W.OnSpecChanged) end
 end)
 local acc = 0
 ev:SetScript("OnUpdate", function(_, dt)

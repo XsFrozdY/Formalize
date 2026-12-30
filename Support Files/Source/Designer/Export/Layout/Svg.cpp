@@ -574,9 +574,9 @@ bool LargestRect(const std::vector<bool>& cells, int w, int h, int out[4]) {
     return best > 0;
 }
 
-std::string MaskTga(const OutLayer& l) {
+std::string MaskTga(const OutLayer& l, int size) {
     FZ_TRACE();
-    const int n = 64, ss = 4;
+    const int n = size, ss = size > 64 ? 2 : 4;
     std::vector<bool> fine = InsideMask(l, n * ss, n * ss, 0);
     std::string out(18, '\0');
     out[2] = 2;                                   // uncompressed true colour

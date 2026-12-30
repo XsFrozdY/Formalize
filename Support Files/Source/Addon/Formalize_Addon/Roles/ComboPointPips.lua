@@ -1,7 +1,7 @@
 -- Formalize: combo point pips (a role; see Extras.lua).
 local S = Formalize
 local X = S.Extras
-local Call, Num = X.Call, X.Num
+local Num = X.Num
 
 -- The design's shape becomes the row of pips: lit ones full, the rest faint.
 X.Define("combopips", {
@@ -20,16 +20,22 @@ X.Define("combopips", {
         end
     end,
     busy = function(e)
-        local have = Call(GetComboPoints, "player", "target")
-        if have == nil then have = Call(UnitPower, "player", (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4) end
+        local have = S.Bindings.ComboPoints()
         if S.Bindings.IsSecret(have) then return true end
         return (Num(have) or 0) > 0
     end,
     preview = function(e) for i, p in ipairs(e.pips) do p:SetAlpha(i <= 3 and 1 or 0.25) end end,
-    events = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "PLAYER_TARGET_CHANGED", "UNIT_COMBO_POINTS" },
+    events = S.Bindings.COMBO_EVENTS,
     update = function(e)
-        local have = Num(Call(GetComboPoints, "player", "target"))
-        if not have then have = Num(Call(UnitPower, "player", (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4)) or 0 end
+        local have = S.Bindings.ComboPoints()
+        if S.Bindings.IsSecret(have) then   -- (kept secret: the game lights each pip)
+            for i, p in ipairs(e.pips) do
+                local a = S.Bindings.ComboAlpha(i, #e.pips, 1, 0.25)
+                if type(a) ~= "nil" then pcall(p.SetAlpha, p, a) end
+            end
+            return
+        end
+        have = Num(have) or 0
         for i, p in ipairs(e.pips) do p:SetAlpha(i <= have and 1 or 0.25) end
     end,
 })

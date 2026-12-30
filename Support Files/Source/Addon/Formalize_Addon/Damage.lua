@@ -36,7 +36,7 @@ WORDS.enGB, WORDS.esMX = WORDS.enUS, WORDS.esES
 local BLEEDS = { 772, 703, 1943, 1079, 1822, 9007, 12162, 12721 }
 
 local function Plain(v)
-    if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
+    if (issecretvalue and issecretvalue(v)) or v == nil then return nil end
     return v
 end
 local function Has(text, list)
@@ -78,9 +78,10 @@ local function Words(unit, d, helpful)
     end
 end
 local function Bleeds(name)
-    if not name or not GetSpellInfo then return false end
+    local info = S.Api("GetSpellInfo")
+    if not name or not info then return false end
     for _, id in ipairs(BLEEDS) do
-        local ok, n = pcall(GetSpellInfo, id)
+        local ok, n = pcall(info, id)
         if ok and n and n == name then return true end
     end
     return false
@@ -138,12 +139,19 @@ function D.Restores(unit)
         restores = {}
         for _, id in ipairs(RESTORES) do
             restores[id] = true
-            local ok, n = pcall(GetSpellInfo or function() end, id)
+            local ok, n = pcall(S.Api("GetSpellInfo") or function() end, id)
             if ok and type(n) == "string" then restores[n] = true end
         end
     end
     for i = 1, 40 do
         local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        if not ok and C_UnitAuras.GetUnitAuraBySpellID then   -- (a dungeon or raid fight: the list is closed, single ones still answer)
+            for _, id in ipairs(RESTORES) do
+                local okS, one = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, id)
+                if okS and type(one) == "table" then return true end
+            end
+            return false
+        end
         if not ok or type(d) ~= "table" then return false end
         local name, id = Plain(d.name), Plain(d.spellId)
         if (id and restores[id]) or (name and restores[name]) then return true end

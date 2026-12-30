@@ -134,6 +134,15 @@ function D.Pickup(bag, slot)
     return (Call(fn, bag, slot))
 end
 
+-- Bought a moment ago and still returnable: never sold for its sell price behind the owner's back.
+function D.Refundable(bag, slot)
+    local fn = (CC() and CC().GetContainerItemPurchaseInfo) or _G.GetContainerItemPurchaseInfo
+    if not fn then return false end
+    local ok, a, _, _, _, r = pcall(fn, bag, slot, false)
+    local left = ok and (type(a) == "table" and a.refundSeconds or r) or nil
+    return type(left) == "number" and left > 0
+end
+
 function D.Use(bag, slot)
     local fn = (CC() and CC().UseContainerItem) or _G.UseContainerItem
     return (Call(fn, bag, slot))
@@ -242,9 +251,16 @@ end
 -- Containers
 ---------------------------------------------------------------------------
 D.BACKPACK = _G.BACKPACK_CONTAINER or Enum("Backpack", 0)
-D.BANK = _G.BANK_CONTAINER or Enum("Bank", -1)
-D.KEYRING = _G.KEYRING_CONTAINER or Enum("Keyring", -2)
-D.REAGENTBANK = _G.REAGENTBANK_CONTAINER or Enum("Reagentbank", -3)
+-- With bank tabs (WoW Forever among them) the old numbers of the bank and the reagent bank belong to something
+-- else (the keyring, the shelf the bank's own bags sit on), so there they only count when the game still names them.
+local TABS = Enum("CharacterBankTab_1", nil) ~= nil
+local function OldBank(global, name, number)
+    if not TABS then return _G[global] or Enum(name, number) end
+    return Enum(name, -99)
+end
+D.BANK = OldBank("BANK_CONTAINER", "Bank", -1)
+D.KEYRING = Enum("Keyring", nil) or _G.KEYRING_CONTAINER or -2
+D.REAGENTBANK = OldBank("REAGENTBANK_CONTAINER", "Reagentbank", -3)
 
 function D.NumBagSlots() return tonumber(_G.NUM_BAG_SLOTS) or 4 end
 
@@ -260,16 +276,21 @@ function D.InventoryBags()
     return list
 end
 
--- the bank itself and the bank bags (and the character bank tabs of newer clients)
+-- the bank's tabs (WoW Forever: up to nine, the bank itself and the bags put in it), or on older clients the bank
+-- itself and its bags; never both, their numbers overlap
 function D.BankBags()
+    if TABS then
+        local tabs = {}
+        for i = 1, 9 do
+            local tab = Enum("CharacterBankTab_" .. i, nil)
+            if tab then tabs[#tabs + 1] = tab end
+        end
+        return tabs
+    end
     local list = { D.BANK }
     local first = Enum("BankBag_1", D.NumBagSlots() + (tonumber(_G.NUM_REAGENTBAG_SLOTS) or 0) + 1)
     local n = tonumber(_G.NUM_BANKBAGSLOTS) or 7
     for i = 0, n - 1 do list[#list + 1] = first + i end
-    for i = 1, 6 do
-        local tab = Enum("CharacterBankTab_" .. i, nil)
-        if tab then list[#list + 1] = tab end
-    end
     return list
 end
 

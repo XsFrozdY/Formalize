@@ -1,6 +1,7 @@
 -- Formalize: quest item helper (checklist 4.23). Native: works without any design.
 -- For the quest you follow (the focused one, else the first tracked quest with a usable item):
---   * one big button: a press targets the nearest mob the quest needs (/targetexact by the
+--   * a button beside that quest in the quest list (Kinds\QuestList.lua gives it its place; without a list of ours,
+--     beside the quest in the game's own list; nowhere else on the screen): a press targets the nearest mob the quest needs (/targetexact by the
 --     objective's name) and uses the quest item on it; the player always presses (WoW requires
 --     it). The button's macro is set out of combat only.
 --   * a skull on the quest mob you target (when you may mark: solo, leader or assistant)
@@ -42,7 +43,7 @@ function H.Pick()
                 for _, o in ipairs(q.objectives or {}) do
                     if not o.done and type(o.name) == "string" and o.name ~= "" then mob = o.name:gsub("%s+slain$", "") break end
                 end
-                local entry = { id = q.id, index = q.index, title = q.title, item = { link = link, icon = icon }, mob = mob }
+                local entry = { quest = q, id = q.id, index = q.index, title = q.title, item = { link = link, icon = icon }, mob = mob }
                 if focus and (q.id == focus or q.title == focus) then return entry end
                 best = best or entry
             end
@@ -65,14 +66,22 @@ end
 -------------------------------------------------------------------- the button
 local ok, btn = pcall(CreateFrame, "Button", "FormalizeQuestHelper", UIParent, "SecureActionButtonTemplate")
 if not ok or not btn then btn = CreateFrame("Button", "FormalizeQuestHelper", UIParent) end
-btn:SetSize(44, 44)
-btn:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 260)
+btn:SetSize(22, 22)
+btn:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", 0, 0)
 if btn.RegisterForClicks then btn:RegisterForClicks("AnyUp", "AnyDown") end
 btn:SetAttribute("type", "macro")
 btn.icon = btn:CreateTexture(nil, "ARTWORK")
 btn.icon:SetAllPoints(btn)
-btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-btn.label:SetPoint("TOP", btn, "BOTTOM", 0, -2)
+if S.Widgets and S.Widgets.ItemExtras then S.Widgets.ItemExtras(btn) end
+btn:SetScript("OnEnter", function(self)
+    local e = H.entry
+    if not GameTooltip or not e then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    pcall(GameTooltip.SetHyperlink, GameTooltip, e.item.link)
+    if e.mob then GameTooltip:AddLine("Used on: " .. e.mob, 1, 0.82, 0) end
+    GameTooltip:Show()
+end)
+btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 btn:Hide()
 btn.FormalizeClickBind = "CLICK FormalizeQuestHelper:LeftButton"
 if S.KeyBind then table.insert(S.KeyBind.extra, btn) end
@@ -80,15 +89,62 @@ H.button = btn
 
 -------------------------------------------------------------------- the arrow
 local arrow = CreateFrame("Frame", nil, UIParent)
-arrow:SetSize(48, 48)
-arrow:SetPoint("BOTTOM", btn, "TOP", 0, 18)
+arrow:SetSize(20, 20)
+arrow:SetPoint("RIGHT", btn, "LEFT", -2, 0)
 arrow.tex = arrow:CreateTexture(nil, "ARTWORK")
 arrow.tex:SetAllPoints(arrow)
 arrow.tex:SetTexture("Interface\\Minimap\\MinimapArrow")
 arrow.dist = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-arrow.dist:SetPoint("TOP", arrow, "BOTTOM", 0, 0)
+arrow.dist:SetPoint("RIGHT", arrow, "LEFT", -2, 0)
 arrow:Hide()
 H.arrow = arrow
+
+-- Is this the quest the button is for?
+function H.Is(q)
+    local e = H.entry
+    if not e or not q or not H.Macro(e) then return false end
+    if e.id and q.id then return e.id == q.id end
+    return e.title ~= nil and e.title == q.title
+end
+-- Its place: x, y of its right middle, from the bottom left of the screen (nil: its quest is nowhere to be seen).
+-- Not in combat: it is a button of the game's protected kind.
+function H.PlaceAt(x, y)
+    if InCombat() then return false end
+    H.x, H.y = x, y
+    if not x or not H.entry then btn:Hide() arrow:Hide() return false end
+    btn:ClearAllPoints()
+    btn:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", x, y)
+    btn:Show()
+    return true
+end
+-- Beside its quest in the game's list, when that is the one shown.
+local function InGameList(entry)
+    if S.Widgets and S.Widgets.TrackerMuted and S.Widgets.TrackerMuted() then return nil end   -- (there, but not to be seen)
+    for _, n in ipairs({ "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }) do
+        local t = rawget(_G, n)
+        if type(t) == "table" and t.GetExistingBlock and entry.id then
+            local block = Call(t.GetExistingBlock, t, entry.id)
+            if type(block) == "table" and Call(block.IsVisible, block) then
+                local left, top = Call(block.GetLeft, block), Call(block.GetTop, block)
+                if tonumber(left) and tonumber(top) then
+                    local k = (block:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+                    return left * k - 26, top * k - 11
+                end
+            end
+        end
+    end
+end
+-- The lists again, or the game's: whoever shows the quest.
+function H.Place()
+    if InCombat() then return end
+    local W = S.Widgets
+    local state = W and W.questState
+    if state and state.lf and state.lf:IsVisible() then
+        W.LayoutQuestItems(state)
+        return
+    end
+    if H.entry then H.PlaceAt(InGameList(H.entry)) else H.PlaceAt(nil) end
+end
 
 -- The point to head for: mapID, x, y (0-1) or nil.
 function H.Waypoint(entry)
@@ -98,7 +154,7 @@ function H.Waypoint(entry)
     end
     if entry and entry.id and QuestPOIGetIconInfo then
         local _, x, y = Call(QuestPOIGetIconInfo, entry.id)
-        local mapID = C_Map and Call(C_Map.GetBestMapForUnit, "player")
+        local mapID = S.PlayerMap()
         if x and mapID then return mapID, x, y end
     end
     if C_Map and C_Map.GetUserWaypoint then
@@ -125,8 +181,9 @@ function H.Bearing(px, py, tx, ty, facing, mapID)
 end
 
 function H.UpdateArrow(entry)
+    if not H.x then arrow:Hide() return nil end   -- (it stands beside the button)
     local mapID, tx, ty = H.Waypoint(entry)
-    local here = C_Map and Call(C_Map.GetBestMapForUnit, "player")
+    local here = S.PlayerMap()
     if not mapID or mapID ~= here then arrow:Hide() H.turn = nil return nil end
     local pos = Call(C_Map.GetPlayerMapPosition, here, "player")
     if type(pos) ~= "table" then arrow:Hide() return nil end
@@ -144,24 +201,22 @@ end
 -------------------------------------------------------------------- updating
 function H.Update()
     if Get("quests.helper", true) == false then
-        if not InCombat() then btn:Hide() end
-        arrow:Hide()
         H.entry = nil
+        H.Place()
+        arrow:Hide()
         return nil
     end
     local entry = H.Pick()
+    H.entry = entry
+    if entry and S.Widgets and S.Widgets.ItemState then S.Widgets.ItemState(btn, entry.quest) end
     if not InCombat() then
         local macro = H.Macro(entry)
         btn:SetAttribute("macrotext", macro)
         if entry and macro then
             btn.icon:SetTexture(entry.item.icon)
-            btn.label:SetText(entry.mob or entry.title or "")
-            btn:Show()
-        else
-            btn:Hide()
         end
+        H.Place()
     end
-    H.entry = entry
     if entry then pcall(H.UpdateArrow, entry) else arrow:Hide() end
     return entry
 end

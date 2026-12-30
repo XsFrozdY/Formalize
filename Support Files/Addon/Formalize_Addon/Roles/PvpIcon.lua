@@ -27,11 +27,11 @@ X.Define("pvpicon", {
     update = function(e)
         local u = UnitOf(e)
         local key
-        if Call(UnitExists, u) then
-            if Call(UnitIsPVPFreeForAll, u) then key = "FFA"
-            elseif Call(UnitIsPVP, u) then
+        if X.Is(UnitExists, u) then
+            if X.Is(UnitIsPVPFreeForAll, u) then key = "FFA"
+            elseif X.Is(UnitIsPVP, u) then
                 local f = Call(UnitFactionGroup, u)
-                if PVP_TEX[f or ""] then key = f end
+                if not S.Bindings.IsSecret(f) and PVP_TEX[f or ""] then key = f end
             end
         end
         if key then ShowPvp(e, key) end

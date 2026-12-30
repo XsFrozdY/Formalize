@@ -35,7 +35,7 @@ local function ClipBar(host, layout, file, x, y, w, h, dir, level, minValue)
     local tex = bar:GetStatusBarTexture()
     local clip = CreateFrame("Frame", nil, bar)
     clip:SetFrameLevel(level + 1)
-    clip:SetClipsChildren(true)
+    R.Reveal.Clip(clip)
     clip:SetAllPoints(tex)
     clip.FormalizeQ = q
     local art = MakeVector(clip, layout, file, "ARTWORK")
@@ -64,6 +64,7 @@ local function FadeBar(host, layout, file, x, y, w, h, level)
     bar:SetPoint("TOPLEFT", host, "TOPLEFT", x, -y)
     bar:SetSize(math.max(1, w), math.max(1, h))
     bar.SetValue = bar.SetAlpha
+    bar.FormalizeFade = true
     bar.SetReverseFill = function() end
     bar:SetAlpha(0)
     local clip = CreateFrame("Frame", nil, bar)
@@ -230,6 +231,16 @@ local function BuildSlicedBar(lf, layout, l, w, h)
     widget.lag = l.lag and Set(sl.lag, base + 7) or nil
     widget.spark = l.spark and MakeSpark(lf, base + 10) or nil
     widget.lastEdge, widget.dw, widget.dh = type(sl.last) == "table" and sl.last or nil, w, h
+    -- which way each slice that fades runs (BarChain.lua cuts it there)
+    for _, set in ipairs({ widget.heal or {}, widget.absorb or {} }) do
+        for i, s in ipairs(set) do
+            local a, b = s.edge, set[i + 1] and set[i + 1].edge or widget.lastEdge
+            if a and b and a[4] and b[4] then
+                local dx, dy = (b[1] + b[3] - a[1] - a[3]) * w, (b[2] + b[4] - a[2] - a[4]) * h
+                s.run = R.TurnDir(lf.FormalizeQ, math.abs(dx) >= math.abs(dy) and (dx < 0 and "LEFT" or "RIGHT") or (dy < 0 and "UP" or "DOWN"))
+            end
+        end
+    end
     if widget.spark and widget.lastEdge then LineSpark(widget.spark) end
     -- used when values are secret and the client has no curves
     local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)

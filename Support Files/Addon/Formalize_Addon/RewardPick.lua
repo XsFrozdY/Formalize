@@ -45,13 +45,22 @@ local TWO_HAND = { WARRIOR = { [1] = true }, PALADIN = { [3] = true }, DEATHKNIG
 local ARMOR = { WARRIOR = { 4, 3 }, PALADIN = { 4, 3 }, DEATHKNIGHT = { 4 }, HUNTER = { 3, 2 }, SHAMAN = { 3, 2 }, EVOKER = { 3 },
     ROGUE = { 2 }, DRUID = { 2 }, MONK = { 2 }, DEMONHUNTER = { 2 }, PRIEST = { 1 }, MAGE = { 1 }, WARLOCK = { 1 } }
 
+-- Classic rules: talent trees, mail and plate from level 40, arrows and bullets. WoW Forever has them too.
+local function Classic() return S.Forever() or not (S.Api("GetSpecialization") and S.Api("GetSpecializationInfo")) end
+
 function R.Build()
     local _, class = Call(UnitClass, "player")
     class = class or "WARRIOR"
     local tab, role = 1, nil
-    if GetSpecialization and GetSpecializationInfo then
-        tab = Call(GetSpecialization) or 1
-        local _, _, _, _, srole, primary = Call(GetSpecializationInfo, tab)
+    local trees = S.TalentTrees()
+    if trees then
+        local best = -1
+        for t, tree in ipairs(trees) do
+            if tree.spent > best then best, tab = tree.spent, t end
+        end
+    elseif not Classic() then
+        tab = Call(S.Api("GetSpecialization")) or 1
+        local _, _, _, _, srole, primary = Call(S.Api("GetSpecializationInfo"), tab)
         if srole == "TANK" then role = primary == 2 and "agitank" or "strtank"
         elseif srole == "HEALER" then role = "healer"
         elseif primary == 4 then role = "caster"
@@ -169,14 +178,14 @@ function R.Judge(link, build)
         local best = ARMOR[build.class] or { 1 }
         local lvl = tonumber(Call(UnitLevel, "player")) or 60
         local wears = best[1]
-        if best[2] and lvl < 40 and not (GetSpecialization) then wears = best[2] end
+        if best[2] and lvl < 40 and Classic() then wears = best[2] end
         if subID < wears then score = score * 0.5 end
     end
     if classID == 2 then
         if build.twoHand and (equipLoc == "INVTYPE_WEAPON" or equipLoc == "INVTYPE_WEAPONMAINHAND" or equipLoc == "INVTYPE_WEAPONOFFHAND") then score = score * 0.3 end
         if not build.twoHand and equipLoc == "INVTYPE_2HWEAPON" and (build.role == "strdps" or build.role == "agidps") and build.class ~= "HUNTER" then score = score * 0.6 end
         -- hunters and ammo (bows / crossbows use arrows from a quiver; guns use bullets from a pouch)
-        if build.class == "HUNTER" and (subID == 2 or subID == 18 or subID == 3) and not GetSpecialization then
+        if build.class == "HUNTER" and (subID == 2 or subID == 18 or subID == 3) and Classic() then
             local quiver, pouch = R.AmmoBags()
             local needsQuiver = subID ~= 3
             if needsQuiver and pouch and not quiver then

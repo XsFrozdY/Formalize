@@ -121,12 +121,21 @@ function M.Next()
     for i, m in ipairs(M.MODES) do if m.value == C.Get("map.explore") then at = i end end
     C.Set("map.explore", M.MODES[at % #M.MODES + 1].value)
 end
+-- In the middle at the bottom: the corners belong to others (CoordsForever writes in both, OpenMap has its menu, its places
+-- and its coordinates along the bottom edge). With one of them there it stands a line higher.
+function M.Place(host)
+    host = host or WorldMapFrame.ScrollContainer or WorldMapFrame
+    local up = S.Nav and S.Nav.OthersThere and S.Nav.OthersThere()
+    M.up = up and 44 or 8
+    button:ClearAllPoints()
+    button:SetPoint("BOTTOM", host, "BOTTOM", 0, M.up)
+end
 local function MakeButton()
     if button or type(WorldMapFrame) ~= "table" then return end
     local host = WorldMapFrame.ScrollContainer or WorldMapFrame
     local kit = S.Style and S.Style.Active and S.Style.Active() or nil
     button = S.Tabs.Button(WorldMapFrame, Label(), 190, 22, kit)
-    button:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 8, 8)
+    M.Place(host)
     button:SetFrameLevel((host:GetFrameLevel() or 1) + 200)
     button:SetScript("OnClick", M.Next)
     M.button = button
@@ -154,7 +163,7 @@ ev:SetScript("OnEvent", function(_, e, name)
     if e == "PLAYER_LOGIN" or name == "Blizzard_WorldMap" then
         if type(WorldMapFrame) == "table" and WorldMapFrame.HookScript and not shown then
             shown = true
-            WorldMapFrame:HookScript("OnShow", function() pcall(M.Hook) end)
+            WorldMapFrame:HookScript("OnShow", function() pcall(M.Hook) if button then pcall(M.Place) end end)
         end
         pcall(M.Hook)
     end

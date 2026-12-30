@@ -4,7 +4,7 @@ local X = S.Extras
 local Call, Num = X.Call, X.Num
 
 X.Define("fps", {
-    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") end,
+    build = function(e) e.text = X.Text(e, 12); e.text:SetPoint("CENTER") e.mark = X.Mark(e.lf, e.text, "info_fps", e.w, e.h) end,
     preview = function(e) e.text:SetText("60 fps") end,
     poll = "slow",
     update = function(e)

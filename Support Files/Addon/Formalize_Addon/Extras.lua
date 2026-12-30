@@ -22,6 +22,14 @@ function X.Call(fn, ...)
 end
 local Call = X.Call
 
+-- Yes or no of a game function: only a value we may read and that says yes is a yes. (Testing a value the game keeps
+-- secret is an error, and one error would switch the whole role off.)
+function X.Is(fn, ...)
+    local v = Call(fn, ...)
+    if S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) then return false end
+    return v ~= nil and v ~= false and v ~= 0
+end
+
 -- A number the client let us read (not a secret value), else nil.
 function X.Num(v)
     if S.Bindings and S.Bindings.IsSecret and S.Bindings.IsSecret(v) then return nil end
@@ -37,6 +45,25 @@ function X.Text(e, size, justify)
     fs:SetTextColor(r, g, b, a)
     fs:SetJustifyH(justify or "CENTER")
     return fs
+end
+
+-- A small picture in front of a number (Media\Icons): which one it is can be seen without pointing at it. The two stand
+-- in the middle together. In a box too small for both only the number is shown.
+function X.Mark(lf, text, name, w, h)
+    if not (S.Style and S.Style.Icon) or w < 44 or h < 10 then return nil end
+    local size = math.min(16, h - 4)
+    local t = lf:CreateTexture(nil, "ARTWORK")
+    t:SetSize(size, size)
+    t:SetPoint("LEFT", lf, "LEFT", 4, 0)
+    if text then
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", lf, "LEFT", size + 5, 0)
+        text:SetPoint("RIGHT", lf, "RIGHT", -2, 0)
+        text:SetJustifyH("CENTER")
+        if text.SetWordWrap then text:SetWordWrap(false) end
+    end
+    S.Style.Icon(t, name)
+    return t
 end
 
 -- Rows of text filling the role's box from the top (lists: threat, cooldowns, lockouts...).
@@ -205,17 +232,20 @@ function X.Fit(lf, w, h, keep)
         local x, y, qw, qh = tonumber(d.x) or 0, tonumber(d.y) or 0, tonumber(d.w) or 0, tonumber(d.h) or 0
         local shape = tostring(d.kind or "shape"):lower() == "shape"
         local px, py = x + ox, -y + oy
+        local fw, fh = qw, qh
         if q == lf then
-            if not keep then q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh)) end
+            if not keep then fw, fh = math.max(1, qw + dw), math.max(1, qh + dh) q:SetSize(fw, fh) end
         elseif shape and x <= lx + 1 and x + qw >= lx + lw - 1 and y <= ly + 1 and y + qh >= ly + lh - 1 then
-            q:SetSize(math.max(1, qw + dw), math.max(1, qh + dh))
+            fw, fh = math.max(1, qw + dw), math.max(1, qh + dh)
+            q:SetSize(fw, fh)
         else
-            if shape and qw > lw * 0.6 then q:SetWidth(math.max(1, qw + dw)) end     -- (a line across it)
+            if shape and qw > lw * 0.6 then fw = math.max(1, qw + dw) q:SetWidth(fw) end     -- (a line across it)
             if x >= lx + lw - 1 then px = px + dw end
             if y >= ly + lh - 1 then py = py - dh end
         end
         q:ClearAllPoints()
         q:SetPoint("TOPLEFT", f, "TOPLEFT", px, py)
+        if S.Anim and S.Anim.Rebox then S.Anim.Rebox(q, px, -py, fw, fh) end   -- (what moves by itself moves from here)
         if shape and not rest then
             q.FormalizeEmpty = none or nil
             S.Render.LayerAlpha(q)

@@ -1,10 +1,10 @@
--- Formalize: native swing timer and totem timers (checklist 4.22). A design shows them with its own
--- bars (sources swing.melee / swing.ranged, totem.time) or a Totem bar element (kind "totems");
+-- Formalize: native swing timer, totem timers and a druid's mana (checklist 4.22). A design shows them with its own
+-- bars (sources swing.melee / swing.ranged, totem.time, power.mana) or a Totem bar element (kind "totems");
 -- without those, these small bars are shown instead.
 --   swing.native   (bool, def true)  melee swing and Auto Shot / Shoot, while you attack
 --   totem.native   (bool, def true)  one row per active totem with its time left
--- The melee swing comes from the combat log, which some clients refuse to addons: there only the
--- ranged bar runs. Nothing here is protected, so it works in combat.
+--   mana.native    (bool, def true)  a druid's mana while a form runs on rage or energy
+-- The swings come from the game's own swing event, or the combat log on clients without one. Nothing here is protected, so it works in combat.
 local S = Formalize
 local N = {}
 S.NativeBars = N
@@ -12,6 +12,7 @@ local C = S.Config
 
 if C then
     C.Define("swing.native", { kind = "bool", default = true, label = "Swing timer bar when the design has none", section = "general", combat = true })
+    C.Define("mana.native", { kind = "bool", default = true, label = "Mana bar in bear and cat form when the design has none", section = "general", combat = true })
     C.Define("totem.native", { kind = "bool", default = true, label = "Totem timers when the design has none", section = "general", combat = true })
 end
 
@@ -69,6 +70,9 @@ host:SetFrameStrata("MEDIUM")
 local swingBars = { melee = MakeBar(host, 0.85, 0.85, 0.85), ranged = MakeBar(host, 0.4, 0.8, 1) }
 swingBars.melee.label:SetText("Swing")
 swingBars.ranged.label:SetText("Shot")
+local manaBar = MakeBar(host, 0.25, 0.45, 1)
+manaBar.label:SetText(type(MANA) == "string" and MANA or "Mana")
+N.manaBar = manaBar
 local totemBars = {}
 for i = 1, 4 do totemBars[i] = MakeBar(host, 0.35, 0.75, 1) end
 N.swingBars, N.totemBars = swingBars, totemBars
@@ -84,6 +88,26 @@ end
 
 local SWING = { ["swing.melee"] = true, ["swing.ranged"] = true }
 local TOTEM = { ["totem.time"] = true }
+local MANABAR = { ["power.mana"] = true }
+
+-- A totem whose times the game keeps secret: the game runs the bar itself.
+local function RunClock(bar, clock)
+    local t = bar.clock
+    if not clock then if t then t:Hide() end return end
+    if not t then
+        t = CreateFrame("StatusBar", nil, bar)
+        t:SetAllPoints(bar)
+        t:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        t:SetStatusBarColor(0.35, 0.75, 1, 1)
+        bar.clock = t
+    end
+    local E = type(Enum) == "table" and Enum or {}
+    if t.SetTimerDuration then
+        pcall(t.SetTimerDuration, t, clock, E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate,
+            E.StatusBarTimerDirection and E.StatusBarTimerDirection.RemainingTime)
+    end
+    t:Show()
+end
 
 function N.Update()
     local y = 0
@@ -93,15 +117,27 @@ function N.Update()
         y = y + 15
         bar:Show()
     end
+    local shown = {}
+    -- mana
+    local B = S.Bindings
+    if On("mana.native") and B.ManaAside() and not N.DesignHas(MANABAR) then
+        local c, m = B.BAR_GLOBAL["power.mana"].fn()
+        manaBar:SetMinMaxValues(0, m)
+        manaBar:SetValue(c)
+        manaBar.time:SetText(B.Short(c))
+        place(manaBar)
+        shown.mana = true
+    else
+        manaBar:Hide()
+    end
     -- swing
     local sw = S.Bindings and S.Bindings.Swing
     local swingOn = On("swing.native") and sw and not N.DesignHas(SWING)
-    local shown = {}
     if swingOn then
-        local c, m = SwingOf(sw.melee, (Call(UnitAttackSpeed, "player")))
+        local c, m = SwingOf(sw.melee, sw.meleeSpeed or (Call(UnitAttackSpeed, "player")))
         if c then swingBars.melee:SetMinMaxValues(0, m); swingBars.melee:SetValue(c)
             swingBars.melee.time:SetText(("%.1f"):format(m - c)); place(swingBars.melee); shown.melee = true end
-        c, m = SwingOf(sw.ranged, (Call(UnitRangedDamage, "player")))
+        c, m = SwingOf(sw.ranged, sw.rangedSpeed or (Call(UnitRangedDamage, "player")))
         if c then swingBars.ranged:SetMinMaxValues(0, m); swingBars.ranged:SetValue(c)
             swingBars.ranged.time:SetText(("%.1f"):format(m - c)); place(swingBars.ranged); shown.ranged = true end
     end
@@ -112,10 +148,18 @@ function N.Update()
     local count = 0
     for i = 1, 4 do
         local bar = totemBars[i]
-        local have, name, start, dur = Call(GetTotemInfo, i)
-        start, dur = Num(start), Num(dur)
-        local left = (totemOn and have and start and dur and dur > 0) and (start + dur - Now()) or 0
-        if left > 0 then
+        local left, dur, name, _, have, clock
+        if totemOn then left, dur, name, _, have, clock = B.Totem(i) end
+        RunClock(bar, clock)
+        B.ClockText(bar.time, clock)
+        if clock then
+            bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+            bar.label:SetText(name)
+            place(bar)
+            if bar.SetAlphaFromBoolean then bar:SetAlphaFromBoolean(have, 1, 0) end
+            count = count + 1
+        elseif left then
+            bar:SetAlpha(1)
             bar:SetMinMaxValues(0, dur); bar:SetValue(left)
             if type(name) == "string" and not (S.Bindings.IsSecret and S.Bindings.IsSecret(name)) then bar.label:SetText(name) else bar.label:SetText("Totem " .. i) end
             bar.time:SetText(S.Extras and S.Extras.Clock and S.Extras.Clock(left) or tostring(math.floor(left)))
@@ -125,7 +169,7 @@ function N.Update()
             bar:Hide()
         end
     end
-    N.shown = { melee = shown.melee or false, ranged = shown.ranged or false, totems = count }
+    N.shown = { mana = shown.mana or false, melee = shown.melee or false, ranged = shown.ranged or false, totems = count }
 end
 
 local acc = 0

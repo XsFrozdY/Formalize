@@ -54,10 +54,10 @@ function A.RecordProfessions()
                 if name then profs[#profs + 1] = { name = name, rank = tonumber(rank) or 0, max = tonumber(max) or 0 } end
             end
         end
-    elseif GetNumSkillLines and GetSkillLineInfo then
+    elseif S.Api("GetNumSkillLines") and S.Api("GetSkillLineInfo") then
         local inProfs = false
-        for i = 1, (tonumber(Call(GetNumSkillLines)) or 0) do
-            local name, header, _, rank, _, _, max = Call(GetSkillLineInfo, i)
+        for i = 1, (tonumber(Call(S.Api("GetNumSkillLines"))) or 0) do
+            local name, header, _, rank, _, _, max = Call(S.Api("GetSkillLineInfo"), i)
             if header then
                 inProfs = name == (TRADE_SKILLS or "Professions") or name == "Secondary Skills" or name == (SECONDARY_SKILLS or "Secondary Skills")
             elseif inProfs and name then

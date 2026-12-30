@@ -1,7 +1,6 @@
 -- Formalize: totems (a role; see Extras.lua).
 local S = Formalize
 local X = S.Extras
-local Call, Num, Now = X.Call, X.Num, X.Now
 
 -- Four slots side by side: the totem's icon (the game's own) and its time left.
 X.Define("totems", {
@@ -19,10 +18,8 @@ X.Define("totems", {
     end,
     busy = function()
         for i = 1, 4 do
-            local have, _, start, dur = Call(GetTotemInfo, i)
-            if S.Bindings.IsSecret(start) then return true end
-            start, dur = Num(start), Num(dur)
-            if have and start and dur and start + dur > Now() then return true end
+            local left, _, _, _, _, clock = S.Bindings.Totem(i)
+            if left or clock then return true end
         end
         return false
     end,
@@ -31,11 +28,14 @@ X.Define("totems", {
     poll = "fast",
     update = function(e)
         for i, f in ipairs(e.slots) do
-            local have, _, start, dur, icon = Call(GetTotemInfo, i)
-            start, dur = Num(start), Num(dur)
-            local left = (have and start and dur and dur > 0) and (start + dur - Now()) or 0
-            if left > 0 then
-                f.icon:SetTexture(icon); f.icon:Show(); f.time:SetText(X.Clock(left))
+            local left, _, _, icon, have, clock = S.Bindings.Totem(i)
+            S.Bindings.ClockText(f.time, clock)   -- (times the game keeps secret: it writes them itself)
+            if left then
+                f.icon:SetTexture(icon); f:SetAlpha(1); f.icon:Show(); f.time:SetText(X.Clock(left))
+            elseif clock then
+                f.icon:SetTexture(icon); f.icon:Show()
+                -- (on the frame: the game applies a hidden yes or no to frames only)
+                if f.SetAlphaFromBoolean then f:SetAlphaFromBoolean(have, 1, 0) end
             else
                 f.icon:Hide(); f.time:SetText("")
             end

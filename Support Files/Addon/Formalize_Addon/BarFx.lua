@@ -19,6 +19,7 @@ local PULSE = 0.9       -- seconds per flash
 local glowing = {}      -- frames whose glow is flashing
 local running = {}      -- tick sparks that move
 local driver = CreateFrame("Frame")
+local NEAR = 0.5        -- seconds between a cast and the mana it took, at most
 driver:Hide()
 
 local function Now() return (GetTime and GetTime()) or 0 end
@@ -104,7 +105,25 @@ local function Number(v)
     return tonumber(v)
 end
 
-function F.Update(w, cur, max)
+-- Seen up to `at` percent, gone above it.
+local lowCurves = {}
+function F.LowCurve(at)
+    local c = lowCurves[at]
+    if c == nil then
+        c = false
+        local ok, made = pcall(function() return C_CurveUtil.CreateCurve() end)
+        if ok and made then
+            local v = math.min(at / 100, 0.998)
+            made:AddPoint(0, 1) made:AddPoint(v, 1) made:AddPoint(v + 0.001, 0) made:AddPoint(1, 0)
+            c = made
+        end
+        lowCurves[at] = c
+    end
+    return c or nil
+end
+
+-- pct: the game's own percent function, for a value it keeps secret.
+function F.Update(w, cur, max, pct)
     local fx = w.fx
     local f = w.frame
     if not fx or not f then return end
@@ -112,21 +131,37 @@ function F.Update(w, cur, max)
     if fx.lowGlow then
         local at = F.LowAt(fx)
         local low = at > 0 and c and m and m > 0 and c > 0 and c / m * 100 <= at
+        local hidden = at > 0 and pct and not (c and m) and F.LowCurve(at)
+        if hidden then
+            -- (a secret health: the glow always pulses, and the game itself says whether it is seen)
+            SetGlow(f, true, "low", fx)
+            local g = f.FormalizeGlow
+            if g then
+                if g.why.threat then g.tex:SetAlpha(1) else pcall(function() g.tex:SetAlpha(pct(hidden)) end) end
+            end
+            low = w.unit == "player" and S.Anim and S.Anim.LowSensor and S.Anim.LowSensor() or false
+        else
+            SetGlow(f, low, "low", fx)
+            if f.FormalizeGlow then f.FormalizeGlow.tex:SetAlpha(1) end
+        end
         if low and not w.wasLow then F.Warn(w) end
         w.wasLow = low and true or nil
-        SetGlow(f, low, "low", fx)
     end
     if fx.threatGlow and F.Setting("threat.aggroglow", true) == false then
         SetGlow(f, false, "threat", fx)
     elseif fx.threatGlow then
-        local status = UnitThreatSituation and UnitThreatSituation("player", w.unit ~= "player" and w.unit or "target")
-        SetGlow(f, (tonumber(status) or 0) >= 3, "threat", fx)
+        local mob = w.unit ~= "player" and w.unit or S.ThreatMeter.Mob()
+        local status = mob and S.Extras.Num((S.Extras.Call(UnitThreatSituation, "player", mob))) or 0
+        SetGlow(f, status >= 3, "threat", fx)
     end
     if fx.tickSpark and c then
         local st = w.tickState or {}
         w.tickState = st
         local t = Now()
-        if st.last and c < st.last then st.spent = t end                     -- mana spent: the 5-second rule
+        if st.last and c < st.last then                                      -- mana spent: the 5-second rule
+            st.fell = t
+            if t - F.castAt <= NEAR then st.spent = t end
+        end
         if st.last and c > st.last then st.tick = t end                      -- a tick came in
         st.last = c
         st.full = m and c >= m
@@ -148,6 +183,19 @@ function F.TickFraction(st, t)
     return ((t - from) % TICK) / TICK
 end
 
+-- Only a cast of one's own that costs mana starts the 5-second rule; mana burned or drained by others does not. The cast
+-- and the falling mana come in either order.
+F.castAt = -100
+function F.CastDone()
+    local t = Now()
+    F.castAt = t
+    for _, st in pairs(running) do
+        if st.fell and t - st.fell <= NEAR then st.spent = st.fell end
+    end
+end
+driver:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+driver:SetScript("OnEvent", F.CastDone)
+
 driver:SetScript("OnUpdate", function()
     local t = Now()
     local busy = false
@@ -157,7 +205,7 @@ driver:SetScript("OnUpdate", function()
         busy = true
         -- reduce motion / performance mode: a steady glow
         local a = still and 0.45 or (0.15 + 0.45 * (0.5 + 0.5 * math.sin((t - since) * sp / PULSE * 2 * math.pi)))
-        f.FormalizeGlow.tex:SetAlpha(a)
+        f.FormalizeGlow:SetAlpha(a)
     end
     for w, st in pairs(running) do
         busy = true

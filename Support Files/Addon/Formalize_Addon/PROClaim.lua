@@ -252,12 +252,6 @@ local function MapHasSpellID(map, spellID)
     return false, nil
 end
 
-local function GlobalMedia()
-    local media = ADDON.CustomMedia
-    if type(media) ~= "table" then return nil end
-    return type(media.global) == "table" and media.global or nil
-end
-
 local function MediaFor(id)
     local media = ADDON.CustomMedia
     if type(media) ~= "table" then return nil end

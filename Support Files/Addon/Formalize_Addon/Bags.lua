@@ -170,8 +170,8 @@ local function FontPath()
 end
 
 local function SetFont(fs, size, flags)
-    local ok, res = pcall(fs.SetFont, fs, FontPath(), size, flags or "")
-    if not ok or res == false then pcall(fs.SetFont, fs, FONT, size, flags or "") end
+    local ok, res = pcall(S.SetFont, fs, FontPath(), size, flags or "")
+    if not ok or res == false then pcall(S.SetFont, fs, FONT, size, flags or "") end
 end
 
 local function Text(parent, size, flags, layer)
@@ -659,6 +659,8 @@ local function Dress(b)
     local tx = CreateFrame("Frame", nil, b)
     tx:SetAllPoints(b)
     tx:SetFrameLevel(lvl + 6)
+    b.FormalizeAbove = { [iconHost] = 2, [top] = 4, [tx] = 6 }
+    if b.FormalizeCD then b.FormalizeAbove[b.FormalizeCD] = 3 end
     b.FormalizeCount = Text(tx, 11, "OUTLINE")
     b.FormalizeCount:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
     b.FormalizeCount:SetJustifyH("RIGHT")
@@ -737,6 +739,8 @@ local function RealButton(bag, slot)
     local key = bag .. ":" .. slot
     local b = real[key]
     if b then return b end
+    -- (one made in a fight is good for nothing afterwards: the game refuses to use what is on it. B.Warm makes them before)
+    if B.TEMPLATE and InCombatLockdown() then return nil end
     local holder = Holder(bag)
     if B.TEMPLATE then
         for _, kind in ipairs({ "ItemButton", "Button" }) do
@@ -769,6 +773,48 @@ local function RealButton(bag, slot)
     return b
 end
 B.RealButton = RealButton
+
+-- The buttons of every slot, made ahead of a fight: a few at a time, or all at once.
+local warming = false
+function B.Warm(all)
+    if warming and not all then return end
+    warming = false
+    if InCombatLockdown() or not B.live then return end
+    local left = all and 1e6 or 12
+    for bag, c in pairs(B.live) do
+        if not c.readonly then
+            for slot = 1, c.size or 0 do
+                if not real[bag .. ":" .. slot] then
+                    if left <= 0 then
+                        warming = true
+                        S.After(0, function() warming = false B.Warm() end)
+                        return
+                    end
+                    left = left - 1
+                    RealButton(bag, slot)
+                end
+            end
+        end
+    end
+end
+
+-- The game's item buttons keep a height of their own and don't follow their window: when it came to the front, the window
+-- would lie over them and take their clicks. So they are put above it again whenever its height changed.
+local function Pin(b, level)
+    if b.FormalizeLevel0 == level then return end
+    b.FormalizeLevel0 = level
+    b:SetFrameLevel(level)
+    for f, up in pairs(b.FormalizeAbove or {}) do f:SetFrameLevel(level + up) end
+end
+function B.PinLevels()
+    for _, v in ipairs(B.views or {}) do
+        local level = v.content and v.used and v.content:GetFrameLevel()
+        if type(level) == "number" and v.pinned ~= level then
+            v.pinned = level
+            for b in pairs(v.used) do Pin(b, level + 2) end
+        end
+    end
+end
 
 -- Read-only buttons (another character, the bank away from the bank): tooltips and links only.
 local function ReadOnlyButton(v, i)
@@ -1271,8 +1317,10 @@ local function MakeScroll(v, area)
         thumb.drag = { y = y, value = v.scrollValue or 0 }
     end)
     thumb:SetScript("OnMouseUp", function() thumb.drag = nil end)
+    thumb:SetScript("OnHide", function() thumb.drag = nil end)
     thumb:SetScript("OnUpdate", function()
         if not thumb.drag or not thumb:IsVisible() then return end
+        if IsMouseButtonDown and not IsMouseButtonDown() then thumb.drag = nil return end   -- (released out of sight)
         local _, y = GetCursorPosition()
         local scale = thumb:GetEffectiveScale() or 1
         local th = track:GetHeight() or 1
@@ -1282,6 +1330,7 @@ local function MakeScroll(v, area)
         SetScroll(thumb.drag.value + dy * max / travel)
     end)
 end
+B.MakeScroll = MakeScroll
 
 local function SortLabel()
     local cur = B.Get("bags.sort")
@@ -1422,7 +1471,8 @@ local function JunkList()
         if c.kind == "bags" then
             for slot = 1, c.size do
                 local it = c.slots[slot]
-                if it and it.quality == 0 and not it.locked and not it.noValue and (tonumber(it.sellPrice) or 0) > 0 then
+                if it and it.quality == 0 and not it.quest and not it.locked and not it.noValue and (tonumber(it.sellPrice) or 0) > 0
+                    and not (B.setIDs and B.setIDs[it.id]) and not D.Refundable(bag, slot) then
                     list[#list + 1] = it
                     value = value + it.sellPrice * (it.count or 1)
                 end
@@ -1434,12 +1484,38 @@ local function JunkList()
 end
 
 function B.SellJunk()
-    if not B.merchantOpen then return 0 end
-    local list, value = JunkList()
-    for _, it in ipairs(list) do D.Use(it.bag, it.slot) end
-    if #list > 0 then
-        S.Print(string.format("Sold %d junk item%s for %s.", #list, #list == 1 and "" or "s", D.MoneyString(value)))
+    if not B.merchantOpen or B.selling or InCombatLockdown() then return 0 end
+    local list = JunkList()
+    if #list == 0 then return 0 end
+    B.selling = true
+    -- one at a time (the server drops what comes too fast), and only what left its slot counts as sold
+    local i, waited = 0, 0
+    local function holds(it)
+        local now = D.SlotInfo(it.bag, it.slot)
+        return now and now.id == it.id and now or nil
     end
+    local function report()
+        local sold, value, pending = 0, 0, false
+        for n = 1, i do
+            local it = list[n]
+            local now = holds(it)
+            if not now then sold, value = sold + 1, value + it.sellPrice * (it.count or 1)
+            elseif now.locked then pending = true end
+        end
+        waited = waited + 1
+        if pending and waited < 20 then S.After(0.1, report) return end
+        B.selling = nil
+        if sold > 0 then S.Print(string.format("Sold %d junk item%s for %s.", sold, sold == 1 and "" or "s", D.MoneyString(value))) end
+        if sold < #list then S.Print(string.format("%d junk item%s could not be sold.", #list - sold, #list - sold == 1 and "" or "s")) end
+    end
+    local function step()
+        if i >= #list or not B.merchantOpen or InCombatLockdown() or (CursorHasItem and CursorHasItem()) then return S.After(0.1, report) end
+        i = i + 1
+        local now = holds(list[i])
+        if now and not now.locked then D.Use(list[i].bag, list[i].slot) end
+        S.After(0.08, step)
+    end
+    step()
     return #list
 end
 
@@ -1601,7 +1677,9 @@ local function SavePosition(win)
     if p then D.DB().windows[win:GetName() or "?"] = { p, rp, x, y } end
 end
 
-local function WindowHidden()
+local function WindowHidden(self)
+    -- the whole screen hidden (Alt-Z, a film) hides this too without closing it
+    if self and self.IsShown and self:IsShown() then return end
     if B.isOpen and not B.closingNow then B.Close() end
 end
 
@@ -1743,7 +1821,7 @@ local function BuildHostView(v, h)
     if f.HookScript and not f.FormalizeBagsHooked then
         f.FormalizeBagsHooked = true
         f:HookScript("OnHide", function()
-            if B.mainHostFrame == f then WindowHidden() end
+            if B.mainHostFrame == f then WindowHidden(f) end
         end)
     end
 end
@@ -1936,7 +2014,9 @@ function B.LayoutView(v)
                 local it = e.item
                 if not it.readonly and claimed[it.bag] == v then
                     b = RealButton(it.bag, it.slot)
-                else
+                    if not b then B.pendingLayout = true end
+                end
+                if not b then
                     roUsed = roUsed + 1
                     b = ReadOnlyButton(v, roUsed)
                 end
@@ -1946,6 +2026,9 @@ function B.LayoutView(v)
                 b:SetSize(size, size)
                 b:Show()
                 Paint(b, e, size)
+                if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(b) and GameTooltip:IsShown() and not e.empty then
+                    if b.UpdateTooltip then pcall(b.UpdateTooltip, b) else HideTooltip() end   -- (another item lies here now)
+                end
             end
             y = y + math.ceil(#s.entries / cols) * (size + GAP) - GAP + SECTION_GAP
         end
@@ -2070,6 +2153,8 @@ function B.LayoutAll()
     for bag, h in pairs(holders) do
         if not claimed[bag] and h:GetParent() ~= hiddenFrame then h:SetParent(hiddenFrame) end
     end
+    for _, v in ipairs(B.views) do v.pinned = nil end
+    B.PinLevels()
     -- extra windows sit to the left of the main one, in a row
     local prev = B.views[1] and B.views[1].frame
     for i = 2, #B.views do
@@ -2105,10 +2190,13 @@ function B.UpdateCurrency(only)
             local parts = {}
             if CurrentCharKey() == D.CharKey() then
                 for _, c in ipairs(D.Currencies()) do
-                    parts[#parts + 1] = (c.icon and ("|T" .. tostring(c.icon) .. ":0:0:0:0|t ") or "") .. Short(c.count)
+                    local secret = issecretvalue and issecretvalue(c.count)   -- (may be shown, not worked with)
+                    parts[#parts + 1] = (c.icon and ("|T" .. tostring(c.icon) .. ":0:0:0:0|t ") or "") .. (secret and c.count or Short(c.count))
                 end
             end
-            v.currency.text:SetText(table.concat(parts, "  "))
+            local all = parts[1] or ""
+            for i = 2, #parts do all = all .. "  " .. parts[i] end
+            v.currency.text:SetText(all)
         end
     end
 end
@@ -2154,6 +2242,7 @@ function B.Refresh()
     B.setIDs = D.SetItemIDs()
     if B.isOpen then B.LayoutAll() end
     B.UpdateBagBars()
+    B.Warm()
     if not D.MoverRunning() then
         for k in pairs(D.failed) do D.failed[k] = nil end
         if not InCombatLockdown() then D.KickMover({ autofill = B.Get("bags.autofill") and true or false }) end
@@ -2191,6 +2280,7 @@ local glowT = 0
 glowDriver:SetScript("OnUpdate", function(self, elapsed)
     if not self:IsShown() then return end
     glowT = glowT + (elapsed or 0)
+    B.PinLevels()
     local a = 0.55 + 0.45 * math.sin(glowT * 3)
     for b in pairs(glowing) do
         if b.FormalizeGlow and b:IsVisible() then b.FormalizeGlow:SetAlpha(a); b.FormalizeGlowFill:SetAlpha(a) end
@@ -2214,6 +2304,7 @@ function B.Open()
     for _, v in ipairs(B.views) do ShowFrame(v) end
     glowDriver:Show()
     B.UpdateBagBars()
+    if B.bankOpen and B.bankReady then B.TuckBlizzardBank(true) end   -- (opened anew at the bank)
     return true
 end
 
@@ -2255,12 +2346,16 @@ local function Resolve()
     local i = intents
     intents = {}
     if not B.IsOn() then return end
-    if i.toggle then B.Toggle()
-    elseif i.open then if not B.isOpen then B.Open() end
+    if i.toggle then B.openedBy = nil B.Toggle()
+    elseif i.open then if not B.isOpen then B.openedBy = i.by B.Open() end
     elseif i.close then if B.isOpen then B.Close(true) end end
 end
-function B.Request(what)
+-- by = the window that asks (the mailbox, a shop ...). As in the game, a window closes the bags only when it opened them:
+-- bags you had open yourself stay open.
+function B.Request(what, by)
     if B.syncing or not B.IsOn() then return end
+    if by and what == "close" and by ~= B.openedBy then intents.close = nil return end
+    if by and what == "open" then intents.by = by end
     intents[what] = true
     if not intentScheduled then
         intentScheduled = true
@@ -2273,6 +2368,7 @@ end
 ---------------------------------------------------------------------------
 local blizzParent = CreateFrame("Frame")
 blizzParent:Hide()
+blizzParent:SetAllPoints(UIParent)   -- (a bag opened in here keeps its place when it is let out)
 local blizzHomes = {}
 B.blizzHomes = blizzHomes
 
@@ -2313,17 +2409,22 @@ end
 
 -- The game's bank window (U1 1.5 / 1.6). Nothing of it is touched until the game has filled a bank
 -- slot after opening (touching it earlier taints its first-open set-up, which then has
--- PurchaseBankTab() blocked). Then it is tucked away under a hidden parent, like the bag frames,
--- so only one bank window shows; "Bank window" in the one-bag brings it back (bank tabs, buying
+-- PurchaseBankTab() blocked). Then it is tucked away: shrunk to nothing and see-through, but still
+-- shown, because its own OnHide ends the talk with the banker. "Bank window" in the one-bag brings it back (bank tabs, buying
 -- slots), all of it Blizzard's own.
 local bankHome
+local bankPocket = CreateFrame("Frame", nil, UIParent)
+bankPocket:SetAllPoints(UIParent)
+bankPocket:SetScale(0.001)
+bankPocket:SetAlpha(0)
+B.bankPocket = bankPocket
 function B.TuckBlizzardBank(on)
     local fr = _G.BankFrame
     if type(fr) ~= "table" or not fr.SetParent or InCombatLockdown() then return false end
     if on then
         if not bankHome then
             bankHome = fr:GetParent() or UIParent
-            pcall(fr.SetParent, fr, blizzParent)
+            pcall(fr.SetParent, fr, bankPocket)
         end
     elseif bankHome then
         pcall(fr.SetParent, fr, bankHome)
@@ -2374,6 +2475,13 @@ function B.BankReady()
     end
     if B.LayoutAll then pcall(B.LayoutAll) end
 end
+-- The bank has slots to show: its set-up is done, on this visit or an earlier one.
+function B.BankFilled()
+    if B.bankReady or not B.bankOpen then return end
+    for _, b in ipairs(D.BankBags()) do
+        if (tonumber((D.NumSlots(b))) or 0) > 0 then return B.BankReady() end
+    end
+end
 
 local function RestoreBankItems()
     for b in pairs(bankHidden) do
@@ -2389,7 +2497,14 @@ local function HookBlizzard()
     hooked = true
     local function hook(name, what)
         if type(_G[name]) == "function" then
-            hooksecurefunc(name, function() B.Request(what) end)
+            hooksecurefunc(name, function(frame)
+                local by
+                if (name == "OpenAllBags" or name == "CloseAllBags") and type(frame) == "table" and frame.GetName then
+                    local ok, n = pcall(frame.GetName, frame)
+                    by = ok and type(n) == "string" and n or nil
+                end
+                B.Request(what, by)
+            end)
         end
     end
     hook("ToggleAllBags", "toggle")
@@ -2533,6 +2648,7 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE", "BAG_UPDATE_DELAYED",
     "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "PLAYER_MONEY", "CURRENCY_DISPLAY_UPDATE", "BANKFRAME_OPENED",
     "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
+    "BANK_TABS_CHANGED", "BANK_TAB_SETTINGS_UPDATED",
     "GET_ITEM_INFO_RECEIVED", "BAG_NEW_ITEMS_UPDATED", "BAG_CONTAINER_UPDATE", "PLAYER_EQUIPMENT_CHANGED",
     "EQUIPMENT_SETS_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "BAG_SLOT_FLAGS_UPDATED" }) do
     pcall(ev.RegisterEvent, ev, e)
@@ -2547,6 +2663,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     end
     if event == "PLAYER_LOGIN" then
         DefineAll()
+        -- Reloaded in a fight: this moment, still behind the loading screen, is the last at which buttons can be made.
+        local fight = UnitAffectingCombat and UnitAffectingCombat("player")
+        if not (issecretvalue and issecretvalue(fight)) and fight and not InCombatLockdown() and not D.DB().off then
+            pcall(B.Scan)
+            pcall(B.Warm, true)
+        end
         S.After(0, function()
             B.EnsureInit()
             B.OnDesignsChanged()
@@ -2599,6 +2721,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         B.bankOpen = true
         B.bankReady = false
         B.viewsDirty = true
+        S.After(0.5, B.BankFilled)   -- (filled since an earlier visit: no slot needs an update)
         -- (the game's bank parts are left alone until a bank slot updates: B.BankReady)
         B.Scan()
         if B.isOpen then
@@ -2618,6 +2741,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
             B.RebuildViews()
             B.LayoutAll()
         end
+    elseif event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" then
+        -- a tab was bought: its slots can arrive a moment after the news of it
+        if B.bankOpen then
+            B.ScheduleRefresh(0.1)
+            S.After(1, function() if B.bankOpen then B.BankFilled(); B.ScheduleRefresh(0.1) end end)
+        end
     elseif event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYERREAGENTBANKSLOTS_CHANGED" then
         if B.bankOpen then B.BankReady(); B.ScheduleRefresh(0.1) end
     elseif event == "MERCHANT_SHOW" then
@@ -2635,6 +2764,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         D.StopMover()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if B.pendingLayout and B.isOpen then B.LayoutAll() end
+        B.Warm()
         D.KickMover({ autofill = B.Get("bags.autofill") and true or false })
     end
 end)

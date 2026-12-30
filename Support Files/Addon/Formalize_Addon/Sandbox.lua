@@ -435,6 +435,7 @@ local function MakeEnv(state, lf, l, unit, w, h)
     local env = {}
     for _, name in ipairs(SAFE_GLOBALS) do
         local v = _G[name]
+        if v == nil then v = S.Api(name) end   -- (the game renamed some: a design's code still finds them)
         if v ~= nil then env[name] = v end
     end
     env.math = CopyLib(math)
@@ -456,7 +457,7 @@ local function MakeEnv(state, lf, l, unit, w, h)
     env.print = function(...)
         local parts = {}
         for i = 1, select("#", ...) do parts[#parts + 1] = Clean(tostring((select(i, ...)))) end
-        print("|cff3a86d9" .. Clean(state.design) .. "|r: " .. table.concat(parts, " "))
+        S.Line("|cff3a86d9" .. Clean(state.design) .. "|r: " .. table.concat(parts, " "), true)
     end
     -- the code's own pcall can't swallow the time limit
     env.pcall = function(f, ...)

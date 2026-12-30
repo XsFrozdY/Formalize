@@ -27,6 +27,6 @@ X.Define("reptracker", {
         local label = standing and _G["FACTION_STANDING_LABEL" .. tostring(standing)] or ""
         local gain = value - repStart[name]
         e.rows.Fill({ name .. (label ~= "" and (": " .. label) or ""),
-                      ("%d/%d"):format(value - lo, math.max(1, hi - lo)) .. (gain ~= 0 and ("  (%+d this session)"):format(gain) or "") })
+                      (hi > lo and ("%d/%d"):format(value - lo, hi - lo) or "As high as it goes") .. (gain ~= 0 and ("  (%+d this session)"):format(gain) or "") })
     end,
 })

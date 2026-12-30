@@ -41,11 +41,12 @@ local function Filter(_, _, msg, ...)
     if new ~= msg then return false, new, ... end
     return false
 end
-if ChatFrame_AddMessageEventFilter then
+local add = S.Api("ChatFrame_AddMessageEventFilter")
+if add then
     for _, e in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
         "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_CHANNEL",
         "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_SYSTEM" }) do
-        pcall(ChatFrame_AddMessageEventFilter, e, Filter)
+        pcall(add, e, Filter)
     end
 end
 

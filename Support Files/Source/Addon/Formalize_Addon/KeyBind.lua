@@ -114,15 +114,17 @@ local function Save()
     if K.window and K.window:IsShown() then K.Draw() end
 end
 
--- Binds key to cmd (its old command loses it). Returns true, or false and why.
+-- Binds key to cmd (its old command loses it; K.last.from names it). Returns true, or false and why.
 function K.Bind(cmd, key)
     if InCombatLockdown and InCombatLockdown() then return false, "You can't change key bindings in combat." end
     if not cmd or not key then return false, "Nothing to bind." end
     if not SetBinding then return false, "This client can't change key bindings." end
+    local had, from = pcall(GetBindingAction or function() end, key)
+    if not had or from == "" or from == cmd then from = nil end
     local ok, done = pcall(SetBinding, key, cmd)
     if not ok or done == false then return false, "The game refused that key." end
     Save()
-    K.last = { cmd = cmd, key = key }
+    K.last = { cmd = cmd, key = key, from = from }
     return true
 end
 
@@ -164,7 +166,12 @@ function K.Press(key)
     if not cmd then return nil end
     local ok, why = K.Bind(cmd, name)
     if ok then
-        S.Print(("%s bound to %s."):format(name, cmd))
+        local from = K.last and K.last.from
+        if from then
+            S.Print(("%s bound to %s. It was taken from %s."):format(name, cmd, _G["BINDING_NAME_" .. from] or from))
+        else
+            S.Print(("%s bound to %s."):format(name, cmd))
+        end
         if K.waiting then K.waiting = nil; if not K.hoverMode then K.Stop() end end
     else
         S.Print(why)
@@ -186,12 +193,17 @@ end
 
 function K.Stop()
     K.waiting, K.hoverMode = nil, nil
-    mode:EnableKeyboard(false)
+    if not (InCombatLockdown and InCombatLockdown()) then mode:EnableKeyboard(false) end   -- (refused in a fight; hidden takes no keys)
     mode.mark:Hide()
     mode:Hide()
 end
 
 mode:SetScript("OnKeyDown", function(_, key) K.Press(key) end)
+-- a fight begins: the keys go back to the game at once, before the lockdown refuses it
+mode:RegisterEvent("PLAYER_REGEN_DISABLED")
+mode:SetScript("OnEvent", function()
+    if K.waiting or K.hoverMode then K.Stop(); S.Print("Key binding ended: combat.") end
+end)
 -- mouse buttons and the wheel over a button: a catcher sits on the hovered button only, so the
 -- rest of the screen still takes clicks
 local catcher = CreateFrame("Button", nil, mode)
@@ -215,7 +227,6 @@ mode:SetScript("OnUpdate", function(_, dt)
     acc = acc + (dt or 0)
     if acc < 0.05 then return end
     acc = 0
-    if InCombatLockdown and InCombatLockdown() then K.Stop() S.Print("Key binding ended: combat.") return end
     if not K.hoverMode then return end
     local b = K.Hovered()
     local cmd = K.CommandOf(b)

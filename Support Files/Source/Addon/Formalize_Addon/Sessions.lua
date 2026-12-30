@@ -26,7 +26,7 @@ local function Call(fn, ...)
     local r = { pcall(fn, ...) }
     if r[1] then return unpack(r, 2, table.maxn(r)) end
 end
-local function Plain(v) if v == nil or IsSecret(v) then return nil end return v end
+local function Plain(v) if IsSecret(v) or v == nil then return nil end return v end
 local function Num(v) v = Plain(v) return type(v) == "number" and v or nil end
 local function Now() return time() end
 
@@ -355,7 +355,7 @@ function H.FromGame(id)
             for _, src in ipairs(ses.combatSources or {}) do
                 local guid, name, total = src.sourceGUID, src.name, src.totalAmount
                 if IsSecret(guid) or IsSecret(name) or IsSecret(total) then return nil end
-                if Plain(src.sourceDisplayType) ~= 2 then   -- (2: an enemy)
+                if Plain(src.sourceDisplayType) ~= 2 and (field ~= "deaths" or M.RealDeath(src)) then   -- (2: an enemy)
                     local pet = guid and M.data.pets[guid]
                     local owner = pet and M.data.names[pet]
                     local key = pet or guid or name or "?"

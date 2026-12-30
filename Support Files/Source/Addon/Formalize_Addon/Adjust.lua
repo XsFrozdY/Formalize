@@ -108,7 +108,7 @@ function A.ApplyTextPart(f, lf)
         local o = lf.FormalizeOrigFont
         local size = math.max(4, math.floor((o.size or 14) * (tonumber(own.size) or tonumber(t.textScale) or 1) + 0.5))
         local font, flags = own.font or t.font or o.path, own.outline or o.flags
-        if not fs:SetFont(font, size, flags) then fs:SetFont(o.path, size, flags) end
+        if not S.SetFont(fs, font, size, flags) then S.SetFont(fs, o.path, size, flags) end
         fs:SetJustifyH(tostring(own.align or l.justifyH or "CENTER"):upper())
         local hex = own.hex or t.textColor
         local r, g, b = Hex(hex)

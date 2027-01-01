@@ -101,6 +101,23 @@ function E.CharacterFrame(win, kit)
         local b = Key(win, k)
         if b and not Y.Skinned(b) then pcall(Y.SkinArrow, b, kit, k:find("Left") and "left" or "right", { scope = SCOPE }) end
     end
+    -- the class picture and the stone behind the stats, and what frames both halves of the window
+    local function bare(o)
+        for _, r in ipairs({ o:GetRegions() }) do if r.GetObjectType and r:GetObjectType() == "Texture" then Y.StripRegion(r, SCOPE) end end
+    end
+    for _, n in ipairs({ "CharacterFrameRightPaneHost", "CharacterFrameLeftPaneHost", "CharacterStatsPaneScrollBox", "CharacterStatsPanePetScrollBox" }) do
+        local o = _G[n]
+        if type(o) == "table" and o.GetRegions then
+            bare(o)
+            if n:find("PaneHost") then
+                for _, c in ipairs({ o:GetChildren() }) do
+                    if not Y.IsOwn(c) and c.GetRegions and not (c.GetName and c:GetName()) and select("#", c:GetChildren()) == 0 then bare(c) end   -- (the line between them)
+                end
+            end
+        end
+    end
+    E.Side(win)
+    E.Level(win)
     for _, n in ipairs({ "CharacterStatsPane", "CharacterModelScene", "CharacterModelFrame", "PaperDollInnerBorder" }) do
         local o = _G[n]
         if type(o) == "table" then OffKeys(o, "ClassBackground", "BackgroundOverlay", "Background") end
@@ -111,6 +128,41 @@ function E.CharacterFrame(win, kit)
     end
     for _, n in ipairs({ "TopLeft", "TopRight", "BottomLeft", "BottomRight", "Left", "Right", "Top", "Bottom", "Bottom2" }) do Off(_G["PaperDollInnerBorder" .. n]) end
 end
+
+-- The button that folds the stats away belongs to the character's page alone.
+function E.Side(win)
+    local b, page = Key(win, "RightPaneToggleButton"), _G.PaperDollFrame
+    if not b or type(page) ~= "table" then return end
+    local function set()
+        if not (InCombatLockdown() and b.IsProtected and b:IsProtected()) then b:SetShown(not G.on or page:IsShown() == true) end
+    end
+    if not done[b] then
+        done[b] = {}
+        for _, sc in ipairs({ "OnShow", "OnHide" }) do pcall(page.HookScript, page, sc, set) end
+    end
+    set()
+end
+-- "Level 12 Warrior" stands behind the name in the title, however long the name is.
+function E.Level(win)
+    local fs = G.TitleNow(win)
+    if not G.on or not fs or not fs.GetStringWidth then return end
+    local function num(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) and v or nil end
+    local wide, box = num(fs:GetStringWidth()), num(fs:GetWidth()) or 0
+    if not wide then return end
+    local j = fs.GetJustifyH and fs:GetJustifyH() or "LEFT"
+    local x = j == "CENTER" and (math.max(box, wide) + wide) / 2 or j == "RIGHT" and math.max(box, wide) or wide
+    for host, text in pairs({ PaperDollLevelInfo = "CharacterLevelText", PaperDollPetLevelInfo = "PetCharacterLevelText" }) do
+        local h, t = _G[host], _G[text]
+        if type(h) == "table" and type(t) == "table" and not (InCombatLockdown() and h.IsProtected and h:IsProtected()) then
+            h:ClearAllPoints()
+            h:SetPoint("LEFT", fs, "LEFT", x + 10, 0)
+            t:ClearAllPoints()
+            t:SetPoint("LEFT", h, "LEFT", 0, 0)
+            if t.SetJustifyH then t:SetJustifyH("LEFT") end
+        end
+    end
+end
+function G.Titled(win) if win == _G.CharacterFrame then E.Level(win) end end
 
 E.InspectFrame = function(win, kit)
     local mode = Key(win, "ModeTabs")
@@ -400,6 +452,47 @@ function E.LFGParentFrame(win, kit)
         Texts(_G[n], kit)
     end
 end
+-- The players found: "Invite" looks like the one of the friends.
+G.ROWS.LFGWhoListFrame = { function(row, kit) Invite(Key(row, "InviteButton"), kit) end }
+
+------------------------------------------------------------------ Guild and communities
+-- Nothing behind the list of members at the right, neither the game's nor ours.
+function E.CommunitiesFrame(win)
+    local Y, list = S.Style, Key(win, "MemberList")
+    if not list then return end
+    if Key(list, "WatermarkFrame", "Watermark") then Y.StripRegion(Key(list, "WatermarkFrame", "Watermark"), SCOPE) end
+    OffKeys(Key(list, "ScrollBar"), "Background")
+    OffKeys(Key(list, "InsetFrame"), "Bg", "NineSlice")
+    E.NoGround(list, 2)
+end
+-- No plate of the kit behind a frame and what is in it: pictures, texts and controls stay.
+local PLATE = { row = true, slot = true, inset = true, panel = true }
+function E.NoGround(o, depth)
+    local Y = S.Style
+    if type(o) ~= "table" or not o.GetChildren or Y.IsOwn(o) then return end
+    local s = Y.Skinned(o)
+    local ok, w = pcall(o.GetWidth, o)
+    local wide = ok and type(w) == "number" and not (issecretvalue and issecretvalue(w)) and w > 90
+    if not s or (PLATE[s.kind] and wide) then
+        for part, a in pairs(Y.Arts(o)) do
+            if part ~= "button.hover" and part ~= "slider.track" then a:SetAlpha(0) end
+        end
+    end
+    if depth > 0 then for _, c in ipairs({ o:GetChildren() }) do E.NoGround(c, depth - 1) end end
+end
+
+------------------------------------------------------------------ Collections
+-- The pet journal's right half: no ground of ours behind it.
+function E.CollectionsJournal()
+    local j = _G.PetJournal
+    if type(j) ~= "table" then return end
+    for _, k in ipairs({ "RightInset", "PetCardInset", "PetCard", "loadoutBorder", "Loadout", "SpellSelect" }) do E.NoGround(Key(j, k), 3) end
+    if not done[j] then
+        done[j] = {}
+        pcall(j.HookScript, j, "OnShow", function() S.After(0.06, function() if G.on then pcall(E.CollectionsJournal) end end) end)
+    end
+end
+
 function E.LegacySystemFrame(win, kit) IconTabs(kit, Key(win, "LegacyRewardTrackTab"), Key(win, "LegacyChallengeTab"), Key(win, "LegacyTreeTab")) end
 -- The pages of a boss: named tabs at the window's right.
 function E.EncounterJournal(win, kit)
@@ -433,13 +526,32 @@ function E.PlayerSpellsFrame(win, kit)
             local page = Key(book, "PagedSpellsFrame", v)
             if page then S.Style.StripBlizzard(page, { scope = SCOPE }) end
         end
-        for _, sys in ipairs({ Key(book, "CategoryTabSystem") or false, Key(win, "TabSystem") or false, Key(win, "TalentsFrame", "TabSystem") or false }) do
+        for _, sys in ipairs({ Key(win, "TabSystem") or false, Key(win, "TalentsFrame", "TabSystem") or false }) do
             if sys then Tabs(kit, unpack(Key(sys, "tabs") or {})) end
+        end
+        -- one tab for each line of skills: small pictures the game lays out in a row, each with a name. Each gets its name on
+        -- it and its own place under the window (G.TabRow). The game makes them anew and lays them out again as it likes.
+        local cats = Key(book, "CategoryTabSystem")
+        if cats then
+            G.RIGHTSETS[cats] = true
+            local function dress() IconTabs(Kit(), unpack(Key(cats, "tabs") or {})) end
+            dress()
+            for _, fn in ipairs({ "AddTab", "AddIconTab", "RemoveAllTabs", "SetTabShown" }) do After(cats, fn, function() dress() G.TabRow(win) end) end
+            After(cats, "Layout", function()
+                for _, t in ipairs(Key(cats, "tabs") or {}) do
+                    if select(2, t:GetPoint(1)) ~= win then return G.TabRow(win) end
+                end
+            end)
+            done[cats] = done[cats] or {}
+            if not done[cats].size then
+                done[cats].size = true
+                pcall(win.HookScript, win, "OnSizeChanged", function() if G.on then G.TabsLater(win) end end)
+            end
         end
     end
     local talents = Key(win, "TalentsFrame")
     if talents then
-        OffKeys(talents, "BottomBar", Key(talents, "ClassBackground") and "Background" or nil)
+        OffKeys(talents, "BottomBar", "Background", "ClassBackground", "BackgroundBorder", "OverlayBackgroundRight", "OverlayBackgroundMid")
         -- the search field and the button beside it: a button's width further left, once
         local box, more = Key(talents, "SearchBox"), Key(talents, "SearchOptionsDropdown")
         if box and more and not done[box] and not (InCombatLockdown() and box.IsProtected and box:IsProtected()) then
@@ -463,7 +575,6 @@ function E.PlayerSpellsFrame(win, kit)
         end
     end
     G.TabSet(win, Key(win, "TabSystem"), false)
-    if book then G.TabSet(win, Key(book, "CategoryTabSystem"), true) end
     if talents then G.TabSet(win, Key(talents, "TabSystem"), true) end
 end
 E.SpellBookFrame = function(win, kit)

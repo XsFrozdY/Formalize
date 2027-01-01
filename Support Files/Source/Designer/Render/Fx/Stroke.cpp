@@ -10,10 +10,11 @@ void Fx::Stroke() {
     const double r = N("fx.size") * s / 2, soft = 1 - N("fx.hard") / 100, step = std::max(1.0, r * (0.35 + N("fx.spacing") / 100 * 4));
     const Color c = Col("effect.color");
     const std::string style = T("fx.style");
-    Img ink(img.w, img.h);
+    Img ink = img.onCard ? Img{} : Img(img.w, img.h);
     if (std::fabs(b - a) > 0.01 && r > 0)
         for (double d = std::min(a, b); d <= std::max(a, b); d += step) {
             const Vec2 p = On(l, d), q = N("fx.spacing") > 0 ? p : On(l, std::min(d + step, std::max(a, b)));
+            if (img.onCard) { img.onCard->all.push_back({ p, q, r, r, soft, 1, c, c, Thing::Ink }); continue; }
             Img* to = &ink;
             // the strongest cover wins, so overlapping dabs don't pile up
             const int x0 = std::max(0, (int)(std::min(p.x, q.x) - r - 1)), x1 = std::min(img.w - 1, (int)(std::max(p.x, q.x) + r + 2));
@@ -26,6 +27,7 @@ void Fx::Stroke() {
                 al = std::max(al, Sat((r + 0.5 - dd) / std::max(1.0, r * soft)));
             }
         }
+    if (img.onCard) return;   // (FxCard.cpp lays the ink)
     const float op = Sat(N("fx.opacity") / 100);
     for (int y = 0; y < img.h; ++y)
         for (int x = 0; x < img.w; ++x) {

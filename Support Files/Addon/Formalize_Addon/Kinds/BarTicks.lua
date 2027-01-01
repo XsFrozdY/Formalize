@@ -91,6 +91,7 @@ local function AddTicks(lf, layout, l, widget, source)
     if not xp then return end
     local holder = CreateFrame("Frame", nil, lf)
     holder:SetAllPoints(lf)
+    holder:SetAlpha(0.75)   -- (the bar shows through its segments)
     holder:SetFrameLevel(lf:GetFrameLevel() + 11)   -- (above the fill, rested XP, Effects, outline and spark)
     local t = { lf = lf, l = l, layout = layout, widget = widget, holder = holder, tex = {}, xp = xp }
     if type(l.marks) == "table" then t.pic = R.OwnShape(holder, lf, layout, l.marks, l) end

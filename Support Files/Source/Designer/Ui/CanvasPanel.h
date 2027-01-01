@@ -108,6 +108,7 @@ private:
     uint64_t GroundPrint() const;                   // a number for the background as it is kept now (0: it isn't)
     void DropLayers();
     void FreeLayers();
+    uint64_t LooksOf(const Node* n, bool bar, double ms);
     void DrawPiece(Gfx& g, const Piece& p, double ms, const D2D1_MATRIX_3X2_F& view);
     void DrawInLayers(Gfx& g, std::vector<Piece>& all, double ms, const D2D1_MATRIX_3X2_F& view);
     Rect Covers(const Piece& p, double ms) const;   // where it may draw (design px)

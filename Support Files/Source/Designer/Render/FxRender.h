@@ -11,10 +11,13 @@
 
 namespace fz::fxr {
 
+struct Things;
+
 // A premultiplied RGBA picture, 0..1 per channel.
 struct Img {
     int w = 0, h = 0;
     std::vector<float> px;
+    Things* onCard = nullptr;   // set: what is stamped on it is only written down, the graphics card lays it (FxCard.cpp)
     Img() = default;
     Img(int w_, int h_) : w(w_), h(h_), px((size_t)w_ * h_ * 4, 0.f) {}
     float* At(int x, int y) { return &px[((size_t)y * w + x) * 4]; }

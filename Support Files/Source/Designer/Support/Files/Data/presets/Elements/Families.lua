@@ -31,13 +31,13 @@ function families()
         group(2, "Raid Frames (one cell, 40 members)", "Raid Frames", moved(S:raid("raid1"), 120, 267), { ["group.count"] = "40", ["group.when"] = "raid" })
         group(3, "Boss Frames (one cell, 4 bosses)", "Boss Frames", moved(S:frame("boss1", 210, 46, { small = true, elite = true, cast = true, flip = true }), 1420, 290), { ["group.count"] = "4" })
         group(4, "Arena Frames (one cell, 3 enemies)", "Arena Frames", moved(S:frame("arena1", 210, 46, { small = true, cast = true, flip = true }), 1420, 290), { ["group.count"] = "3" })
-        for j, t in ipairs({ { "Quest Progress", "quest.progress", S.accent }, { "Aura Time", "aura.time", mix(HEALTH, BG, 0.35) }, { "Meter Row", "meter.row", mix(S.accent, BG, 0.3) } }) do
+        for j, t in ipairs({ { "Quest Progress", "quest.progress", rgb("#EDAE2E") }, { "Aura Time", "aura.time", mix(HEALTH, BG, 0.35) }, { "Meter Row", "meter.row", mix(S.accent, BG, 0.3) } }) do
             add(("2 Bars/5 Row Templates/%d%02d %s Bar - %s"):format(j, k, t[1], n), "Templates", "Custom", { S:tbar(t[1] .. " Bar", 100, 100, 300, j == 1 and 112 or 120, t[2], t[3]) }, "layers")
         end
         local W = "5 Widgets/"
         add((W .. "1 Maps/%02d Mini Map - %s"):format(k, n), "Mini Map", "Mini Map", minimap(S, 1666, 6, 252))
         add((W .. "1 Maps/1%02d World Map - %s"):format(k, n), "Map", "Map", world_map(S, 459, 170, 1002, 668))
-        add((W .. "2 Quest Tracker/%02d Quest Tracker - %s"):format(k, n), "Quest Tracker", "Quest Tracker", quest_tracker(S, 1648, 267, 1804, 768))
+        add((W .. "2 Quest Tracker/%02d Quest Tracker - %s"):format(k, n), "Quest Tracker", "Quest Tracker", quest_tracker(S, 1546, 267, 1804, 768))
         add((W .. "3 Chat/%02d Chat - %s"):format(k, n), "Chat", "Chat Widget", chat(S, 2, 852, 376, 1080))
         local function b(i, file, name, ftype, layers) add((W .. "4 Bars/%d%02d %s - %s"):format(i, k, file, n), name, ftype, layers) end
         b(30, "Action Bar 1", "Action Bars", "Action Bars", ab(S, 1, 710, 1026, 1210, 1080, "Action Bar 1"))

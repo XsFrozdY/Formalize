@@ -83,9 +83,11 @@ void Directional(Img& i, double deg, double len) {
     for (int y = 0; y < i.h; ++y) for (int x = 0; x < i.w; ++x) Put(i.At(x, y), Sample(src, x - d.x / 2, y - d.y / 2));
     Smear(i, PassesFor(len), 'a', [&](int x, int y, double t) { return Vec2{ x + d.x * t, y + d.y * t }; });
 }
+int ModeNumber(const std::string& m) { return m == "add" ? 1 : m == "screen" ? 2 : m == "sub" ? 3 : m == "mul" ? 4 : m == "key" ? 5 : 0; }
 void Capsule(Img& i, Vec2 a, Vec2 b, double r0, double r1, double soft, Color c0, Color c1, double alpha, const std::string& mode) {
     const double big = std::max(r0, r1) + 1;
     if (big <= 1 || alpha <= 0) return;
+    if (i.onCard) { i.onCard->all.push_back({ a, b, r0, r1, soft, alpha, c0, c1, Thing::Capsule, ModeNumber(mode) }); return; }
     const int x0 = std::max(0, (int)std::floor(std::min(a.x, b.x) - big)), x1 = std::min(i.w - 1, (int)std::ceil(std::max(a.x, b.x) + big));
     const int y0 = std::max(0, (int)std::floor(std::min(a.y, b.y) - big)), y1 = std::min(i.h - 1, (int)std::ceil(std::max(a.y, b.y) + big));
     const Vec2 ab = b - a;
@@ -177,6 +179,11 @@ Img Graphic(const Node* fx, bool tinted) {
 void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint) {
     const double z = g.w / std::max(0.8, 2 * r), far_ = std::hypot(g.w, g.h) / z / 2 + 1;
     const float a = Sat(alpha);
+    if (i.onCard) {
+        if (!i.onCard->own.w) i.onCard->own = g;   // (an Effect has one)
+        i.onCard->all.push_back({ p, p, r, r, 0, a, tint ? *tint : Color{}, Color{}, Thing::Own, ModeNumber(mode), turn, tint ? 1 : 0 });
+        return;
+    }
     const double sn = std::sin(-turn), cs = std::cos(-turn);
     With(mode, [&](auto lay) {
         for (int y = std::max(0, (int)(p.y - far_)); y <= std::min(i.h - 1, (int)(p.y + far_)); ++y)
@@ -194,6 +201,7 @@ void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double t
     if (kind == "soft") { Capsule(i, p, p, r, r, 1, c, c, alpha, mode); return; }
     if (kind == "streak") { Capsule(i, p - dir * (r * 3), p, 0.3, std::max(0.5, r * 0.5), 0.3, c, c, alpha, mode); return; }
     if (kind == "circle") { Capsule(i, p, p, r, r, 0, c, c, alpha, mode); return; }
+    if (i.onCard) { i.onCard->all.push_back({ p, p, r, r, 0, alpha, c, c, kind == "square" ? Thing::Square : Thing::Star, ModeNumber(mode), turn }); return; }
     const int x0 = std::max(0, (int)(p.x - r * 1.5)), x1 = std::min(i.w - 1, (int)(p.x + r * 1.5) + 1);
     const int y0 = std::max(0, (int)(p.y - r * 1.5)), y1 = std::min(i.h - 1, (int)(p.y + r * 1.5) + 1);
     const bool square = kind == "square";

@@ -9,7 +9,7 @@
   },
   "tree": [
     {
-      "id": "Wd002126",
+      "id": "Wd002128",
       "level": "widget",
       "name": "Boss Frames",
       "visible": true,
@@ -20,7 +20,7 @@
       },
       "children": [
         {
-          "id": "Cp002096",
+          "id": "Cp002098",
           "level": "component",
           "kind": "visual",
           "name": "Backdrop",
@@ -105,7 +105,74 @@
           "children": []
         },
         {
-          "id": "Cp002097",
+          "id": "Cp002099",
+          "level": "component",
+          "kind": "visual",
+          "name": "Portrait",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "portrait.mode": "2d",
+            "role": "portrait",
+            "shape.kind": "circle",
+            "unit": "boss1"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [1607, 299.66],
+                "in": [7.367, 0],
+                "out": [-7.367, 0],
+                "type": 3
+              },
+              {
+                "p": [1593.66, 313],
+                "in": [0, -7.367],
+                "out": [0, 7.367],
+                "type": 3
+              },
+              {
+                "p": [1607, 326.34],
+                "in": [-7.367, 0],
+                "out": [7.367, 0],
+                "type": 3
+              },
+              {
+                "p": [1620.34, 313],
+                "in": [0, 7.367],
+                "out": [0, -7.367],
+                "type": 3
+              }
+            ],
+            "closed": true,
+            "fillOn": true,
+            "fill": "#366E91",
+            "strokeOn": false,
+            "stroke": "#1E1E1E",
+            "strokeWidth": 0,
+            "cap": "rounded"
+          },
+          "children": [
+            {
+              "id": "Fx002100",
+              "level": "effect",
+              "kind": "effect",
+              "name": "In Combat",
+              "visible": true,
+              "stack": 0,
+              "props": {
+                "anim.event": "combat",
+                "anim.trigger": "during",
+                "effect.kind": "pulse",
+                "effect.speed": "70",
+                "fx.amount": "3"
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "Cp002101",
           "level": "component",
           "kind": "action",
           "name": "Health Bar",
@@ -260,7 +327,7 @@
           },
           "children": [
             {
-              "id": "Fx002098",
+              "id": "Fx002102",
               "level": "effect",
               "kind": "effect",
               "name": "In Combat",
@@ -276,7 +343,7 @@
               "children": []
             },
             {
-              "id": "Fx002099",
+              "id": "Fx002103",
               "level": "effect",
               "kind": "support",
               "name": "Skull",
@@ -438,7 +505,7 @@
               "children": []
             },
             {
-              "id": "Fx002100",
+              "id": "Fx002104",
               "level": "effect",
               "kind": "effect",
               "name": "Disease",
@@ -457,7 +524,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -475,7 +542,7 @@
               "children": []
             },
             {
-              "id": "Fx002101",
+              "id": "Fx002105",
               "level": "effect",
               "kind": "effect",
               "name": "Bane and Curse",
@@ -494,7 +561,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -512,7 +579,7 @@
               "children": []
             },
             {
-              "id": "Fx002102",
+              "id": "Fx002106",
               "level": "effect",
               "kind": "effect",
               "name": "Poison",
@@ -531,7 +598,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -549,7 +616,7 @@
               "children": []
             },
             {
-              "id": "Fx002103",
+              "id": "Fx002107",
               "level": "effect",
               "kind": "effect",
               "name": "Bleed",
@@ -568,7 +635,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -586,7 +653,7 @@
               "children": []
             },
             {
-              "id": "Fx002104",
+              "id": "Fx002108",
               "level": "effect",
               "kind": "effect",
               "name": "Spell",
@@ -605,7 +672,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -623,7 +690,7 @@
               "children": []
             },
             {
-              "id": "Fx002105",
+              "id": "Fx002109",
               "level": "effect",
               "kind": "effect",
               "name": "Undispellable",
@@ -642,7 +709,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "12",
                 "fx.fadeout": "25",
-                "fx.graphic": "Fx002099",
+                "fx.graphic": "Fx002103",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -660,7 +727,7 @@
               "children": []
             },
             {
-              "id": "Fx002106",
+              "id": "Fx002110",
               "level": "effect",
               "kind": "support",
               "name": "Plus",
@@ -717,7 +784,7 @@
               "children": []
             },
             {
-              "id": "Fx002107",
+              "id": "Fx002111",
               "level": "effect",
               "kind": "effect",
               "name": "Healing over time",
@@ -736,7 +803,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "25",
                 "fx.fadeout": "30",
-                "fx.graphic": "Fx002106",
+                "fx.graphic": "Fx002110",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -754,7 +821,7 @@
               "children": []
             },
             {
-              "id": "Fx002108",
+              "id": "Fx002112",
               "level": "effect",
               "kind": "effect",
               "name": "Incoming heal",
@@ -773,7 +840,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "25",
                 "fx.fadeout": "30",
-                "fx.graphic": "Fx002106",
+                "fx.graphic": "Fx002110",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -791,7 +858,7 @@
               "children": []
             },
             {
-              "id": "Fx002109",
+              "id": "Fx002113",
               "level": "effect",
               "kind": "effect",
               "name": "Heal interrupted",
@@ -810,7 +877,7 @@
                 "fx.drag": "0",
                 "fx.fadein": "5",
                 "fx.fadeout": "40",
-                "fx.graphic": "Fx002106",
+                "fx.graphic": "Fx002110",
                 "fx.graphictint": "tint",
                 "fx.gravity": "0",
                 "fx.halo": "0",
@@ -830,7 +897,7 @@
           ]
         },
         {
-          "id": "Cp002110",
+          "id": "Cp002114",
           "level": "component",
           "kind": "visual",
           "name": "Health Bar Gloss",
@@ -960,7 +1027,7 @@
           "children": []
         },
         {
-          "id": "Cp002111",
+          "id": "Cp002115",
           "level": "component",
           "kind": "action",
           "name": "Resource Bar",
@@ -1078,7 +1145,7 @@
           "children": []
         },
         {
-          "id": "Cp002112",
+          "id": "Cp002116",
           "level": "component",
           "kind": "visual",
           "name": "Resource Bar Gloss",
@@ -1150,74 +1217,7 @@
           "children": []
         },
         {
-          "id": "Cp002113",
-          "level": "component",
-          "kind": "visual",
-          "name": "Portrait",
-          "visible": true,
-          "stack": 0,
-          "props": {
-            "portrait.mode": "2d",
-            "role": "portrait",
-            "shape.kind": "circle",
-            "unit": "boss1"
-          },
-          "shape": {
-            "points": [
-              {
-                "p": [1607, 299.66],
-                "in": [7.367, 0],
-                "out": [-7.367, 0],
-                "type": 3
-              },
-              {
-                "p": [1593.66, 313],
-                "in": [0, -7.367],
-                "out": [0, 7.367],
-                "type": 3
-              },
-              {
-                "p": [1607, 326.34],
-                "in": [-7.367, 0],
-                "out": [7.367, 0],
-                "type": 3
-              },
-              {
-                "p": [1620.34, 313],
-                "in": [0, 7.367],
-                "out": [0, -7.367],
-                "type": 3
-              }
-            ],
-            "closed": true,
-            "fillOn": true,
-            "fill": "#366E91",
-            "strokeOn": false,
-            "stroke": "#1E1E1E",
-            "strokeWidth": 0,
-            "cap": "rounded"
-          },
-          "children": [
-            {
-              "id": "Fx002114",
-              "level": "effect",
-              "kind": "effect",
-              "name": "In Combat",
-              "visible": true,
-              "stack": 0,
-              "props": {
-                "anim.event": "combat",
-                "anim.trigger": "during",
-                "effect.kind": "pulse",
-                "effect.speed": "70",
-                "fx.amount": "3"
-              },
-              "children": []
-            }
-          ]
-        },
-        {
-          "id": "Cp002115",
+          "id": "Cp002117",
           "level": "component",
           "kind": "visual",
           "name": "Health Percent",
@@ -1257,7 +1257,7 @@
           "children": []
         },
         {
-          "id": "Cp002116",
+          "id": "Cp002118",
           "level": "component",
           "kind": "visual",
           "name": "Name Text",
@@ -1298,7 +1298,7 @@
           "children": []
         },
         {
-          "id": "Cp002117",
+          "id": "Cp002119",
           "level": "component",
           "kind": "visual",
           "name": "Level Text",
@@ -1338,7 +1338,7 @@
           "children": []
         },
         {
-          "id": "Cp002118",
+          "id": "Cp002120",
           "level": "component",
           "kind": "visual",
           "name": "Elite Icon",
@@ -1394,7 +1394,7 @@
           },
           "children": [
             {
-              "id": "Fx002119",
+              "id": "Fx002121",
               "level": "effect",
               "kind": "effect",
               "name": "Breathe",
@@ -1410,7 +1410,7 @@
           ]
         },
         {
-          "id": "Cp002120",
+          "id": "Cp002122",
           "level": "component",
           "kind": "visual",
           "name": "Cast Plate",
@@ -1489,7 +1489,7 @@
           },
           "children": [
             {
-              "id": "Fx002121",
+              "id": "Fx002123",
               "level": "effect",
               "kind": "effect",
               "name": "In Combat",
@@ -1507,7 +1507,7 @@
           ]
         },
         {
-          "id": "Cp002122",
+          "id": "Cp002124",
           "level": "component",
           "kind": "action",
           "name": "Cast Bar",
@@ -1625,7 +1625,7 @@
           "children": []
         },
         {
-          "id": "Cp002123",
+          "id": "Cp002125",
           "level": "component",
           "kind": "visual",
           "name": "Cast Bar Gloss",
@@ -1697,7 +1697,7 @@
           "children": []
         },
         {
-          "id": "Cp002124",
+          "id": "Cp002126",
           "level": "component",
           "kind": "visual",
           "name": "Cast Name Text",
@@ -1737,7 +1737,7 @@
           "children": []
         },
         {
-          "id": "Cp002125",
+          "id": "Cp002127",
           "level": "component",
           "kind": "visual",
           "name": "Cast Time Text",

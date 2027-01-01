@@ -45,6 +45,21 @@ function X.PlateColor(unit)
     return nil
 end
 
+-- The same colour for a name over the world: light enough to be read on anything (a class colour is made for a bar).
+function X.NameColor(unit, r, g, b)
+    local hidden = S.Bindings.IsSecret
+    local _, class = Call(UnitClass, unit)
+    local c = type(class) == "string" and not hidden(class) and type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[class]
+    if c then r, g, b = c.r, c.g, c.b end
+    if hidden(r) or hidden(g) or hidden(b) then return r, g, b end
+    local light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if light < 0.68 then
+        local k = (0.68 - light) / (1 - light)
+        r, g, b = r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k
+    end
+    return r, g, b
+end
+
 -- Units whose plate stays the game's: things (herbs, ore, mailboxes), plates that only carry a gauge, and yourself.
 function X.PlateIsTheGames(unit)
     return X.Is(UnitIsGameObject, unit) or X.Is(UnitNameplateShowsWidgetsOnly, unit) or X.Is(UnitIsUnit, unit, "player")
@@ -198,8 +213,16 @@ X.Define("nameplate", {
                 f.bar:SetValue(1)
             end
             local show = S.Config and S.Config.Get("nameplates.show") or "both"
-            f:SetScale(tonumber(S.Config and S.Config.Get("nameplates.barsize")) or 1)
-            f.top:SetScale(tonumber(S.Config and S.Config.Get("nameplates.namesize")) or 1)
+            local barsize = tonumber(S.Config and S.Config.Get("nameplates.barsize")) or 1
+            local namesize = tonumber(S.Config and S.Config.Get("nameplates.namesize")) or 1
+            -- the game makes its plates smaller and bigger as it likes, with what hangs on them; a friend's keeps its size
+            local player = X.Is(UnitIsPlayer, unit)
+            local steady = player and not X.Is(UnitCanAttack, "player", unit)
+            local world = steady and WorldFrame and Num(Call(WorldFrame.GetEffectiveScale, WorldFrame)) or 1
+            for frame, size in pairs({ [f] = barsize, [f.top] = namesize }) do
+                if frame.SetIgnoreParentScale then frame:SetIgnoreParentScale(steady) end
+                frame:SetScale(size * (steady and world or 1))
+            end
             f.top:Show()
             local ok, r, g, b = pcall(X.PlateColor, unit)
             local own = ok and type(r) == "number"   -- (a secret colour is a number too, and may be shown)
@@ -208,10 +231,9 @@ X.Define("nameplate", {
             f.bar:SetShown(show ~= "name")
             if f.FormalizeShape and f.FormalizeShape.SetShown then f.FormalizeShape:SetShown(show ~= "name") end
             if not pcall(f.name.SetFormattedText, f.name, S.Bindings.NameText(unit)) then f.name:SetText("") end
-            if own and X.Is(UnitIsPlayer, unit) then f.name:SetTextColor(r, g, b) else f.name:SetTextColor(1, 1, 1) end
+            if own and player then f.name:SetTextColor(X.NameColor(unit, r, g, b)) else f.name:SetTextColor(1, 1, 1) end
             f.name:SetShown(show ~= "bar")
-            Room(plate, f, e.w * (Num(f:GetScale()) or 1),
-                (show ~= "name" and e.h * (Num(f:GetScale()) or 1) or 0) + (show ~= "bar" and 12 * (Num(f.top:GetScale()) or 1) or 0))
+            Room(plate, f, e.w * barsize, (show ~= "name" and e.h * barsize or 0) + (show ~= "bar" and 12 * namesize or 0))
             f.showing = show
             f.unit = unit
             f:Show()

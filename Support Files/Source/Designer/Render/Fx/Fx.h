@@ -108,6 +108,18 @@ Img Graphic(const Node* fx, bool tinted = false);
 // It keeps its own colours, or takes `tint`. r = half its width.
 void Stamp(Img& i, const Img& g, Vec2 p, double r, double turn, double alpha, const std::string& mode, const Color* tint = nullptr);
 void Splat(Img& i, const std::string& kind, Vec2 p, Vec2 dir, double r, double turn, Color c, double alpha, const std::string& mode);
+// One small thing laid on a picture (Capsule, Stamp, Splat, a stroke's ink), for the graphics card.
+struct Thing {
+    enum Kind { Capsule, Square, Star, Own, Ink };
+    Vec2 p, q;
+    double r0 = 0, r1 = 0, soft = 0, alpha = 1;
+    Color c0, c1;
+    int kind = Capsule, mode = 0;   // (the shader's number of the blend mode)
+    double turn = 0;
+    int tint = 0;
+};
+struct Things { std::vector<Thing> all; Img own; };
+int ModeNumber(const std::string& mode);
 struct Line { std::vector<Vec2> p; std::vector<double> at; double len = 0; bool closed = true; };
 Line Outline(const Shape* s, const Rect& box, double scale, double pad);
 Vec2 On(const Line& l, double d);
@@ -184,6 +196,19 @@ struct Fx {
     void Emboss();
     void Shine();
 };
+
+// ---- what the processor's way and the graphics card's share (FxRender.cpp)
+std::string KindOf(const Node* fx);
+double Reach(const Node* fx, double ms, const Rect& b);     // how far it may reach outside the box (design px)
+anim::Pose Inverse(const anim::Pose& p);
+bool TreatsWhatIsUnder(const std::string& kind);            // moved, it works on what lies there (like an adjustment layer)
+bool Reshapes(const std::string& kind);                     // it changes the whole picture, not only adds to it
+// What an Effect does to the whole: its strength; Pulse, Spin: grown and turned; Flash, Fade: how much is left.
+struct Whole { double strength = 1, grow = 1, turn = 0; float fade = 1; anim::Pose move; };
+Whole WholeOf(const Node* fx, const std::string& kind, const Scene& sc, double ms, Vec2 mid);
+// Echo, trails: where its copies come from and how strong each is; how they are laid ("back": behind it).
+std::vector<std::pair<anim::Pose, double>> Echoes(const Node* fx, const std::string& kind, const Scene& sc, double ms, const anim::Pose& back, std::string& mode);
+uint64_t LooksKey(uint64_t looks, Vec2 origin, double s, int part, int w, int h);   // the same picture again
 
 // Runs the Effect of that kind; false when there is none.
 bool Run(Fx& f, const std::string& kind);

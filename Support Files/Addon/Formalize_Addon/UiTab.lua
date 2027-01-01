@@ -6,7 +6,8 @@
 --   accent     the colour of the parts the design marks as its accent
 --   panel      how solid its backgrounds are          fade     its opacity out of combat
 --   unitscale  the size of its unit frames            bars     how many action bars it shows
---   self       you as the last member of your party frames
+--   self       you as the first member of your party frames
+--   textalpha, baralpha  how solid its texts and its bars are
 --   portrait, percent, numbers, details, decor        parts it shows or leaves out
 --   anim, animspeed                                    its animations
 --   x, y, turn, scale, alpha    the whole UI moved, turned about the middle of the screen (its Widgets
@@ -81,7 +82,7 @@ U.WHEN = {
     { "role_tank", "role", "Layout as a tank" }, { "role_healer", "role", "Layout as a healer" }, { "role_damage", "role", "Layout as a damage dealer" },
 }
 
-local COMBAT = { accent = true, panel = true, fade = true, portrait = true, percent = true, numbers = true, details = true,
+local COMBAT = { accent = true, panel = true, textalpha = true, baralpha = true, fade = true, portrait = true, percent = true, numbers = true, details = true,
     decor = true, anim = true, animspeed = true, alpha = true }
 
 local function Define(layout, what, spec)
@@ -154,10 +155,12 @@ function U.Prepare(layout)
         Define(layout, "accent", { kind = "choice", default = "design", choices = list, label = "Accent colour" })
     end
     Define(layout, "panel", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Background opacity" })
+    Define(layout, "textalpha", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Text opacity" })
+    Define(layout, "baralpha", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Bar opacity" })
     Define(layout, "fade", { kind = "number", default = 1, min = 0, max = 1, step = 0.05, format = "percent", label = "Opacity out of combat" })
     if units then Define(layout, "unitscale", { kind = "number", default = 1, min = 0.7, max = 1.4, step = 0.05, format = "percent", label = "Size of the unit frames" }) end
     if bars > 1 then Define(layout, "bars", { kind = "number", default = bars, min = 1, max = bars, step = 1, label = "Action bars shown" }) end
-    if party then Define(layout, "self", { kind = "bool", default = false, label = "You in the party frames" }) end
+    if party then Define(layout, "self", { kind = "bool", default = true, label = "You in the party frames (at the top)" }) end
     if has.portrait then Define(layout, "portrait", { kind = "bool", default = true, label = "Portraits" }) end
     if has.percent then Define(layout, "percent", { kind = "bool", default = true, label = "Percentages" }) end
     if has.numbers then Define(layout, "numbers", { kind = "bool", default = true, label = "Numbers" }) end
@@ -300,6 +303,50 @@ local function AccentColor(layout)
     for _, a in ipairs(U.ACCENTS) do if a.value == v then return a[1], a[2], a[3] end end
 end
 
+-- An accent the player chose that comes close to the colour of a bar makes that bar disappear in it. Near a bar the accent
+-- is made lighter or darker, as little as needed, until every bar of the Widget stands out from it.
+local function Far(r, g, b, c)   -- (as the eye sees it: green counts most, blue least)
+    local m = (r + c[1]) / 2
+    return math.sqrt((2 + m) * (r - c[1]) ^ 2 + 4 * (g - c[2]) ^ 2 + (3 - m) * (b - c[3]) ^ 2) / 3
+end
+local tones = setmetatable({}, { __mode = "k" })
+local function Tones(p)
+    if tones[p] then return tones[p] end
+    local out = {}
+    for _, l in Layers(p) do
+        if tostring(l.kind or ""):lower() == "bar" then
+            if type(l.tone) == "string" then out[#out + 1] = { S.Render.ParseColor(l.tone, 1, 1, 1) } end
+            local src = tostring(l.source or "")
+            if src:find("%.health$") then
+                local g = S.Render.HEALTH_RGB
+                if g then out[#out + 1], out[#out + 2] = g.green, g.lime end
+            elseif src:find("%.power$") then
+                for _, token in ipairs({ "MANA", "ENERGY", "RAGE" }) do
+                    local a, b, c = S.Render.PowerRGB(token)
+                    if a and (token == "MANA" or S.Render.PowerToken("player") == token) then out[#out + 1] = { a, b, c } end
+                end
+            end
+        end
+    end
+    tones[p] = out
+    return out
+end
+U.CLEAR = 0.3
+function U.Clear(p, r, g, b)
+    local list = type(p) == "table" and Tones(p) or {}
+    if not r or #list == 0 then return r, g, b end
+    local best, br, bg, bb = -1
+    for _, k in ipairs({ 0, 0.35, -0.4, 0.55, -0.6, 0.75, -0.75 }) do
+        local function mix(v) return k >= 0 and v + (1 - v) * k or v * (1 + k) end
+        local cr, cg, cb = mix(r), mix(g), mix(b)
+        local near = 9
+        for _, c in ipairs(list) do near = math.min(near, Far(cr, cg, cb, c)) end
+        if near >= U.CLEAR then return cr, cg, cb end
+        if near > best then best, br, bg, bb = near, cr, cg, cb end
+    end
+    return br, bg, bb
+end
+
 -- The backgrounds of a Widget: pictures marked as one, and those that lie behind its texts, bars or controls.
 local backs = setmetatable({}, { __mode = "k" })   -- parent table -> { [layer] = true }
 local FRONT = { accent = true, decor = true, portrait = true, percent = true, numbers = true, details = true }
@@ -347,6 +394,20 @@ local function Tint(fr, r, g, b, depth)
     if depth < 3 then for _, c in ipairs({ fr:GetChildren() }) do Tint(c, r, g, b, depth + 1) end end
 end
 
+-- How solid only the picture of a layer is, where its frame also carries texts and buttons (the pages of a settings window).
+local function Ground(lf, l, solid)
+    if solid == (lf.FormalizeGround or 1) then return end
+    lf.FormalizeGround = solid
+    local soft = {}
+    for k, pic in ipairs(lf.FormalizeSoft or {}) do
+        soft[pic] = true
+        pic:SetAlpha((tonumber(type(l.soft) == "table" and l.soft.a[k]) or 0) * solid)
+    end
+    for _, t in ipairs({ lf:GetRegions() }) do
+        if not soft[t] and t.SetAlpha and not (t.IsObjectType and (t:IsObjectType("FontString") or t:IsObjectType("MaskTexture"))) then t:SetAlpha(solid) end
+    end
+end
+
 -- Puts every look setting of a design on its frames (nothing secure is touched: allowed in combat).
 function U.Apply(layout)
     if type(layout.ui) ~= "table" then return end
@@ -361,7 +422,9 @@ function U.Apply(layout)
         Y.solid[layout] = solid < 1 and solid or nil
         Y.Repaint()
     end
+    local whole = { r, g, b }
     for _, f in ipairs(layout.frames or {}) do
+        local r, g, b = U.Clear(f.FormalizeDef, whole[1], whole[2], whole[3])
         for _, lf in ipairs(f.FormalizeLayerFrames or {}) do
             local l = lf.FormalizeLayerDef
             local part = type(l) == "table" and l.part
@@ -382,8 +445,13 @@ function U.Apply(layout)
                 S.Render.BackArt(lf)
             end
             local back = type(l) == "table" and U.Backs(f.FormalizeDef or {})[l]
-            if back or (part and part ~= "accent") then
-                local k = back and solid or (U.Get(layout, part) == false and 0 or 1)
+            local kind = type(l) == "table" and tostring(l.kind or "shape"):lower()
+            if back and (type(l.control) == "table" or kind ~= "shape") then
+                Ground(lf, l, solid)
+            elseif back or kind == "text" or kind == "bar" or (part and part ~= "accent") then
+                local k = back and solid or (part and part ~= "accent" and U.Get(layout, part) == false and 0 or 1)
+                if kind == "text" then k = k * (tonumber(U.Get(layout, "textalpha")) or 1)
+                elseif kind == "bar" then k = k * (tonumber(U.Get(layout, "baralpha")) or 1) end
                 if k ~= (lf.FormalizeUiAlpha or 1) then
                     lf.FormalizeUiAlpha = k
                     S.Render.LayerAlpha(lf)
@@ -504,6 +572,7 @@ S.ApplyActive = function(...)
             if not ok then S.Debug("UI settings of " .. Name(layout) .. ": " .. tostring(err)) end
         end
     end
+    if S.NativeGroup and S.NativeGroup.SortDesign then pcall(S.NativeGroup.SortDesign) end
     return unpack(r, 1, table.maxn(r))
 end
 

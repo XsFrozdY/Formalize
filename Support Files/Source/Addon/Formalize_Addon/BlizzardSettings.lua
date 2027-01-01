@@ -81,7 +81,8 @@ function B.Row(init)
             if Method(setting, "GetValue") == v then return true end
         end
         Method(setting, "SetValue", v)
-        if Method(setting, "GetCommitValue") ~= nil or type(setting.Commit) == "function" then Method(setting, "Commit") end
+        -- (only a change that waits to be confirmed has anything to commit: the game reports the others as an error)
+        if setting.pendingValue ~= nil then Method(setting, "Commit") end
         return true
     end
     local default = Method(setting, "GetDefaultValue")

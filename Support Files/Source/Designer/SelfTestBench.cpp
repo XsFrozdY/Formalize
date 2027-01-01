@@ -101,6 +101,10 @@ private:
             const char* file = std::max(std::strrchr(at[k]->file, '/'), std::strrchr(at[k]->file, '\\'));
             out_ += std::string(file ? file + 1 : at[k]->file) + ":" + at[k]->fn + " ";
         }
+        HMODULE in = nullptr;   // (and whose code it was in: the driver's, Direct2D's, ours)
+        wchar_t name[MAX_PATH] = {};
+        if (c.Rip && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)c.Rip, &in) && GetModuleFileNameW(in, name, MAX_PATH))
+            out_ += "in:" + Narrow(paths::FileName(name));
         out_ += "\n";
     }
     HANDLE who_ = nullptr;

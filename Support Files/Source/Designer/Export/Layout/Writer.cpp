@@ -766,6 +766,11 @@ std::wstring LayerLua(const OutParent& p, const OutLayer& l) {
             s += L"kind = \"bar\", source = " + LuaString(l.source) + L", direction = " + LuaString(l.direction) +
                  L", preview = " + Num3(l.preview) + L"," + ind + box() + file(L"svg", l.svg) + file(L"bg", l.bgSvg) +
                  file(L"line", l.lineSvg);
+            if (!l.shapes.empty()) {   // the colour it is seen in: the addon keeps the accent the player chose away from it
+                const Shape& f = *l.shapes.back();
+                const uint32_t c = f.hasFill && !f.fill.stops.empty() ? f.fill.stops[f.fill.stops.size() / 2].color : f.fillColor;
+                s += L", tone = " + LuaString(Color(c));
+            }
             if (l.heal) s += L"," + ind + L"heal = { color = " + LuaString(l.healColor) + file(L"svg", l.healSvg) + L" }";
             if (l.absorb) s += L"," + ind + L"absorb = { color = " + LuaString(l.absorbColor) + file(L"svg", l.absorbSvg) + L" }";
             if (l.rested) s += L"," + ind + L"rested = { color = " + LuaString(l.restedColor) + file(L"svg", l.restedSvg) + L" }";

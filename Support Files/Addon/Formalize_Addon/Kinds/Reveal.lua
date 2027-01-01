@@ -103,7 +103,8 @@ worker:Hide()
 worker:SetScript("OnUpdate", function()
     local made = 0
     for clip, c in pairs(V.clips) do
-        if c.done ~= V.on and (c.on or clip:IsVisible()) then
+        if c.front then c.done = V.on
+        elseif c.done ~= V.on and (c.on or clip:IsVisible()) then
             made = made + Apply(clip, c)
             if made >= PER_FRAME then return end
         end
@@ -117,9 +118,13 @@ function V.Clip(clip, cut)
     if not c then
         c = { list = {}, textures = {}, masked = setmetatable({}, { __mode = "k" }), done = false }
         V.clips[clip] = c
+    end
+    if not c.hooked then
+        c.hooked = true
         clip.FormalizeReveal = true
         clip:HookScript("OnShow", function() if c.done ~= V.on then worker:Show() end end)
     end
+    c.front = nil   -- (it cuts straight from now on)
     c.cut = cut ~= false
     clip:SetClipsChildren(c.cut and not c.on)
     if c.done ~= V.on then worker:Show() end
@@ -131,8 +136,38 @@ function V.Took(clip, pic)
     if not c or c.making then return end
     if Maskable(pic) then c.textures[#c.textures + 1] = pic
     else c.list[#c.list + 1] = { v = pic } end
+    if c.front then return end
     c.done = false
     if V.on then Apply(clip, c) end
+end
+
+-- A piece of a bar that is being filled just now, whose front stands slanted: everything beyond a line through x, y (from
+-- the frame's top left) is cut off, whichever way the line lies. dx, dy = the way the bar runs; size = a length that covers
+-- the piece. x = nil: whole again. Answers false when this client can't (the piece fades in then).
+function V.Front(clip, x, y, dx, dy, size)
+    local c = V.clips[clip]
+    if not c or not c.front then return x == nil end
+    if not x then
+        for _, e in ipairs(c.list) do if e.on then e.on = false Swap(e) end end
+        return true
+    end
+    if c.cant then return false end
+    local m = Mask(clip, c)
+    if not m or not m.SetRotation then c.cant = true return false end
+    for _, e in ipairs(c.list) do
+        if not (e.v.FormalizeSvg and Twin(clip, c, e)) then c.cant = true V.Front(clip) return false end
+    end
+    m:ClearAllPoints()
+    m:SetSize(size, size)
+    m:SetPoint("CENTER", clip, "TOPLEFT", x - dx * size / 2, -(y - dy * size / 2))
+    m:SetRotation(math.atan2(-dy, dx))
+    for _, e in ipairs(c.list) do if not e.on then e.on = true Swap(e) end end
+    return true
+end
+-- Its pictures are noted from the start, so a twin can be made when the front first gets there.
+function V.Slanted(clip)
+    V.clips[clip] = { list = {}, textures = {}, masked = {}, done = V.on, cut = false, front = true }
+    clip.FormalizeReveal = true
 end
 
 -- Do twins stand in for the vector objects of this frame now?

@@ -410,6 +410,98 @@ local function Apply(e, ms, fxms)
     e.at = ms
 end
 
+-- A timeline that only fades, round and round, needs nobody to work out every picture: the game runs it itself (an
+-- AnimationGroup, on its own clock), and Lua does nothing while it plays. Everything else stays as it is below: turning,
+-- moving points, events, effects and what hangs on something else.
+local HAND_STEPS, HAND_MOST = 12, 90   -- straight pieces a curve is made of (about one percent off at most); the most of them
+local function Handable(e)
+    local own = e.own
+    if e.parent or e.fx or e.groups or e.links or e.event or e.rule or not own or own.trigger or own.frames or e.frame.FormalizeFx then return false end
+    if own.mode ~= "loop" and own.mode ~= "endless" or (tonumber(own.start) or 0) ~= 0 or (tonumber(own.stop) or 0) < 100 then return false end
+    local fades = false
+    for name, keys in pairs(own.ch or {}) do
+        for i = 5, type(keys) == "table" and #keys or 0, 3 do
+            if keys[i] ~= keys[2] then
+                if name ~= "opacity" then return false end
+                fades = true
+            end
+        end
+    end
+    return fades and type(e.frame.CreateAnimationGroup) == "function"
+end
+-- The moments its opacity is given at: { ms, opacity, whether it stays so until the next one }.
+local function Moments(own)
+    local keys, stop, out = own.ch.opacity, tonumber(own.stop), {}
+    local function add(ms) out[#out + 1] = { ms, math.max(0, math.min(1, A.Evaluate(keys, ms, 100) / 100)) } end
+    local last = 0
+    add(0)
+    for i = 1, math.floor(#keys / 3) do
+        local ms = keys[i * 3 - 2]
+        if ms > last then
+            local mode = i > 1 and keys[i * 3 - 3] or 0
+            local to, n = math.min(ms, stop), (mode == 0 or mode == 4) and 1 or HAND_STEPS
+            out[#out][3] = mode == 4
+            for k = 1, n do add(last + (to - last) * k / n) end
+            last = to
+            if ms >= stop then break end
+        end
+    end
+    if last < stop then add(stop) end
+    return out
+end
+local function HandBack(e)
+    if e.hand then pcall(e.hand.Stop, e.hand) end
+    e.hand, e.handAs = nil, nil
+end
+-- Gives it to the game, or looks after it there. True while the game runs it.
+local function Hand(e, at, rate)
+    if e.noHand == nil then e.noHand = not Handable(e) end
+    if e.noHand then return false end
+    local speed = rate * (S.Motion and S.Motion.Speed() or 1)
+    if speed <= 0 then HandBack(e) return false end
+    local alpha = e.alpha * (e.user and e.user.a or 1)
+    local stop = tonumber(e.own.stop)
+    if e.hand and e.handAs == alpha and e.handSpeed == speed then
+        -- (what is hidden may be stopped by the game: looked at now and then)
+        local real = GetTime()
+        if real < (e.handLook or 0) then return true end
+        e.handLook = real + 0.5
+        if not e.frame:IsVisible() then return true end
+        if e.hand:IsPlaying() then e.handMisses = nil return true end
+        e.handMisses = (e.handMisses or 0) + 1
+        if e.handMisses > 4 then HandBack(e) e.noHand = true return false end
+        e.hand:Play(false, math.fmod(at, stop) / 1000)
+        return true
+    end
+    local ok, g = pcall(function()
+        local g = e.handGroup
+        if g then g:Stop() end
+        if not g or e.handAs ~= alpha then
+            local m = Moments(e.own)
+            if #m - 1 > HAND_MOST then error("too long") end
+            if not g then
+                g = e.frame:CreateAnimationGroup()
+                g:SetLooping("REPEAT")
+                e.handGroup, e.handSteps = g, {}
+            end
+            for i = 1, #m - 1 do
+                local a = e.handSteps[i] or g:CreateAnimation("Alpha")
+                e.handSteps[i] = a
+                a:SetOrder(i)
+                a:SetDuration((m[i + 1][1] - m[i][1]) / 1000)
+                a:SetFromAlpha(m[i][2] * alpha)
+                a:SetToAlpha((m[i][3] and m[i][2] or m[i + 1][2]) * alpha)
+            end
+        end
+        g:SetAnimationSpeedMultiplier(speed)
+        g:Play(false, math.fmod(at, stop) / 1000)
+        return g
+    end)
+    if not ok then HandBack(e) e.noHand = true return false end
+    e.hand, e.handAs, e.handSpeed, e.handLook = g, alpha, speed, GetTime() + 0.5
+    return true
+end
+
 local sinceDraw = 0
 local function Tick(_, dt)
     if not clock0 or #playing == 0 then driver:Hide(); return end
@@ -423,16 +515,19 @@ local function Tick(_, dt)
     for i = #playing, 1, -1 do
         local e = playing[i]
         if e.frame.FormalizeAnimStop then
+            HandBack(e)
             table.remove(playing, i)
         elseif rates[e.design] == 0 then
-            if not e.still then e.still = true; pcall(Apply, e, 0) end   -- turned off for this UI: at rest
+            if not e.still then e.still = true; HandBack(e); pcall(Apply, e, 0) end   -- turned off for this UI: at rest
         elseif e.rule and A.Follow(e, ms) then   -- (Follow answers nothing: only looked after here)
         elseif e.waiting then
             any = any or e.fx ~= nil   -- waits for its event (A.Fire); effects on it still run
             if e.fx then pcall(Apply, e, e.held or 0, (ms - (e.f0 or 0)) * (rates[e.design] or 1)) end
         else
             local at = (ms - e.t0) * (rates[e.design] or 1)
-            local ok = pcall(Apply, e, at, (ms - (e.f0 or 0)) * (rates[e.design] or 1))
+            local given = Hand(e, at, rates[e.design] or 1)
+            if given then e.at = at end
+            local ok = given or pcall(Apply, e, at, (ms - (e.f0 or 0)) * (rates[e.design] or 1))
             if ok and e.rule then any = true
             elseif ok and e.event and (e.mode or "event") ~= "stopon" and e.mode ~= "stopduring" and Over(e, at) then
                 e.waiting, e.held = true, at   -- played: holds its end until its event happens again
@@ -754,5 +849,5 @@ end
 
 -- Moves every animation to ms since its start (the addon tester steps time with this).
 function A.StepTo(ms)
-    for _, e in ipairs(playing) do pcall(Apply, e, ms) end
+    for _, e in ipairs(playing) do HandBack(e) pcall(Apply, e, ms) end
 end

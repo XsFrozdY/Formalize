@@ -15,9 +15,9 @@ F.LIST = {
     { key = "junk", label = "Junk" },
     { key = "equipment", label = "Gear" },
     { key = "sets", label = "Equipment sets" },
-    { key = "potions", label = "Potions, Elixirs & Flasks" },
+    { key = "potions", label = "Recovery Items" },
     { key = "scrolls", label = "Scrolls" },
-    { key = "buffs", label = "Buff items" },
+    { key = "buffs", label = "Buff Items" },
     { key = "recipes", label = "Recipes" },
     { key = "containers", label = "Containers" },
     { key = "hearth", label = "Hearthstone & toys" },
@@ -72,6 +72,17 @@ for _, id in ipairs({ 6265, 17020, 17026, 17028, 17029, 17030, 17031, 17032, 170
     8925, 18256, 22147, 22148, 44605, 44614, 44615, 37201, 21991, 23768 }) do CLASS_REAGENT_IDS[id] = true end
 F.CLASS_REAGENT_IDS = CLASS_REAGENT_IDS
 
+-- What gives health or a resource back: the stones of warlocks and mages are no potions to the game.
+local RECOVERY_IDS = {}
+for _, id in ipairs({ 5232, 5509, 5510, 5511, 5512, 9421, 16892, 16893, 16895, 16896, 19004, 19005, 19006, 19007, 19008, 19009, 19010, 19011, 19012, 19013,
+    1199, 5513, 5514, 8007, 8008 }) do RECOVERY_IDS[id] = true end
+-- Potions that make you stronger or hide you, but give nothing back; and the sleeping bag.
+local BUFF_IDS = { [211527] = true }
+for _, id in ipairs({ 1450, 2459, 3384, 3387, 3823, 4623, 5634, 6048, 6049, 6050, 6051, 6052, 6372, 9036, 9172, 13455, 13456, 13457, 13458, 13459, 13460,
+    13461, 20008, 23696, 23698, 250932, 250933, 250934, 250935, 250936, 250937, 250938, 250939, 250940, 250941, 250942, 250943, 250950, 250951, 250952,
+    250953, 250954, 250955, 274709, 274710, 274711, 274712, 281234 }) do BUFF_IDS[id] = true end
+F.RECOVERY_IDS, F.BUFF_IDS = RECOVERY_IDS, BUFF_IDS
+
 local band = function(a, b) return B.Data and B.Data.band(a, b) or 0 end
 
 local function IsEquipment(it)
@@ -106,6 +117,8 @@ function F.Candidates(it, ctx)
     if ctx.setIDs and it.id and ctx.setIDs[it.id] then add("sets") end
     if (it.id and TOOL_IDS[it.id]) or (class == WEAPON and (sub == 14 or sub == 20)) then add("tools") end
     if class == QUEST or it.quest then add("quest") end
+    if it.id and RECOVERY_IDS[it.id] then add("potions") end
+    if (it.id and BUFF_IDS[it.id]) or (type(it.name) == "string" and it.name:lower():find("sleeping bag", 1, true)) then add("buffs") end
     if it.id and (HEARTH_IDS[it.id] or IsToy(it.id)) then add("hearth") end
     if class == KEY or band(fam, 256) ~= 0 then add("keys") end
     if class == PROJECTILE then add("ammo") end
@@ -119,7 +132,7 @@ function F.Candidates(it, ctx)
     if IsEquipment(it) then add("equipment") end
     if class == CONSUMABLE then
         if sub == 5 then add("food")
-        elseif sub == 1 or sub == 2 or sub == 3 then add("potions")
+        elseif sub == 1 then add("potions")
         elseif sub == 7 then add("bandages")
         elseif sub == 4 then add("scrolls")
         else add("buffs") end

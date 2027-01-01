@@ -154,6 +154,8 @@ void AddModeSteps();      // SelfTestModes.cpp (the Options make room; what work
 void AddAdditionSteps();  // SelfTestAddition.cpp
 void AddProofSteps();     // SelfTestProof.cpp
 void AddFxGameSteps();    // SelfTestFxGame.cpp
+void AddFxCardSteps();    // SelfTestFxCard.cpp
+bool FxCardCheck(std::string& report);
 void AddShippedSteps();   // SelfTestShipped.cpp
 void AddHomeSteps();      // SelfTestHome.cpp
 void AddWordSteps();      // SelfTestWords.cpp

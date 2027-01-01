@@ -8,15 +8,22 @@ X.Define("ammo", {
     preview = function(e) e.text:SetText("200") end,
     events = { "UNIT_INVENTORY_CHANGED", "BAG_UPDATE", "PLAYER_EQUIPMENT_CHANGED" },
     update = function(e)
-        local count = Num(Call(GetInventoryItemCount, "player", 0))   -- slot 0: the ammo slot
-        if not count or count <= 0 then
-            local item = Call(GetInventoryItemID, "player", 0)
-            count = item and Num(Call(GetItemCount, item)) or nil
-        end
+        -- the kind you have the fewest of. Who doesn't shoot arrows or bullets sees nothing of it, and nothing is there.
         local AB = S.ActionBars
-        e.text:SetText(AB and AB.AmmoText and AB.AmmoText(count) or (count and tostring(count) or ""))
-        if e.mark then S.Style.IconAlpha(e.mark, count and 1 or 0.45) end   -- (nothing to shoot with: faint)
-        if count and count < 100 then e.text:SetTextColor(1, 0.3, 0.25) else
+        local list, count = AB.Ammo()
+        local away = not list
+        if e.lf.FormalizeAway ~= away then
+            e.lf.FormalizeAway = away
+            e.lf.FormalizeEmpty = away or nil
+            S.Render.LayerAlpha(e.lf)
+            if not InCombatLockdown() then pcall(e.lf.EnableMouse, e.lf, not away) end
+            local f = e.lf:GetParent()
+            if S.InfoStrip and f and f.FormalizeLayerFrames then pcall(S.InfoStrip.Arrange, f) end
+        end
+        if away then e.text:SetText("") return end
+        e.text:SetText(count > 0 and AB.AmmoText(count) or "0")
+        if e.mark then S.Style.IconAlpha(e.mark, count > 0 and 1 or 0.45) end   -- (nothing to shoot with: faint)
+        if count < 100 then e.text:SetTextColor(1, 0.3, 0.25) else
             e.text:SetTextColor(S.Render.ParseColor(e.opts.color, 1, 1, 1, 1))
         end
     end,

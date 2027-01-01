@@ -1,5 +1,6 @@
 #include "Render/Gfx.h"
 #include "Core/Trace.h"
+#include "Render/Card.h"
 #include "Render/FxRender.h"
 #include "Render/Old/Draw.h"
 #include "Render/Old/Pictures.h"
@@ -116,6 +117,7 @@ void gfx::Shutdown() {
     FZ_TRACE();
     ForgetLaid(0);
     fxr::FreeSheets();
+    card::End();
     for (auto& kv : g_formats) kv.second->Release();
     g_formats.clear();
     svg::ClearCache();

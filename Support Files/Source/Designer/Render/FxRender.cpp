@@ -1,4 +1,5 @@
 #include "Render/Fx/Fx.h"
+#include "Render/FxCard.h"
 #include "Anim/Happening.h"
 #include <array>
 #include <list>
@@ -10,18 +11,24 @@ namespace fz::fxr {
 
 // ------------------------------------------------------------------ one Effect
 
-namespace { double Reach(const Node* fx, double ms, const Rect& b); }
+bool TreatsWhatIsUnder(const std::string& kind) {
+    static const char* const all[] = { "tint", "huesat", "levels", "gradientmap", "posterize", "edges", "emboss" };
+    return (kind.rfind("blur.", 0) == 0 && kind.rfind("blur.radial", 0) != 0) || std::any_of(std::begin(all), std::end(all), [&](const char* k) { return kind == k; });
+}
+bool Reshapes(const std::string& kind) {
+    static const char* const all[] = { "wave", "displace", "twirl", "bulge", "ripple", "wipe", "dissolve", "iris", "blinds", "mosaic" };
+    return std::any_of(std::begin(all), std::end(all), [&](const char* k) { return kind == k; });
+}
 
 void Apply(Img& img, const Node* fx, double ms, double s, double pad, const Rect& box, const Shape* outline) {
     FZ_TRACE();
     if (img.w < 2 || img.h < 2) return;
-    std::string kind = fx->Prop("effect.kind", "glow");
-    if (kind == "glow.outer" || kind == "glow.inner") kind = "glow";
+    const std::string kind = KindOf(fx);
     const Img before = fx->PropNum("opacity", 100) < 100 || !fx->Prop("anim.opacity").empty() ? img : Img{};
     Fx f(img, fx, ms, s, pad, box, outline);
     const Fx::Moved at = f.Where();
     if (!at.on || kind == "glow" || kind == "shadow" || kind == "particles" || kind == "burst" || kind == "sparks") Run(f, kind);   // Render/Fx/<Effect>.cpp
-    else if ((kind.rfind("blur.", 0) == 0 && kind.rfind("blur.radial", 0) != 0) || kind == "tint" || kind == "huesat" || kind == "levels" || kind == "gradientmap" || kind == "posterize" || kind == "edges" || kind == "emboss") {
+    else if (TreatsWhatIsUnder(kind)) {
         // it treats what lies under it: like an adjustment layer that was moved
         const Img was = img;
         Run(f, kind);
@@ -37,8 +44,7 @@ void Apply(Img& img, const Node* fx, double ms, double s, double pad, const Rect
         Warp(img, [&](double x, double y) { return at.To({ x, y }); });
         const Img there = img;
         Run(f, kind);
-        static const char* const bends[] = { "wave", "displace", "twirl", "bulge", "ripple", "wipe", "dissolve", "iris", "blinds", "mosaic" };
-        if (std::any_of(std::begin(bends), std::end(bends), [&](const char* k) { return kind == k; })) {   // (it reshapes the whole picture)
+        if (Reshapes(kind)) {
             Warp(img, [&](double x, double y) { return at.From({ x, y }); });
         } else {
         for (size_t q = 0; q < img.px.size(); ++q) img.px[q] -= there.px[q];
@@ -57,8 +63,6 @@ void Apply(Img& img, const Node* fx, double ms, double s, double pad, const Rect
 }
 
 // -------------------------------------------------------------- the whole Component
-
-namespace {
 
 std::string KindOf(const Node* fx) {
     const std::string k = fx->Prop("effect.kind", "glow");
@@ -90,7 +94,9 @@ double Reach(const Node* fx, double ms, const Rect& b) {
     return 0;
 }
 
+namespace {
 D2D1_MATRIX_3X2_F Matrix(const anim::Pose& p) { return D2D1::Matrix3x2F((float)p.a, (float)p.b, (float)p.c, (float)p.d, (float)p.e, (float)p.f); }
+} // namespace
 anim::Pose Inverse(const anim::Pose& p) {
     anim::Pose r;
     const double det = p.a * p.d - p.b * p.c;
@@ -100,6 +106,7 @@ anim::Pose Inverse(const anim::Pose& p) {
     return r;
 }
 
+namespace {
 // What effects are drawn on, kept by size: the same Components ask for the same sizes for every picture.
 struct Sheet { int w = 0, h = 0; IWICBitmap* bmp = nullptr; ID2D1RenderTarget* rt = nullptr; bool busy = false; unsigned long long used = 0; };
 std::list<Sheet> g_sheets;
@@ -136,6 +143,7 @@ Sheet* SheetOf(int w, int h) {
 
 // Draws with Direct2D into a picture; the drawing works in design px.
 
+void DropSheets();
 bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& draw) {
     Sheet* sh = SheetOf(out.w, out.h);
     if (!sh) return false;
@@ -168,7 +176,7 @@ bool Paint(Img& out, double s, Vec2 origin, const std::function<void(Gfx&)>& dra
         }
         SafeRelease(lock);
     }
-    if (!ok) FreeSheets();
+    if (!ok) DropSheets();
     return ok;
 }
 
@@ -194,7 +202,8 @@ bool PaintKept(Img& out, uint64_t key, double s, Vec2 origin, const std::functio
     return true;
 }
 
-void FreeSheets() {
+void FreeSheets() { oncard::Free(); DropSheets(); }
+void DropSheets() {
     FZ_TRACE();
     for (auto it = g_sheets.begin(); it != g_sheets.end();) {
         if (it->busy) { ++it; continue; }
@@ -324,6 +333,50 @@ double PadOf(const Node*, const std::vector<const Node*>& all, const Rect& bound
     return pad;
 }
 
+Whole WholeOf(const Node* fx, const std::string& k, const Scene& sc, double ms, Vec2 mid) {
+    Whole r;
+    const bool own = k == "pulse" || k == "flash" || k == "fade";
+    const double sp = own || k == "spin" ? fxp::Num(fx, "effect.speed", ms) / 100 : 1;
+    r.strength = anim::Evaluate(anim::Read(fx, "opacity"), anim::LocalTime(fx, ms), fx->PropNum("opacity", 100)) / 100 * (sc.acts && own ? happening::Strength(fx, ms) : 1);
+    if (k == "pulse") r.grow = 1 + r.strength * fxp::Num(fx, "fx.amount", ms) / 100 * std::sin(2 * kPi * ms * sp / 1000);
+    if (k == "spin") r.turn = (fxp::On(fx, "fx.back") ? -1 : 1) * 2 * kPi * ms * sp / 2000;
+    if (k == "pulse" || k == "spin") {
+        const double cs = std::cos(r.turn) * r.grow, sn = std::sin(r.turn) * r.grow;
+        anim::Pose& p = r.move;
+        p.a = cs; p.b = sn; p.c = -sn; p.d = cs; p.moved = true;
+        p.e = mid.x - (cs * mid.x - sn * mid.y); p.f = mid.y - (sn * mid.x + cs * mid.y);
+    }
+    if (k == "flash" || k == "fade") {
+        const double lo = fxp::Num(fx, "fx.low", ms) / 100, c = 0.5 + 0.5 * std::cos(2 * kPi * ms * sp / (k == "flash" ? 600 : 2000));
+        r.fade = (float)(1 - r.strength + r.strength * (lo + (1 - lo) * c));
+    }
+    return r;
+}
+
+std::vector<std::pair<anim::Pose, double>> Echoes(const Node* fx, const std::string& k, const Scene& sc, double ms, const anim::Pose& back, std::string& mode) {
+    const bool echo = k == "echo";
+    const int n = (int)fxp::Num(fx, "fx.count", ms);
+    const double step = echo ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
+    mode = echo ? fxp::Str(fx, "fx.op") : "back";
+    double a = echo ? fxp::Num(fx, "fx.start", ms) : fxp::Num(fx, "fx.opacity", ms) / 100;
+    const double keep = echo ? fxp::Num(fx, "fx.decay", ms) : 1;
+    std::vector<std::pair<anim::Pose, double>> copies;
+    for (int q = 1; q <= n; ++q) {
+        a *= keep;
+        if (ms + step * q < 0) break;
+        copies.push_back({ Inverse(sc.poseAt(ms + step * q).Then(back)), echo ? a : a * (1 - (double)(q - 1) / n) / std::max(1.0, n / 4.0) });
+    }
+    return copies;
+}
+
+uint64_t LooksKey(uint64_t looks, Vec2 origin, double s, int part, int w, int h) {
+    uint64_t key = 1469598103934665603ull;
+    const double all[] = { origin.x, origin.y, s, (double)part, (double)w, (double)h };
+    for (const double v : all) { uint64_t u; std::memcpy(&u, &v, 8); key = (key ^ u) * 0xff51afd7ed558ccdull; key ^= key >> 32; }
+    key = (key ^ looks) * 0xff51afd7ed558ccdull;
+    return key ^ (key >> 32);
+}
+
 namespace {
 // The Effects of `list` on a picture, in order. `move` and `alpha`: what Pulse, Spin, Flash and Fade do to
 // the whole (moves), else they are drawn into the picture.
@@ -333,44 +386,23 @@ void Run(Img& img, const Node* comp, const std::vector<const Node*>& list, const
     const anim::Pose back = Inverse(sc.poseAt ? sc.poseAt(ms) : anim::Pose{});
     for (const Node* fx : list) {
         const std::string k = KindOf(fx);
-        const double sp = k == "pulse" || k == "flash" || k == "fade" || k == "spin" ? fxp::Num(fx, "effect.speed", ms) / 100 : 1;
-        const double op = anim::Evaluate(anim::Read(fx, "opacity"), anim::LocalTime(fx, ms), fx->PropNum("opacity", 100)) / 100 *
-                          (sc.acts && (k == "pulse" || k == "flash" || k == "fade") ? happening::Strength(fx, ms) : 1);
-        const bool unbound = fx->Prop("effect.region") == "unbound";
+        const Whole now = WholeOf(fx, k, sc, ms, mid);
+        const double op = now.strength;
         if (k == "posterizetime") continue;
         if (k == "pulse" || k == "spin") {
-            const double z = k == "pulse" ? 1 + op * fxp::Num(fx, "fx.amount", ms) / 100 * std::sin(2 * kPi * ms * sp / 1000) : 1;
-            const double a = k == "spin" ? (fxp::On(fx, "fx.back") ? -1 : 1) * 2 * kPi * ms * sp / 2000 : 0;
-            const double cs = std::cos(a) * z, sn = std::sin(a) * z;
-            if (moves) {
-                anim::Pose p;
-                p.a = cs; p.b = sn; p.c = -sn; p.d = cs; p.moved = true;
-                p.e = mid.x - (cs * mid.x - sn * mid.y); p.f = mid.y - (sn * mid.x + cs * mid.y);
-                move = move.Then(p);
-            } else {
+            if (moves) move = move.Then(now.move);
+            else {
                 const Vec2 c{ (mid.x - origin.x) * s, (mid.y - origin.y) * s };
-                Warp(img, [&](double x, double y) { return c + Rotate((Vec2{ x, y } - c) / std::max(0.01, z), {}, -a); });
+                Warp(img, [&](double x, double y) { return c + Rotate((Vec2{ x, y } - c) / std::max(0.01, now.grow), {}, -now.turn); });
             }
         } else if (k == "flash" || k == "fade") {
-            if (unbound) continue;   // the screen's (ScreenTint)
-            const double lo = fxp::Num(fx, "fx.low", ms) / 100, c = 0.5 + 0.5 * std::cos(2 * kPi * ms * sp / (k == "flash" ? 600 : 2000));
-            const float v = (float)(1 - op + op * (lo + (1 - lo) * c));
-            if (moves) alpha *= v; else for (float& q : img.px) q *= v;
+            if (fx->Prop("effect.region") == "unbound") continue;   // the screen's (ScreenTint)
+            if (moves) alpha *= now.fade; else for (float& q : img.px) q *= now.fade;
         } else if (k == "echo" || k == "time.trails") {
             if (!sc.poseAt) continue;
-            const bool echo = k == "echo";
-            const int n = (int)fxp::Num(fx, "fx.count", ms);
-            const double step = echo ? fxp::Num(fx, "fx.time", ms) : -fxp::Num(fx, "fx.time", ms) / std::max(1, n);
-            const std::string mode = echo ? fxp::Str(fx, "fx.op") : "back";
-            double a = echo ? fxp::Num(fx, "fx.start", ms) : fxp::Num(fx, "fx.opacity", ms) / 100;
-            const double keep = echo ? fxp::Num(fx, "fx.decay", ms) : 1;
+            std::string mode;
             const Img src = img;
-            std::vector<std::pair<anim::Pose, double>> copies;
-            for (int q = 1; q <= n; ++q) {
-                a *= keep;
-                if (ms + step * q < 0) break;
-                copies.push_back({ Inverse(sc.poseAt(ms + step * q).Then(back)), echo ? a : a * (1 - (double)(q - 1) / n) / std::max(1.0, n / 4.0) });
-            }
+            const auto copies = Echoes(fx, k, sc, ms, back, mode);
             if (mode == "back") std::fill(img.px.begin(), img.px.end(), 0.f);
             for (size_t q = copies.size(); q-- > 0;) {
                 const anim::Pose& r = copies[q].first;
@@ -452,6 +484,12 @@ void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
     s = std::min(s, std::sqrt(500000.0 / std::max(1.0, w * h)));   // big things are worked on smaller, so they still play smoothly
     const int iw = std::max(2, (int)std::ceil(w * s)), ih = std::max(2, (int)std::ceil(h * s));
 
+    {
+        std::vector<oncard::Pass> on;
+        for (const Pass& p : passes) on.push_back({ p.part, &p.fx });
+        if (oncard::Draw(g, comp, on, whole, sc, ms, s, origin, pad, iw, ih)) return;
+    }
+
     anim::Pose move;
     float alpha = 1;
     auto run = [&](Img& img, const std::vector<const Node*>& list, bool moves) { Run(img, comp, list, sc, ms, s, origin, pad, moves, move, alpha); };
@@ -462,12 +500,7 @@ void Draw(Gfx& g, const Node* comp, bool bar, const Scene& sc) {
         const auto paint = [&](Gfx& pg) { sc.draw(pg, p.part, ms); };
         // A bar's background and whatever holds still are drawn once, not for every picture.
         if (sc.looks && p.part != 2) {
-            struct { uint64_t looks; double x, y, s; int part, w, h; } const at{ sc.looks, origin.x, origin.y, s, p.part, iw, ih };
-            uint64_t key = 1469598103934665603ull;
-            const double all[] = { at.x, at.y, at.s, (double)at.part, (double)at.w, (double)at.h };
-            for (const double v : all) { uint64_t u; std::memcpy(&u, &v, 8); key = (key ^ u) * 0xff51afd7ed558ccdull; key ^= key >> 32; }
-            key = (key ^ at.looks) * 0xff51afd7ed558ccdull;
-            key ^= key >> 32;
+            const uint64_t key = LooksKey(sc.looks, origin, s, p.part, iw, ih);
             if (!PaintKept(img, key, s, origin, paint)) continue;
         } else if (!Paint(img, s, origin, paint)) continue;
         run(img, p.fx, passes.size() == 1);

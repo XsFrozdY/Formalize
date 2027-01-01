@@ -74,6 +74,29 @@ void Lines(Gfx& g, const Rect& b, float a, float size, const std::vector<std::pa
     }
 }
 
+// The quest list as the game shows it: how many quests, the category, each quest with its level, and for each thing it
+// asks for the name, how many there are, and how far along that is (Kinds/QuestList.lua). The design's own bar stands under
+// the first one.
+void QuestLines(Gfx& g, const Rect& b, float a, float size) {
+    struct Line { const wchar_t* s; unsigned c; int in; double share; };
+    static const Line kLines[] = { { L"Quests 12/25", 0xFFFFFF, 0, -1 }, { L"Teldrassil", 0xFFD24A, 0, -1 }, { L"[8] Webwood Venom", 0x40C040, 1, -1 },
+        { L"Webwood Spider", 0xE0E0E0, 2, -1 }, { L"6/10 (60%)", 0xE0E0E0, 2, -1 }, { L"", 0, 2, 0 }, { L"[10] The Balance of Nature", 0xFFD24A, 1, -1 },
+        { L"Nightsaber", 0xE0E0E0, 2, -1 }, { L"4/7 (57%)", 0xE0E0E0, 2, -1 }, { L"", 0, 2, 0.57 }, { L"Thistle Boar", 0xE0E0E0, 2, -1 }, { L"2/4 (50%)", 0xE0E0E0, 2, -1 }, { L"", 0, 2, 0.5 } };
+    const double step = size * 1.45;
+    double y = b.t + 2;
+    for (const Line& l : kLines) {
+        const double left = b.l + 4 + l.in * size * 0.6;
+        if (y + step > b.b + 1) break;
+        if (*l.s) g.Text(l.s, { left, y, b.r - 4, y + step }, size, Color::Rgb((int)l.c, a), Align::Left);
+        else if (l.share > 0) {
+            const Rect bar{ left, y + step * 0.15, b.r - 8, y + step * 0.65 };
+            g.FillRect(bar, Color::Rgb(0xEDAE2E, 0.3f * a));
+            g.FillRect({ bar.l, bar.t, bar.l + bar.W() * l.share, bar.b }, Color::Rgb(0xEDAE2E, a));
+        }
+        y += step;
+    }
+}
+
 // The shape the design gives the rows of its lists (its meter's, else its auras'); nullptr: none.
 const Node* RowShape(const Node* n) {
     FZ_TRACE();
@@ -278,7 +301,7 @@ void Draw(Gfx& g, const Node* n, const Shape& shape, float a) {
     ID2D1PathGeometry* geo = BuildGeometry(shape);
     ID2D1Layer* layer = nullptr;
     if (!geo || FAILED(g.rt()->CreateLayer(&layer))) { if (geo) geo->Release(); return; }
-    g.rt()->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
+    g.rt()->PushLayer(D2D1::LayerParameters(gfx::R(b.Inset(-2)), geo), layer);   // (one without an end is as large as the whole canvas)
     if (!window.empty()) windowpreview::Draw(g, window, b, a);
     else if (role == "portrait") Portrait(g, b, a);
     else if (role == "minimap" || role == "map") Map(g, b, a);
@@ -292,8 +315,7 @@ void Draw(Gfx& g, const Node* n, const Shape& shape, float a) {
     else if (role == "chat") Lines(g, b, a, 12.f, { { L"[1. General] Thaelis Dawnwhisper: Anyone for the caves?", 0xFFC0C0 }, { L"[Party] Brakka Stonefist: On my way.", 0xAAAAFF },
         { L"[Guild] Ilyra Moonvale: Welcome back!", 0x40FF40 }, { L"Durn Ironbeard whispers: Need a hand?", 0xFF80FF }, { L"You receive loot: Healing Potion.", 0x00AA00 } }, true);
     else if (role == "chatinput") Lines(g, b, a, 12.f, { { L"Say:", 0xFFFFFF } }, false);
-    else if (role == "questlist") Lines(g, b, a, (float)n->PropNum("text.size", 12), { { L"Webwood Venom", 0xFFD24A }, { L"- Venom Sacs: 6/10", 0xE0E0E0 }, { L"", 0 },
-        { L"The Balance of Nature", 0xFFD24A }, { L"- Cats: 4/7", 0xE0E0E0 }, { L"- Boars: 2/4", 0xE0E0E0 }, { L"", 0 }, { L"Tumors", 0xFFD24A }, { L"- Tumors: 1/4", 0xE0E0E0 } }, false);
+    else if (role == "questlist") QuestLines(g, b, a, (float)n->PropNum("text.size", 12));
     else if (role == "aura" && n->Prop("auras.look") != "bars") {
         const int count = std::clamp((int)n->PropNum("auras.count", 16), 1, 40), cols = std::max(1, std::min(count, (int)std::lround(b.W() / std::max(1.0, b.H()))));
         Slots(g, b, std::max(cols, (int)std::ceil(count / std::max(1.0, std::floor(b.H() * cols / b.W())))), std::max(1, (int)std::floor(b.H() * cols / b.W())), a, true, false);

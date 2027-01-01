@@ -601,6 +601,64 @@ void CanvasPanel::DrawText(Gfx& g, const Node* n, float alpha) {
 }
 
 // A bar's fill (as far as its preview says) and its line.
+// A fill is cut out in many pieces that touch each other. Together they are one outline: the sides two of them share lead
+// nowhere, and what is left is a small part of the lines (the graphics card is given few triangles instead of thousands).
+static std::vector<sx::Poly> Joined(const std::vector<sx::Poly>& pieces) {
+    FZ_TRACE();
+    if (pieces.size() < 2) return pieces;
+    // a point as one number, a side as its two points, the lower first, and which way it runs
+    const auto at = [](const sx::Pt& p) { return (uint64_t)(uint32_t)(int32_t)std::lround(p.x * 4096) << 32 | (uint32_t)(int32_t)std::lround(p.y * 4096); };
+    const auto pt = [](uint64_t v) { return sx::Pt{ (int32_t)(v >> 32) / 4096.0, (int32_t)(uint32_t)v / 4096.0 }; };
+    struct Side { uint64_t a, b; int way; };
+    static std::vector<Side> sides;   // (asked for again for every bar of every picture)
+    sides.clear();
+    for (const sx::Poly& q : pieces) {
+        if (q.size() < 3) continue;
+        uint64_t from = at(q.back());
+        for (const sx::Pt& p : q) {
+            const uint64_t to = at(p);
+            if (from < to) sides.push_back({ from, to, 1 }); else if (to < from) sides.push_back({ to, from, -1 });
+            from = to;
+        }
+    }
+    std::sort(sides.begin(), sides.end(), [](const Side& x, const Side& y) { return x.a != y.a ? x.a < y.a : x.b < y.b; });
+    static std::vector<std::pair<uint64_t, uint64_t>> on;   // what is left: from, to
+    on.clear();
+    for (size_t k = 0; k < sides.size();) {
+        int way = 0;
+        size_t e = k;
+        for (; e < sides.size() && sides[e].a == sides[k].a && sides[e].b == sides[k].b; ++e) way += sides[e].way;
+        for (int n = std::abs(way); n > 0; --n) on.push_back(way > 0 ? std::make_pair(sides[k].a, sides[k].b) : std::make_pair(sides[k].b, sides[k].a));
+        k = e;
+    }
+    std::sort(on.begin(), on.end());
+    // As many sides end in a point as begin there, so every way through them closes.
+    static std::vector<char> gone;
+    gone.assign(on.size(), 0);
+    std::vector<sx::Poly> out;
+    for (size_t first = 0; first < on.size(); ++first) {
+        if (gone[first]) continue;
+        sx::Poly way;
+        for (size_t k = first;;) {
+            gone[k] = 1;
+            const sx::Pt p = pt(on[k].first);
+            while (way.size() >= 2) {   // (a point on a straight line says nothing)
+                const sx::Pt &a = way[way.size() - 2], &b = way.back();
+                const double ux = b.x - a.x, uy = b.y - a.y, vx = p.x - b.x, vy = p.y - b.y, l = std::hypot(p.x - a.x, p.y - a.y);
+                if (ux * vx + uy * vy <= 0 || std::fabs(ux * vy - uy * vx) > 0.002 * l) break;
+                way.pop_back();
+            }
+            way.push_back(p);
+            const uint64_t to = on[k].second;
+            k = (size_t)(std::lower_bound(on.begin(), on.end(), std::make_pair(to, (uint64_t)0)) - on.begin());
+            while (k < on.size() && on[k].first == to && gone[k]) ++k;
+            if (k >= on.size() || on[k].first != to) break;
+        }
+        if (way.size() >= 3) out.push_back(std::move(way));
+    }
+    return out;
+}
+
 static void DrawFill(Gfx& g, const Shape& shape, float a, bool showBg, double fill) {
     FZ_TRACE();
     Shape fg = shape;
@@ -615,6 +673,7 @@ static void DrawFill(Gfx& g, const Shape& shape, float a, bool showBg, double fi
     }
     if (cut) {
         ID2D1PathGeometry* geo = nullptr;
+        polys = Joined(polys);
         if (!polys.empty() && SUCCEEDED(gfx::Factory()->CreatePathGeometry(&geo))) {
             ID2D1GeometrySink* sink = nullptr;
             if (SUCCEEDED(geo->Open(&sink))) {
@@ -733,6 +792,7 @@ void CanvasPanel::DrawMarks(Gfx& g, const Node* n, double ms, float a) {
     sx::Shape path;
     if (shape.barPath.size() >= 2) path = sx::PathFromDesigner(shape.barPath);
     const std::vector<sx::Mark> marks = sx::BarMarks({ &region }, shape.barPath.size() >= 2 ? &path : nullptr, 20);
+    a *= 0.75f;   // (as in the game: Kinds/BarTicks.lua)
     const Color line = Color::Hex(n->Prop("bar.segments.color", "#FFFFFF")), fifth = Color::Hex(n->Prop("bar.segments.fifth", "#FFC93C"));
     for (const auto& m : marks) g.Line({ m.a.x, m.a.y }, { m.b.x, m.b.y }, Color::Rgb(0x05070A, a), (float)(m.fifth ? sx::kMarkFifth + 2 : sx::kMarkEdge));
     for (const auto& m : marks) g.Line({ m.a.x, m.a.y }, { m.b.x, m.b.y }, (m.fifth ? fifth : line).WithAlpha(a), (float)(m.fifth ? sx::kMarkFifth : sx::kMarkLine));

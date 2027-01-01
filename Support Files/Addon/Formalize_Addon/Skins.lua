@@ -263,6 +263,13 @@ function K.OwnClose(f, t)
     if t.FormalizeWindow then return end
     local n = (t.GetName and t:GetName() or ""):lower()
     for _, w in ipairs(NOCLOSE) do if n:find(w, 1, true) then return end end
+    -- (a part of another window goes with it, like the quest log in the map: nothing closes it by itself)
+    local up = t.GetParent and t:GetParent()
+    for _ = 1, 6 do
+        if type(up) ~= "table" or up == UIParent then break end
+        if owners[up] or K.CloseOf(up) then if f.FormalizeOwnClose then f.FormalizeOwnClose:Hide() end return end
+        up = up.GetParent and up:GetParent()
+    end
     local b = f.FormalizeOwnClose
     if K.CloseOf(t) then if b then b:Hide() end return end
     if not b then
@@ -750,8 +757,8 @@ local function ArtFile(r)
     return false
 end
 G.ArtFile = ArtFile
--- Pictures that are what a page shows (an instance, a boss, the talents' own background), though their names sound like art.
-local PICTURE = { "bgimage", "creature", "lorebg", "classbackground" }
+-- Pictures that are what a page shows (an instance, a boss), though their names sound like art.
+local PICTURE = { "bgimage", "creature", "lorebg" }
 local function IsDecor(r)
     local Y = St()
     local last = (Y.DebugName(r):match("([^%.]+)$") or ""):lower()
@@ -1034,6 +1041,26 @@ function G.IsWidget(c)
     end
     return false
 end
+local trainerRows = setmetatable({}, weak)
+function G.TrainerRow(row, kit)
+    local Y = St()
+    for _, a in pairs(Y.Arts(row)) do a:Hide() end
+    if row.GetNormalTexture then
+        local ok, t = pcall(row.GetNormalTexture, row)
+        if ok and type(t) == "table" then Y.StripRegion(t, SCOPE) end
+    end
+    Y.StripRegion(rawget(row, "disabledBG"), SCOPE)
+    for _, k in ipairs({ "name", "subText", "nameSubText", "alternateCost" }) do if type(rawget(row, k)) == "table" then Ink(rawget(row, k)) end end
+    if trainerRows[row] then return end
+    trainerRows[row] = true
+    local r, g, b = Y.Color(kit, "accent")
+    local lit = { rawget(row, "selectedTex") or false }
+    if row.GetHighlightTexture then
+        local ok, t = pcall(row.GetHighlightTexture, row)
+        if ok and type(t) == "table" then lit[2] = t end
+    end
+    for i, t in ipairs(lit) do if t and t.SetColorTexture then pcall(t.SetColorTexture, t, r or 1, g or 1, b or 1, i == 1 and 0.22 or 0.12) end end
+end
 -- (the green glow of a trade that was accepted says something: it is no decoration)
 local KEPT = { TradeHighlightPlayer = true, TradeHighlightRecipient = true, TradeHighlightPlayerEnchant = true, TradeHighlightRecipientEnchant = true }
 function G.HandsOff(c, kit)
@@ -1041,6 +1068,14 @@ function G.HandsOff(c, kit)
     if not okF or no or KEPT[NameOf(c) or ""] or G.IsWidget(c) then return true end
     local cf, ps = _G.CommunitiesFrame, _G.PlayerSpellsFrame
     if type(cf) == "table" and rawget(cf, "MemberList") == c then G.Roster(c, kit) return true end
+    -- the lines of a trainer: text and picture on the window's own ground, nothing behind each of them
+    if type(rawget(c, "disabledBG")) == "table" and type(rawget(c, "money")) == "table" and type(rawget(c, "icon")) == "table" then G.TrainerRow(c, kit) return true end
+    -- the trees to choose from in Progress Legacy: round pictures in a ring. Only the card behind them goes.
+    local ring = rawget(c, "ringAtlas")
+    if type(ring) == "string" and ring:find("^Legacy%-Tree") then
+        if type(rawget(c, "Background")) == "table" then St().StripRegion(rawget(c, "Background"), SCOPE) end
+        return true
+    end
     local tf = type(ps) == "table" and rawget(ps, "TalentsFrame")
     return type(tf) == "table" and rawget(tf, "ButtonsParent") == c
 end
@@ -1147,7 +1182,8 @@ end
 G.FOLLOW = { CharacterFrame = true, InspectFrame = true, LFGParentFrame = true, PVEFrame = true, ProfessionsFrame = true, TradeSkillFrame = true,
     CraftFrame = true, GossipFrame = true, QuestFrame = true, MerchantFrame = true, ItemTextFrame = true, ClassTrainerFrame = true, FriendsFrame = true,
     PlayerSpellsFrame = true, TaxiFrame = true, BankFrame = true, CommunitiesFrame = true, TradeFrame = true }
-G.CENTRED = { LFGParentFrame = true, PVEFrame = true }
+G.CENTRED = { LFGParentFrame = true, PVEFrame = true, CommunitiesFrame = true }
+G.NOTITLE = { LFGParentFrame = true }   -- (its tabs say what is open)
 local titleHooked = setmetatable({}, weak)
 function G.TitlesOf(win)
     local n, list, seen = NameOf(win) or "", {}, {}
@@ -1165,11 +1201,21 @@ function G.TitlesOf(win)
         end
     end
     of(win); of(rawget(win, "BorderFrame"))
+    if n == "LFGParentFrame" then for _, k in ipairs({ "LFGListingFrame", "LFGBrowseFrame", "LFGWhoListFrame" }) do of(_G[k]) end end
     if n == "ReadyCheckFrame" then of(_G.ReadyCheckListenerFrame) end   -- (all there is to see of it is on that one)
     if n ~= "" then add(_G[n .. "TitleText"]); add(_G[n .. "HeaderText"]) end
     return list
 end
-local function OwnTitle(f)
+G.RIGHTSETS = setmetatable({}, weak)   -- a tab set whose tabs belong to one page -> true
+local leftSet = setmetatable({}, weak)  -- window -> the tab set of the game that stands at the left of the row
+-- The text that is the title of a window now: the design's, or the game's own.
+local OwnTitle
+function G.TitleNow(win)
+    local f = owners[win]
+    local mine = f and f.FormalizeSkinOn and OwnTitle(f)
+    return mine and mine.FormalizeFS or G.TitlesOf(win)[1]
+end
+function OwnTitle(f)
     for _, lf in ipairs(f and f.FormalizeLayerFrames or {}) do
         local l = lf.FormalizeLayerDef
         if l and lf.FormalizeFS and (l.id == "title_text" or tostring(l.name or ""):lower() == "title text") then return lf end
@@ -1179,8 +1225,11 @@ function G.Title(win, kit)
     local Y = St()
     local f = owners[win]
     local mine = f and f.FormalizeSkinOn and OwnTitle(f) or nil
+    local silent = G.NOTITLE[NameOf(win) or ""]
+    if silent and mine then mine.FormalizeFS:SetText("") end
     for _, fs in ipairs(G.TitlesOf(win)) do
-        if not mine then
+        if silent then Y.StripRegion(fs, SCOPE)
+        elseif not mine then
             Y.Unstrip(fs)
             Y.StyleText(fs, kit, "text")
         else
@@ -1191,6 +1240,7 @@ function G.Title(win, kit)
                 if not at or not G.on or not G.FOLLOW[NameOf(win) or ""] then return end
                 local ok, t = pcall(fs.GetText, fs)
                 if ok and type(t) == "string" and (issecretvalue and issecretvalue(t) or t ~= "") then pcall(at.FormalizeFS.SetText, at.FormalizeFS, t) end
+                if G.Titled then pcall(G.Titled, win) end
             end
             say()
             if not titleHooked[fs] and hooksecurefunc then
@@ -1269,7 +1319,7 @@ function G.TabRow(win)
     for _, t in ipairs(words) do add(t, Y.TextOf(t), false) end
     for _, q in ipairs(found) do
         local key = NameOf(q[1]) or Y.DebugName(q[1]):match("([^%.]+)$") or ""
-        add(q[1], q[2].label, G.PAGETABS[key] or false)
+        add(q[1], q[2].label, G.PAGETABS[key] or G.RIGHTSETS[q[1]:GetParent()] or false)
     end
     if #left + #right == 0 then return 0 end
     if InCombatLockdown() then queue[win] = true return 0 end
@@ -1282,17 +1332,24 @@ function G.TabRow(win)
     if win.IsMaximized then local ok, m = pcall(win.IsMaximized, win) inside = ok and m == true end
     local function text(list) local s = 0 for _, q in ipairs(list) do s = s + q.w end return s end
     local GAP, room = 2, ww - 24
+    -- (the game's own tab set at the left of the row: what comes here stands beside it, or in the row below it)
+    local set, taken, rowH = leftSet[win], 0, TAB_H
+    if set and #left == 0 and set:IsVisible() then
+        taken = Num(set:GetWidth()) or 0
+        if taken > 0 then rowH = math.max(TAB_H, Num(set:GetHeight()) or 0) end
+    end
     local function pad(list, space) return #list == 0 and 14 or math.min(14, ((space - (#list - 1) * GAP) - text(list)) / (2 * #list)) end
     local one = #right == 0 or #left == 0
     local both = math.min(14, (room - 16 - (#left + #right - 2) * GAP - text(left) - text(right)) / (2 * (#left + #right)))
     local together = one or both >= 6
+    local below = taken > 0 and ((room - taken - 16) - (#right - 1) * GAP - text(right)) / (2 * math.max(1, #right)) < 6 or false
     local function place(list, row, p, atRight)
         local fit = 1
         if p < 5 then
             p = 5
             fit = math.max(0.3, (room - (#list - 1) * GAP - 2 * p * #list) / math.max(1, text(list)))
         end
-        local x, y = 12, -low + 1 - row * (TAB_H + 1)
+        local x, y = 12, -low + 1 - row * (rowH + 1)
         local from, to, step = 1, #list, 1
         if atRight then from, to, step = #list, 1, -1 end
         for i = from, to, step do
@@ -1314,7 +1371,9 @@ function G.TabRow(win)
             end
         end
     end
-    if together then
+    if taken > 0 then
+        place(right, below and 1 or 0, pad(right, below and room or room - taken - 16), true)
+    elseif together then
         local p = one and pad(#left > 0 and left or right, room) or both
         place(left, 0, p, false); place(right, 0, p, true)
     else
@@ -1326,6 +1385,7 @@ end
 function G.TabSet(win, set, atRight)
     if type(set) ~= "table" or not set.GetNumPoints then return end
     if InCombatLockdown() then queue[win] = true return end
+    if not atRight then leftSet[win] = set end
     Home(set)
     local low = owners[win] and owners[win].FormalizeSkinOn and owners[win].FormalizeOut and owners[win].FormalizeOut[4] or 0
     set:ClearAllPoints()
@@ -1338,7 +1398,7 @@ function G.Reskin(win)
     local Y = St()
     local name = NameOf(win) or ""
     -- the bank window waits until the game has finished opening it (Bags.lua B.BankReady, U1 1.5)
-    if name == "BankFrame" and S.Bags and not S.Bags.bankReady then return end
+    if name == "BankFrame" and S.Bags and (not S.Bags.bankReady or (S.Bags.BlizzardBankTucked and S.Bags.BlizzardBankTucked())) then return end
     local spec = G.SPECIAL[name] or {}
     -- the frame holding the window's art, title and close button (the window itself, or the
     -- map's BorderFrame: then only that frame is stripped, the map canvas stays)

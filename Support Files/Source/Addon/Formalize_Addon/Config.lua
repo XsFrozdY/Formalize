@@ -56,6 +56,20 @@ function C.ProfileName()
     if not r or not ck then return nil end
     local p = r.chars[ck]
     if type(p) ~= "string" or p == "" then
+        -- (the game doesn't always tell the realm, or a surname in its place: still the same character with its settings)
+        local name = UnitName("player")
+        p = r.chars[name]
+        if ck == name then
+            local one, more
+            for k, v in pairs(r.chars) do
+                if type(k) == "string" and k:sub(1, #name + 3) == name .. " - " then more, one = one ~= nil, one or v end
+            end
+            if one and not more then p = one end
+        end
+        if type(p) == "string" and p ~= "" and type(r.profiles[p]) == "table" then
+            r.chars[ck] = p
+            return p
+        end
         p = ck
         r.chars[ck] = p
     end
@@ -426,7 +440,7 @@ C.Define("general.scale", { kind = "number", default = 1, min = 0.5, max = 1.5, 
     label = "Scale", section = "general" })
 C.Define("general.opacity", { kind = "number", default = 1, min = 0.2, max = 1, step = 0.05, format = "percent",
     label = "Opacity", section = "general" })
-C.Define("actionbars.activation", { kind = "choice", default = "down", label = "Key Action: an action bar key acts", section = "actionbars",
+C.Define("actionbars.activation", { kind = "choice", default = "down", label = "Key Action: a key on an action bar acts", section = "actionbars",
     choices = { { value = "down", label = "On press" }, { value = "up", label = "On release" },
         { value = "both", label = "On both" } } })
 C.Define("actionbars.showgrid", { kind = "bool", default = false, label = "Show empty buttons", section = "actionbars",

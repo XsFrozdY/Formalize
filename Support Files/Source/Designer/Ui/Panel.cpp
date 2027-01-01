@@ -1,5 +1,7 @@
 #include "Ui/Panel.h"
 #include "Tools/Modes.h"
+#include "Render/Card.h"
+#include "Render/FxCard.h"
 #include "Render/ShapeGeo.h"
 #include "Ui/Theme.h"
 #include "Ui/Cursors.h"
@@ -81,24 +83,45 @@ bool Panel::unpaced = false;
 
 bool Panel::EnsureTarget() {
     FZ_TRACE();
+    if (window_ && cardTurn_ != card::Turn()) DropTarget();   // (the card was lost meanwhile)
     if (rt_) return true;
     RECT rc;
     GetClientRect(hwnd_, &rc);
+    if (window_ && !window_->Resize((UINT)rc.right, (UINT)rc.bottom, 96.f * scale_)) { delete window_; window_ = nullptr; }
+    if (!window_) window_ = card::Window::Make(hwnd_, 96.f * scale_);
+    if (window_) {
+        cardTurn_ = card::Turn();
+        rt_ = window_->Target();
+        rt_->AddRef();
+        rt_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        KeepRamps(rt_);
+        return true;
+    }
+    ID2D1HwndRenderTarget* onWindow = nullptr;
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
     props.dpiX = props.dpiY = 96.f * scale_;
-    if (FAILED(gfx::Factory()->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right, rc.bottom), unpaced ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE), &rt_)))
+    if (FAILED(gfx::Factory()->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right, rc.bottom), unpaced ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE), &onWindow)))
         return false;
+    rt_ = onWindow;
     rt_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     KeepRamps(rt_);
     return true;
 }
 
-void Panel::DropTarget() {
+void Panel::LetGo() {
     FZ_TRACE();
     TargetGone();
     DropRamps(rt_);
     SafeRelease(rt_);
+}
+
+void Panel::DropTarget() {
+    FZ_TRACE();
+    LetGo();
+    delete window_;
+    window_ = nullptr;
 }
 
 void Panel::PaintHeader(Gfx& g) {
@@ -172,7 +195,16 @@ void Panel::Render() {
         g.runs = nullptr;
         words.Paint(g);
     }
-    if (rt_->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) DropTarget();
+    const HRESULT drawn = rt_->EndDraw();
+    fxr::oncard::FrameDone();
+    bool gone = drawn == (HRESULT)D2DERR_RECREATE_TARGET;
+    if (window_ && ((FAILED(drawn) && !gone) || !window_->Show(!unpaced))) gone = true;
+    if (!gone) return;
+    const bool card = window_ != nullptr;
+    DropTarget();
+    if (!card) return;
+    if (card::Device() && FAILED(card::Device()->GetDeviceRemovedReason())) card::Lost();
+    Invalidate();   // drawn again on what there is now
 }
 
 void Panel::UpdateTooltip(Vec2 p) {
@@ -290,7 +322,8 @@ LRESULT Panel::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND: return 1;
     case WM_SIZE:
-        if (rt_) rt_->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
+        if (window_) LetGo();   // (its next paint asks for one of the new size)
+        else if (rt_) static_cast<ID2D1HwndRenderTarget*>(rt_)->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
         Resized();
         Invalidate();
         return 0;

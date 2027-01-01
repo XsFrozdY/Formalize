@@ -16,7 +16,7 @@ end
 function places_small(at)
     local function set(l, t) for n, q in pairs(t) do at(n, l, q[1], q[2], q[3], q[4]) end end
     set("*", { ["Action Bar 5"] = { 1230, 200, 80, false }, ["Action Bar 6"] = { 1180, 200, 80, false }, ["Action Bar 7"] = { 4, 200, 80, false }, ["Action Bar 8"] = { 50, 200, 80, false },
-        ["Mini Map"] = { 1090, 4, 74 }, ["Quest Tracker"] = { 1172, 198, 66 }, Buffs = { 912, 6, 74 }, Debuffs = { 734, 6, 74 }, ["Boss Frames"] = { 900, 204, 78 }, ["Arena Frames"] = { 900, 204, 78 },
+        ["Mini Map"] = { 1090, 4, 74 }, ["Quest Tracker"] = { 1106, 198, 66 }, Buffs = { 912, 6, 74 }, Debuffs = { 734, 6, 74 }, ["Boss Frames"] = { 900, 204, 78 }, ["Arena Frames"] = { 900, 204, 78 },
         ["Raid Frames"] = { 8, 190, 60 }, ["Info Strip"] = { 420, 4, 64 }, ["Raid Tools"] = { 420, 28, 74 }, ["Raid Cooldowns"] = { 160, 4, 85 }, ["Diminishing Returns"] = { 760, 152, 60 },
         ["Combo Points"] = { 540, 456, 100 }, ["Swing Timer"] = { 530, 480, 100 }, ["Reputation Bar"] = { 508, 493, 55 }, ["Totem Bar"] = { 676, 510, 50 }, ["Cooldown Tracker"] = { 513, 511, 50 },
         Durability = { 420, 58, 62 }, ["Focus Target"] = { 240, 380, 80 }, ["Focus Frame"] = { 240, 322, 68 }, Procs = { 240, 200, 50 }, ["Floating Text"] = { 345, 200, 34 },

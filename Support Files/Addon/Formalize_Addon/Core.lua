@@ -1596,6 +1596,11 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         S.TryBuild()
     elseif event == "PLAYER_ENTERING_WORLD" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
         ReHideSoon()
+        -- Every saved setting once more when the world stands: what the game made or changed after the first time gets them too.
+        if event == "PLAYER_ENTERING_WORLD" and not S.settledIn then
+            S.settledIn = true
+            S.After(2, function() S.AfterCombat(function() if S.built then S.ApplyActive(true) end end) end)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         S.RunAfterCombat()
         if S.pendingBuild then S.TryBuild() end

@@ -666,9 +666,54 @@ function A.AmmoText(n)
     if n > 999 then return "999\226\128\162" end
     return tostring(math.floor(n))
 end
+-- The arrows or bullets you carry, for who shoots with them: a hunter, a warrior or a rogue with a bow, a crossbow or a gun.
+-- { { id, name, icon, count, bullets } ... }, the fewest first, and the count of those; nil for everybody else.
+local SHOOTERS = { HUNTER = true, WARRIOR = true, ROGUE = true }
+local SHOOTS = { [2] = 2, [18] = 2, [3] = 3 }   -- bow, crossbow: arrows; gun: bullets
+local function Instant(item)
+    local fn = (type(_G.C_Item) == "table" and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+    if type(fn) ~= "function" or not item then return nil end
+    local ok, _, _, _, _, icon, class, sub = pcall(fn, item)
+    if ok then return class, sub, icon end
+end
+function A.Ammo()
+    local ok, _, class = pcall(UnitClass, "player")
+    if not ok or not SHOOTERS[class or ""] then return nil end
+    local takes
+    for _, slot in ipairs({ 18, 16 }) do
+        local good, item = pcall(GetInventoryItemID, "player", slot)
+        local c, sub = Instant(good and item or nil)
+        if c == 2 and SHOOTS[sub or -1] then takes = SHOOTS[sub] break end
+    end
+    if not takes then return nil end
+    local D = S.Bags and S.Bags.Data
+    local by, list = {}, {}
+    if D then
+        for bag = 0, D.NumBagSlots() + 1 do
+            for slot = 1, tonumber((D.NumSlots(bag))) or 0 do
+                local it = D.SlotInfo(bag, slot)
+                local c, sub, icon = Instant(it and it.id)
+                if c == 6 and (sub == 2 or sub == 3) then
+                    local q = by[it.id]
+                    if not q then
+                        q = { id = it.id, name = D.NameFromLink(it.link) or "", icon = icon, count = 0, bullets = sub == 3, fits = sub == takes }
+                        by[it.id] = q
+                        list[#list + 1] = q
+                    end
+                    q.count = q.count + (tonumber(it.count) or 0)
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b) if a.count ~= b.count then return a.count < b.count end return a.id < b.id end)
+    return list, list[1] and list[1].count or 0
+end
 function A.AmmoCount()
-    local ok, n = pcall(GetInventoryItemCount, "player", 0)   -- slot 0: the ammo slot
-    if ok and tonumber(n) and n > 0 then return n end
+    local worn, what = pcall(GetInventoryItemID, "player", 0)   -- slot 0: the ammo slot; empty, the game counts 1 in it
+    local ok, n = pcall(GetInventoryItemCount, "player", 0)
+    if ok and worn and what and tonumber(n) and n > 0 then return n end
+    local list, least = A.Ammo()
+    if list then return least end
     local ok2, item = pcall(GetInventoryItemID, "player", 0)
     if ok2 and item and GetItemCount then
         local ok3, c = pcall(GetItemCount, item)
@@ -734,6 +779,7 @@ local function Locked()
     end
     return false
 end
+A.Locked = Locked
 
 ---------------------------------------------------------------------------
 -- The bar
@@ -911,14 +957,25 @@ local function Number(path)
     local ok, id = pcall(GetFileIDFromPath, path)
     return ok and type(id) == "number" and id > 0 and id or path
 end
--- Puts a picture on an icon and stays with it until it is there: one that is not loaded yet is drawn as a green box, and
--- the game doesn't always draw it again by itself once it is (only when something else, like a tooltip, asks for it).
+-- Puts a picture on an icon. One that is not loaded yet is drawn as a green box, and the game doesn't draw it again by
+-- itself once it is (only when something on the button changes, like the mouse over it): so the game is asked to load it
+-- before it draws, and the icon is taken away for one moment afterwards, which makes it draw again.
 local wanted = setmetatable({}, { __mode = "k" })   -- icon -> its picture
 function A.SetIcon(icon, tex)
     local new = wanted[icon] ~= tex
+    if not new then return end
     wanted[icon] = tex
+    if icon.SetBlockingLoadsRequested then pcall(icon.SetBlockingLoadsRequested, icon, true) end
     icon:SetTexture(tex)
-    if not new or type(tex) == "nil" or not icon.IsObjectLoaded then return end
+    if type(tex) == "nil" then return end
+    local function again()
+        if wanted[icon] ~= tex or not icon:IsShown() then return end
+        icon:SetAlpha(0)
+        S.After(0.05, function() icon:SetAlpha(1) end)
+    end
+    S.After(0.5, again)
+    S.After(3, again)
+    if not icon.IsObjectLoaded then return end
     local tries = 0
     local function look()
         if wanted[icon] ~= tex or tries >= 20 then return end
@@ -1008,17 +1065,14 @@ local function UpdateStanceButton(b, i, numForms)
     if GetShapeshiftFormCooldown then SpellCooldown(b, spellID, GetShapeshiftFormCooldown(i)) end
 end
 
--- The pictures round a bar are there only while the bar is: with nothing on it (and no empty buttons shown, nothing being
--- dragged) its plate goes too.
+-- The pictures round a bar are there while the bar is on, whatever is on its buttons; one that stepped aside (a vehicle) or
+-- was turned off takes them along.
 local function BarArt(lf, buttons)
     local f = lf:GetParent()
     local p = f and f.FormalizeDef
     if type(p) ~= "table" or S.unlocked then return end
-    local used = false
     local hdr = lf.FormalizeBarHeader
-    if not hdr or hdr:IsShown() then   -- (away in a vehicle: the driver below)
-        for _, b in ipairs(buttons) do if b:GetAlpha() > 0 then used = true break end end
-    end
+    local used = #buttons > 0 and (not hdr or hdr:IsShown()) and not lf.FormalizeUnchosen
     lf.FormalizeUsed = used
     S.Render.BackArt(lf, used)
     local any = false
@@ -1194,7 +1248,7 @@ function A.Build(lf, layout, l, preview, ctx)
     for i, b in ipairs(buttons) do
         b:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            S.TooltipPos.Own(GameTooltip, self, "ANCHOR_RIGHT")
             local ok
             if def.pet then ok = pcall(GameTooltip.SetPetAction, GameTooltip, i)
             elseif def.stance then ok = pcall(GameTooltip.SetShapeshift, GameTooltip, i)
@@ -1226,6 +1280,8 @@ function A.Build(lf, layout, l, preview, ctx)
         end
         b:HookScript("PostClick", function() S.Bindings.Update(w) end)
         A.AddPressFeedback(b)
+        b:HookScript("PreClick", function(self, button, down) if S.KeyAction then S.KeyAction.PreClick(self, button, down) end end)
+        b:HookScript("PostClick", function(self, button, down) if S.KeyAction then S.KeyAction.PostClick(self, button, down) end end)
     end
 
     S.Bindings.Register(w)

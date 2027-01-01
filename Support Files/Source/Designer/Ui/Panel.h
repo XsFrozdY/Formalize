@@ -10,6 +10,7 @@
 #include <string>
 #include <windows.h>
 
+namespace fz::card { class Window; }
 namespace fz {
 
 enum class Mods { None = 0, Shift = 1, Ctrl = 2, Alt = 4 };
@@ -91,6 +92,7 @@ private:
     void UpdateTooltip(Vec2 p);
     bool EnsureTarget();
     void DropTarget();   // its next paint makes a new one
+    void LetGo();        // what was made for it, and itself
 protected:
     virtual void TargetGone() {}   // just before: what a panel made for its target must be let go
 private:
@@ -100,7 +102,9 @@ private:
     std::wstring title_;
     std::string section_;
     HWND hwnd_ = nullptr;
-    ID2D1HwndRenderTarget* rt_ = nullptr;
+    ID2D1RenderTarget* rt_ = nullptr;
+    card::Window* window_ = nullptr;   // the target's own, on the graphics card (Render/Card.h); none: Direct2D's
+    unsigned cardTurn_ = 0;
     float scale_ = 1.f;
     bool tracking_ = false;
     HWND edit_ = nullptr;

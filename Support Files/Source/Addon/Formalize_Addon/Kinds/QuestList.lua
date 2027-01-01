@@ -117,6 +117,8 @@ local function QuietModule(m)
     end
 end
 function W.MuteTracker(on)
+    W.hasList = on and true or false
+    pcall(W.CheckQuestie)
     local f = rawget(_G, "ObjectiveTrackerFrame")
     if type(f) ~= "table" then return false end
     if on then
@@ -156,6 +158,51 @@ function W.MuteTracker(on)
 end
 function W.TrackerMuted() return muted end
 
+-- Questie's own list, while a list of ours is there: out of sight and out of the mouse's way, whatever Questie does with
+-- it. Nothing of Questie's settings is changed, so it is back as it was when ours goes.
+local theirs, theirAlpha, theirMouse = false, 1, setmetatable({}, { __mode = "k" })
+local function TheirMouse(f, depth)
+    if type(f) ~= "table" or not f.EnableMouse or depth > 8 then return end
+    if theirMouse[f] == nil and SafeCall(f.IsMouseEnabled, f) == true and not (InCombatLockdown() and SafeCall(f.IsProtected, f)) then
+        theirMouse[f] = true
+        pcall(f.EnableMouse, f, false)
+    end
+    for _, c in ipairs({ f:GetChildren() }) do TheirMouse(c, depth + 1) end
+end
+function W.MuteQuestie(on)
+    local f = rawget(_G, "Questie_BaseFrame")
+    if type(f) ~= "table" or not f.SetAlpha then return false end
+    if on then
+        if not theirs then
+            local a = SafeCall(f.GetAlpha, f)
+            theirAlpha = type(a) == "number" and not IsSecret(a) and a > 0 and a or 1
+        end
+        theirs = true
+        if hooksecurefunc and not trackerHooks[f] then
+            trackerHooks[f] = true
+            hooksecurefunc(f, "SetAlpha", function(self, a) if theirs and (IsSecret(a) or a ~= 0) then self:SetAlpha(0) end end)
+            pcall(f.HookScript, f, "OnShow", function() if theirs then W.MuteQuestie(true) end end)
+        end
+        f:SetAlpha(0)
+        TheirMouse(f, 0)
+    elseif theirs then
+        theirs = false
+        for part in pairs(theirMouse) do theirMouse[part] = nil pcall(part.EnableMouse, part, true) end
+        f:SetAlpha(theirAlpha)
+    end
+    return true
+end
+-- Has the UI a quest list of ours? (Also while it is folded, faded or hidden for a moment: Questie's doesn't take its
+-- place then. Questie makes its list some time after the game has started, and adds lines to it.)
+function W.ListThere()
+    if W.hasList ~= nil then return W.hasList end
+    for _, st in ipairs(W.questLists or {}) do
+        if st.lf and (not st.lf.IsVisible or st.lf:IsVisible() ~= false) then return true end
+    end
+    return false
+end
+function W.CheckQuestie() return W.MuteQuestie(W.ListThere()) end
+
 -- What the game itself clicks to show this quest: its line in the game's tracker (true: at the quest), else the
 -- quest log's own button (false: just the log). nil: a client without either, where opening it ourselves is fine.
 function W.QuestDoor(q)
@@ -163,16 +210,44 @@ function W.QuestDoor(q)
     for _, n in ipairs({ "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }) do
         local m = rawget(_G, n)
         local b = q and q.id and type(m) == "table" and m.GetExistingBlock and SafeCall(m.GetExistingBlock, m, q.id)
-        if type(b) == "table" and type(b.HeaderButton) == "table" then return b.HeaderButton, true end
+        -- (a tracker another addon took off the screen is no longer kept up by the game)
+        if type(b) == "table" and type(b.HeaderButton) == "table" and SafeCall(b.HeaderButton.IsVisible, b.HeaderButton) ~= false then
+            return b.HeaderButton, true
+        end
     end
     local log = rawget(_G, "QuestLogMicroButton")
     if type(log) == "table" then return log, false end
 end
 
+local over
+-- A quest the game's tracker has no line for: one click opens the log and then clicks the quest's line in it, both the
+-- game's own buttons, so its details open. What the click runs, or nil where the log has no such lines.
+local step
+function W.QuestStep()
+    local lines = type(rawget(_G, "QuestScrollFrame")) == "table" and rawget(QuestScrollFrame, "titleFramePool")
+    if type(lines) ~= "table" or not rawget(_G, "QuestLogMicroButton") then return nil end
+    if not step then
+        step = CreateFrame("Button", "FormalizeQuestStep", UIParent, "SecureActionButtonTemplate")
+        step:RegisterForClicks("AnyUp")
+        step:SetAttribute("useOnKeyDown", false)
+        step:SetAttribute("type", "click")
+        step:SetScript("PreClick", function(self)
+            if InCombatLockdown() then return end
+            local quest, found = over and over.on and over.on.quest, nil
+            pcall(function()
+                for line in QuestScrollFrame.titleFramePool:EnumerateActive() do if quest and line.questID == quest.id then found = line end end
+            end)
+            self:SetAttribute("clickbutton", found)
+        end)
+    end
+    local log = rawget(_G, "QuestMapFrame")
+    local open = type(log) == "table" and log.IsVisible and log:IsVisible() == true
+    return (open and "" or "/click QuestLogMicroButton\n") .. "/click FormalizeQuestStep"
+end
+
 -- Opening the map or its quest log from an addon makes the game block the map's pins in combat. So a protected
 -- button of ours lies over whatever is pointed at (a quest's row, a line of its menu) and hands the click to
 -- the game's own button. Any other click goes on to `other(button)`, as if the button weren't there. Out of combat only.
-local over
 function W.LeaveQuest()
     if over and not InCombatLockdown() then over:Hide(); over.on = nil end
 end
@@ -185,11 +260,16 @@ function W.OverQuest(frame, q, other, done, strata, wheel)
         over = CreateFrame("Button", "FormalizeQuestDoor", UIParent, "SecureActionButtonTemplate")
         over:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         over:SetAttribute("useOnKeyDown", false)
+        -- (the log may have been opened or closed since the mouse came here)
+        over:SetScript("PreClick", function(self)
+            if not InCombatLockdown() and self:GetAttribute("type1") == "macro" then self:SetAttribute("macrotext1", W.QuestStep()) end
+        end)
         over:SetScript("PostClick", function(self, button)
             local on = self.on
             if not on then return end
             local key = IsShiftKeyDown and IsShiftKeyDown() and "shift-type1" or "type1"
-            if button == "LeftButton" and self:GetAttribute(key) == "click" then
+            local how = self:GetAttribute(key)
+            if button == "LeftButton" and (how == "click" or how == "macro") then
                 if on.done then on.done() end
             elseif on.other then on.other(button) end
         end)
@@ -215,8 +295,10 @@ function W.OverQuest(frame, q, other, done, strata, wheel)
     over:ClearAllPoints()
     over:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * k, bottom * k)
     over:SetSize(math.max(1, (frame:GetWidth() or 1) * k), math.max(1, (frame:GetHeight() or 1) * k))
-    over:SetAttribute("type1", "click")
+    local steps = not exact and q and q.id and W.QuestStep() or nil
+    over:SetAttribute("type1", steps and "macro" or "click")
     over:SetAttribute("clickbutton1", door)
+    over:SetAttribute("macrotext1", steps)
     over:SetAttribute("shift-type1", exact and "click" or "none")   -- (the game's own shift-click: stop tracking)
     over:SetAttribute("shift-clickbutton1", exact and door or nil)
     over.on = { frame = frame, other = other, done = done, wheel = wheel, quest = q }
@@ -449,7 +531,7 @@ end
 -- With quest.bars (setting, and the layer's `bars` unless false) an objective with numbers
 -- ("3/10 Ghoul Fang") is drawn as its name with a progress bar under it: the parent's cloned
 -- `quest.progress` template bar, or a kit `row` with an accent fill; "3/10" and "30%" sit ON the
--- bar. quest.zones off: no zone headings (quests in quest log order).
+-- line of their own between the two. quest.zones off: no zone headings (quests in quest log order).
 function W.BuildQuestList(lf, layout, l, preview, ctx)
     Vector(lf, layout, l)
     local Rr = S.Render
@@ -463,7 +545,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
     if barH < 6 then barH = 6 elseif barH > size * 2.5 then barH = math.floor(size * 2.5) end
     local objIndent = math.floor(size * 1.6)
     local barW = math.max(1, w - 6 - objIndent - 4)
-    local ar, ag, ab = Rr.KitAccent(kit)
+    local ar, ag, ab = 0.93, 0.68, 0.18   -- (how far along, always the same colour: the accent colour has no part in it)
     local track = lf:CreateTexture(nil, "OVERLAY")
     track:SetPoint("TOPRIGHT", lf, "TOPRIGHT", 0, 0)
     track:SetSize(3, h)
@@ -524,9 +606,8 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
         rows[i] = row
         return row
     end
-    -- Every objective bar has the same size (barW x barH, worked out once above) and place (under
-    -- its name, at the objective indent); its numbers end the name's line, never on the bar, and neither a long
-    -- objective name nor long numbers can change it.
+    -- An objective is three lines: its name, "3/10 (30%)", and the bar. Every bar has the same size (barW x barH, worked
+    -- out once above) and place, whatever stands over it.
     state.barW, state.barH = barW, barH
     local function Bar(row)
         local bar = row.bar
@@ -538,33 +619,25 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             end
             local over = CreateFrame("Frame", nil, bar.frame)
             over:SetSize(barW, lineH)
-            over:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, 0)
+            over:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH)
             over:SetFrameLevel(bar.frame:GetFrameLevel() + 12)
             local fsz = math.max(7, size - 1)
-            bar.pct = over:CreateFontString(nil, "OVERLAY")
-            Rr.KitFont(bar.pct, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
-            bar.pct:SetPoint("RIGHT", over, "RIGHT", 0, 0)
-            bar.pct:SetJustifyH("RIGHT")
-            bar.pct:SetSize(math.min(math.floor(fsz * 3), math.max(1, math.floor(barW / 2))), lineH)
             bar.nums = over:CreateFontString(nil, "OVERLAY")
             Rr.KitFont(bar.nums, layout, kit, fsz, "OUTLINE", NUMBER_FONT)
-            bar.nums:SetPoint("RIGHT", bar.pct, "LEFT", -2, 0)
-            bar.nums:SetHeight(lineH)
-            bar.nums:SetJustifyH("RIGHT")
-            bar.fsz = fsz
-            for _, fs in ipairs({ bar.nums, bar.pct }) do
-                if fs.SetWordWrap then fs:SetWordWrap(false) end
-                if fs.SetMaxLines then fs:SetMaxLines(1) end
-            end
+            bar.nums:SetPoint("LEFT", over, "LEFT", 0, 0)
+            bar.nums:SetSize(barW, lineH)
+            bar.nums:SetJustifyH("LEFT")
+            if bar.nums.SetWordWrap then bar.nums:SetWordWrap(false) end
+            if bar.nums.SetMaxLines then bar.nums:SetMaxLines(1) end
             row.bar = bar
         end
         bar.frame:ClearAllPoints()
-        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH - 3)   -- (clear of the name's tails)
+        bar.frame:SetPoint("TOPLEFT", row, "TOPLEFT", 2 + objIndent, -lineH * 2 - 2)   -- (clear of the numbers' tails)
         bar.frame:SetSize(barW, barH)
         return bar
     end
 
-    local function Height(line) return line.kind == "objbar" and (lineH + barH + 5) or lineH end
+    local function Height(line) return line.kind == "objbar" and (lineH * 2 + barH + 6) or lineH end
 
     render = function()
         local lines = state.lines
@@ -598,13 +671,8 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
                 local frac = line.pct and line.pct / 100 or (line.have / line.need)
                 Rr.SetClone(bar, frac)
                 if line.done then Rr.TintClone(bar, 0.25, 0.75, 0.3, 0.8) else Rr.TintClone(bar, ar, ag, ab, 0.8) end
-                bar.nums:SetText(line.need and (line.have .. "/" .. line.need) or "")
-                -- the objective's name gives way to them
-                local most = math.floor((w - 10 - objIndent) * 0.55)
-                local digits = line.need and #(line.have .. "/" .. line.need) or 0
-                bar.nums:SetWidth(math.max(1, math.min(most, math.ceil(digits * bar.fsz * 0.62) + 2)))
-                row.fs:SetWidth(math.max(1, w - 10 - (line.indent or 0) - bar.pct:GetWidth() - bar.nums:GetWidth() - 6))
-                bar.pct:SetText(string.format("%d%%", math.floor(math.min(1, math.max(0, frac)) * 100 + 0.5)))
+                local pct = string.format("%d%%", math.floor(math.min(1, math.max(0, frac)) * 100 + 0.5))
+                bar.nums:SetText(line.need and ("%s/%s (%s)"):format(line.have, line.need, pct) or pct)
                 bar.frame:Show()
             elseif row.bar then
                 row.bar.frame:Hide()
@@ -625,6 +693,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
             end
         end
         if not preview and S.Extras and S.Extras.Fit then pcall(S.Extras.Fit, lf, w, #lines > 0 and math.min(h, y + 2) or 0, true) end
+        if not preview and S.Hits then S.Hits.Inset(lf, 0, 0, 0, math.max(0, h - (#lines > 0 and math.min(h, y + 2) or 0))) end
         if not preview and W.LayoutQuestItems then pcall(W.LayoutQuestItems, state) end
         if #lines > k and #lines > 0 then
             local th = math.max(8, h * k / #lines)
@@ -747,6 +816,7 @@ function W.BuildQuestList(lf, layout, l, preview, ctx)
                    PLAYER_LEVEL_UP = true, PLAYER_ENTERING_WORLD = true, QUEST_ACCEPTED = true, QUEST_REMOVED = true },
         update = function()
             -- several of these events come at once: one rebuild for all; none while nobody sees it
+            pcall(W.CheckQuestie)
             if lf.IsVisible and lf:IsVisible() == false then state.stale = true return end
             if state.soon then return end
             if not (C_Timer and C_Timer.After) then rebuild() return end

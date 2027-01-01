@@ -37,8 +37,11 @@ I.KINDS = {
     status = { "Status", function(t) t:AddLine("In combat, resting (you gain rested experience) or marked for PvP", 1, 1, 1) end },
     bagspace = { "Free bag space", Bags },
     ammo = { "Ammunition left", function(t)
-        local link = Call(GetInventoryItemLink, "player", 0)
-        t:AddLine(link or "Arrows, bullets or thrown weapons you have left", 1, 1, 1)
+        local list = S.ActionBars and Call(S.ActionBars.Ammo)
+        for _, q in ipairs(list or {}) do
+            t:AddDoubleLine((q.icon and "|T" .. q.icon .. ":14|t " or "") .. q.name, tostring(q.count), 1, 1, 1, 1, 1, 1)
+        end
+        if not list or #list == 0 then t:AddLine("No arrows or bullets left", 1, 0.3, 0.25) end
     end },
     mail = { "Unread mail" },   -- (it has a bubble of its own)
 }
@@ -91,7 +94,7 @@ function I.Arrange(f)
         local l = lf.FormalizeLayerDef
         local o = P.Of(f, l) or {}
         local x, w = tonumber(l.x) or 0, tonumber(l.w) or 0
-        if o.off then
+        if o.off or lf.FormalizeAway then
             local after = items[i + 1] and tonumber(items[i + 1].FormalizeLayerDef.x)
             local before = items[i - 1] and items[i - 1].FormalizeLayerDef
             gone = gone + (after and after - x or before and x + w - (tonumber(before.x) or 0) - (tonumber(before.w) or 0) or w)
@@ -144,8 +147,8 @@ end
 ---------------------------------------------------------------------------
 local hooked = setmetatable({}, { __mode = "k" })
 function I.Tip(lf, e)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(lf, "ANCHOR_BOTTOM")
+    if not GameTooltip or lf.FormalizeAway then return end
+    S.TooltipPos.Own(GameTooltip, lf, "ANCHOR_BOTTOM")
     GameTooltip:AddLine(e[1])
     if e[2] then pcall(e[2], GameTooltip) end
     GameTooltip:Show()

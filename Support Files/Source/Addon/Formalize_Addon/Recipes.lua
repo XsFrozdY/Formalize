@@ -580,13 +580,22 @@ function R.AttachButtons()
     if not pf or R.buttons then return end
     local UI = S.Designs and S.Designs.UI
     if not UI then return end
-    local a = UI.Button(pf, "Recipes and materials", 160, 24, function() R.Open() end)
-    a:SetPoint("TOPRIGHT", pf, "BOTTOMRIGHT", -4, -2)
-    local b = UI.Button(pf, "Add to shopping list", 150, 24, function() if S.Shopping then S.Shopping.AddSelected(1) end end)
-    b:SetPoint("RIGHT", a, "LEFT", -6, 0)
+    -- one row under the window's tabs, from the left
+    local tabs = rawget(pf, "TabSystem")
+    local add = UI.Button(pf, "Add to shopping list", 150, 24, function() if S.Shopping then S.Shopping.AddSelected(1) end end)
+    if type(tabs) == "table" and tabs.GetObjectType then add:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, -4)
+    else add:SetPoint("TOPLEFT", pf, "BOTTOMLEFT", 12, -34) end
+    local list = UI.Button(pf, "Shopping list", 110, 24, function()
+        local L = S.Shopping
+        if not L then return end
+        if L.window and L.window:IsShown() then L.window:Hide() else L.Open() end
+    end)
+    list:SetPoint("LEFT", add, "RIGHT", 6, 0)
+    local find = UI.Button(pf, "Recipes and materials", 160, 24, function() R.Open() end)
+    find:SetPoint("LEFT", list, "RIGHT", 6, 0)
     local kit = S.Style and S.Style.Active and S.Style.Active() or nil
-    a:Skin(kit); b:Skin(kit)
-    R.buttons = { a, b }
+    R.buttons = { add, list, find }
+    for _, b in ipairs(R.buttons) do b:Skin(kit) end
 end
 
 ---------------------------------------------------------------------------

@@ -36,7 +36,7 @@ function cat_unit_texts(u)
     }
     if uid == "player" then
         append(rows, { { "Player XP #", "xp", "27400 / 100000" }, { "Player XP %", "xp.percent", "27.4%" }, { "Player Rested XP", "xp.rested", "+15000" },
-            { "Player Rested XP %", "xp.rested.percent", "15%" }, { "Player XP # % and Rested # %", "xp.full", "27.4K / 100K (27.4%)  Rested 15K (15%)" },
+            { "Player Rested XP %", "xp.rested.percent", "15%" }, { "Player Turn-in XP", "xp.turnin", "+4.2K (4%)" }, { "Player XP # % and Rested # %", "xp.full", "27.4K / 100K (27.4%)  Rested 15K (15%)" },
             { "Player Gold", "money", "12g 34s 56c" }, { "Player Combo Points", "combo", "3" } })
     end
     if uid == "pet" then   -- Addition.md: the pet's owner and XP

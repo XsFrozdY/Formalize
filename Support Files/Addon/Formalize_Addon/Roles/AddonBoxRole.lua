@@ -33,8 +33,30 @@ X.AddonButtons = AddonButtons   -- (also the native addon box, AddonBox.lua)
 
 -- Lays the buttons out in rows from the top left of `host`, all the same size and right beside each other, whatever size
 -- or scale their addons gave them. taken[button] = { parent, scale } remembers what to give back. Returns w, h.
+-- Those addons put their button on the rim of the minimap again whenever they feel like it; while it is in a box it goes
+-- straight back to its place there.
+local laying, watched, last = false, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+local function Watch(f)
+    if watched[f] or not hooksecurefunc then return end
+    watched[f] = true
+    local soon
+    pcall(hooksecurefunc, f, "SetPoint", function(self)
+        if laying or soon then return end
+        local host = self:GetParent()
+        if not host or not last[host] then return end
+        soon = true
+        S.After(0, function()
+            soon = false
+            local q = last[host]
+            if q and self:GetParent() == host and not InCombatLockdown() then X.LayAddonButtons(host, unpack(q, 1, 6)) end
+        end)
+    end)
+end
 function X.LayAddonButtons(host, list, taken, per, size, gap, pad)
+    last[host] = { list, taken, per, size, gap, pad }
+    laying = true
     for i, f in ipairs(list) do
+        if f:GetParent() == host or not taken[f] then Watch(f) end
         if not taken[f] then taken[f] = { parent = f:GetParent(), scale = f:GetScale(), points = {} } end
         if f:GetParent() ~= host then f:SetParent(host) end
         local w = tonumber(f:GetWidth()) or 0
@@ -46,6 +68,7 @@ function X.LayAddonButtons(host, list, taken, per, size, gap, pad)
         f:SetFrameStrata(host:GetFrameStrata())
         f:SetFrameLevel(host:GetFrameLevel() + 2)
     end
+    laying = false
     local cols, rows = math.min(per, #list), math.ceil(#list / per)
     if #list == 0 then return 0, 0 end
     return 2 * pad + cols * (size + gap) - gap, 2 * pad + rows * (size + gap) - gap

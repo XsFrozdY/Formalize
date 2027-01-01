@@ -19,7 +19,7 @@ end
 PCT = { health = { "Health Percent", "health.percent" }, power = { "Resource Percent", "power.percent" }, xp = { "XP Percent", "xp.percent" }, cast = { "Cast Time Text", "cast.time" } }
 function bar_text(what, unit)
     if what == "health" then return "Health Text", (health_texts(unit)) elseif what == "power" then return "Resource Text", (power_texts(unit)) end
-    if what == "xp" then return "XP Text", "{uf.player.xp} {uf.player.xp.rested}" end
+    if what == "xp" then return "XP Text", "{uf.player.xp} {uf.player.xp.turnin} {uf.player.xp.rested}" end
     return "Cast Name Text", tok(unit, "cast")
 end
 function bar_list() return { "health", "power", "cast" } end
@@ -31,7 +31,7 @@ function xp_strip(S, L, x0, y0, x1, y1)
     if S.base == "Thin" then n, a, e = rect(x0 + 6, y0 + 4, x1 - 6, y0 + 11), { x0 + 6, y0 + 7.5 }, { x1 - 6, y0 + 7.5 } end
     L[#L + 1] = ubar("xp", "player", n, a, e)
     local t0, t1 = y0 + 13, y1 - 1
-    L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
+    L[#L + 1] = label("XP Text", x0 + 12, t0, x1 - 50, t1, "{uf.player.xp} {uf.player.xp.turnin} {uf.player.xp.rested}", 9, S.base == "Thin" and "LEFT" or "CENTER")
     L[#L + 1] = label("XP Percent", x1 - 45, t0, x1 - 13, t1, tok("player", "xp.percent"), 9, "RIGHT", XP)
 end
 -- the target's buffs, where the player has the experience: icons in a row, those you cast ringed in the accent

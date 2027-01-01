@@ -9,7 +9,7 @@
   },
   "tree": [
     {
-      "id": "Wd001657",
+      "id": "Wd001659",
       "level": "widget",
       "name": "Player Frame",
       "visible": true,
@@ -1938,8 +1938,8 @@
             "text.align": "RIGHT",
             "text.color": "#FFFFFF",
             "text.size": "9",
-            "text.source": "uf.player.xp.rested",
-            "text.value": "{uf.player.xp} {uf.player.xp.rested}"
+            "text.source": "uf.player.xp",
+            "text.value": "{uf.player.xp}"
           },
           "shape": {
             "points": [
@@ -1968,6 +1968,86 @@
         },
         {
           "id": "Cp001654",
+          "level": "component",
+          "kind": "visual",
+          "name": "XP Turn-in Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#FFFFFF",
+            "text.size": "9",
+            "text.source": "uf.player.xp.turnin",
+            "text.value": "{uf.player.xp.turnin}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [648, 620]
+              },
+              {
+                "p": [724.89, 620]
+              },
+              {
+                "p": [724.89, 633]
+              },
+              {
+                "p": [648, 633]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp001655",
+          "level": "component",
+          "kind": "visual",
+          "name": "XP Rested Text",
+          "visible": true,
+          "stack": 0,
+          "props": {
+            "role": "text",
+            "text.align": "RIGHT",
+            "text.color": "#FFFFFF",
+            "text.size": "9",
+            "text.source": "uf.player.xp.rested",
+            "text.value": "{uf.player.xp.rested}"
+          },
+          "shape": {
+            "points": [
+              {
+                "p": [648, 633]
+              },
+              {
+                "p": [724.89, 633]
+              },
+              {
+                "p": [724.89, 646]
+              },
+              {
+                "p": [648, 646]
+              }
+            ],
+            "closed": true,
+            "fillOn": false,
+            "fill": "#12161C",
+            "strokeOn": false,
+            "stroke": "#8A8A8A",
+            "strokeWidth": 1,
+            "cap": "rounded"
+          },
+          "children": []
+        },
+        {
+          "id": "Cp001656",
           "level": "component",
           "kind": "visual",
           "name": "Cast Icon",
@@ -2031,7 +2111,7 @@
           "children": []
         },
         {
-          "id": "Cp001655",
+          "id": "Cp001657",
           "level": "component",
           "kind": "visual",
           "name": "Cast Name Text",
@@ -2071,7 +2151,7 @@
           "children": []
         },
         {
-          "id": "Cp001656",
+          "id": "Cp001658",
           "level": "component",
           "kind": "visual",
           "name": "Cast Time Text",

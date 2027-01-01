@@ -182,7 +182,7 @@ const std::vector<Slot>& Table(const std::string& name) {
         { "Target of Target Frame", "", 1330, 682, 190, 44, 1, 1, true, true }, { "Pet Frame", "", 400, 682, 190, 44, 0, 1, true, true },
         { "Focus Frame", "", 130, 690, 230, 66, 0, 0, true, true }, { "Focus Target Frame", "", 130, 764, 170, 44, 0, 0, true, true },
         { "Party Frames", "", 2, 2, 168, 44, 0, 0, true, true }, { "Raid Frames", "", 150, 267, 0, 0, 0, 0, false, true },
-        { "Boss Frames", "", 1420, 290, 210, 64, 0, 0, true, true }, { "Arena Frames", "", 1420, 290, 210, 64, 0, 0, true, true },
+        { "Boss Frames", "", 1330, 290, 210, 64, 0, 0, true, true }, { "Arena Frames", "", 1330, 290, 210, 64, 0, 0, true, true },
         { "Threat Meter", "", 1222, 852, 316, 30, 1, 0, true, true },
         { "Action Bars", "1", 710, 1026, 500, 54, 0.5, 1, true, true }, { "Action Bars", "2", 710, 970, 500, 54, 0.5, 1, true, true },
         { "Action Bars", "3", 710, 914, 500, 54, 0.5, 1, true, true }, { "Action Bars", "4", 710, 858, 500, 54, 0.5, 1, true, true },
@@ -191,8 +191,8 @@ const std::vector<Slot>& Table(const std::string& name) {
         { "Stance Bar", "", 383, 852, 320, 36, 0, 0, true, true }, { "Pet Bar", "", 383, 890, 320, 36, 0, 0, true, true },
         { "Micro Menu", "", 379, 1026, 327, 54, 1, 1, true, true }, { "Bag Bar", "", 1214, 1026, 328, 54, 0, 1, true, true },
         { "Mini Map", "", 1666, 6, 252, 252, 1, 0, true, true }, { "Buff Bar", "", 1420, 8, 0, 0, 0, 0, false, true },
-        { "Debuff Bar", "", 1186, 8, 0, 0, 0, 0, false, true }, { "Quest Tracker", "", 1648, 267, 156, 501, 1, 0, true, true },
-        { "Proc Overlay", "", 1532, 572, 104, 104, 0.5, 0.5, true, true }, { "Chat Widget", "", 2, 852, 374, 228, 0, 1, true, true },
+        { "Debuff Bar", "", 1186, 8, 0, 0, 0, 0, false, true }, { "Quest Tracker", "", 1546, 275, 258, 493, 1, 0, true, true },   // (from the bags' edge to the side bars)
+        { "Proc Overlay", "", 1222, 572, 104, 104, 0.5, 0.5, true, true }, { "Chat Widget", "", 2, 852, 374, 228, 0, 1, true, true },
         { "Damage Meter", "", 1546, 852, 374, 228, 1, 1, true, true },
         { "Cast Bar", "", 770, 760, 380, 24, 0.5, 1, true, true }, { "Reputation Bar", "", 756, 832, 408, 18, 0.5, 1, true, true },
         { "FPS / Status", "", 760, 4, 400, 28, 0.5, 0, true, true },
@@ -204,13 +204,13 @@ const std::vector<Slot>& Table(const std::string& name) {
         { "Raid Cooldowns", "", 190, 8, 240, 140, 0, 0, true, true },
         { "Diminishing Returns", "", 1186, 206, 200, 60, 0, 0, true, true },
         { "Raid Tools", "", 440, 8, 300, 32, 0, 0, true, true },
-        { "Floating Text", "", 1420, 572, 104, 104, 0.5, 0.5, true, true },
+        { "Floating Text", "", 1440, 612, 68, 68, 0.5, 0.5, true, true },
         { "Name Plates", "", 885, 236, 150, 18, 0.5, 0, true, true },
         { "Flight Progress", "", 810, 184, 300, 12, 0.5, 0, true, true },
         { "Crafting Progress", "", 810, 200, 300, 14, 0.5, 0, true, true },
-        { "Addon Box", "", 1552, 690, 92, 70, 1, 0, true, true },
-        { "Mount and Toy Bar", "", 1422, 596, 168, 36, 0, 0, true, true },
-        { "Hearthstone", "", 1600, 596, 36, 36, 0, 0, true, true },
+        { "Addon Box", "", 1330, 612, 92, 68, 0, 0, true, true },
+        { "Mount and Toy Bar", "", 1330, 572, 168, 36, 0, 0, true, true },
+        { "Hearthstone", "", 1504, 572, 36, 36, 0, 0, true, true },
         { "Gold Tracker", "", 547, 936, 156, 40, 0, 0, true, true },
         { "XP per Hour", "", 383, 980, 160, 40, 0, 0, true, true },
         { "Reputation Tracker", "", 547, 980, 156, 40, 0, 0, true, true },
@@ -229,11 +229,11 @@ const std::vector<Slot>& Table(const std::string& name) {
         put("Action Bars", "3", 434, 966, 500, 54); put("Action Bars", "4", 942, 966, 500, 54);
         put("Action Bars", "5", 1867, 267, 50, 460); put("Action Bars", "6", 1815, 267, 50, 460);
         put("Action Bars", "7", 3, 267, 50, 460); put("Action Bars", "8", 55, 267, 50, 460);
-        put("Quest Tracker", "", 1655, 267, 156, 461);
+        put("Quest Tracker", "", 1594, 275, 217, 453);   // (from the bags' edge)
         put("Bag Bar", "", 1594, 734, 326, 54); put("Micro Menu", "", 1594, 794, 326, 54);
         put("Stance Bar", "", 434, 926, 320, 36); put("Pet Bar", "", 434, 888, 320, 36);
         put("Durability", "", 770, 880, 160, 38); put("Gold Tracker", "", 940, 880, 160, 38); put("XP per Hour", "", 770, 922, 160, 38); put("Reputation Tracker", "", 940, 922, 160, 38);
-        put("Totem Bar", "", 1112, 926, 180, 36); put("Cooldown Tracker", "", 1126, 893, 316, 30); put("Addon Box", "", 1552, 650, 92, 68);
+        put("Totem Bar", "", 1112, 926, 180, 36); put("Cooldown Tracker", "", 1126, 893, 316, 30);
         return t;
     }();
     static const std::vector<Slot> blizzard = [] {

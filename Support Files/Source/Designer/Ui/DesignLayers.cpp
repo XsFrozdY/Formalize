@@ -137,6 +137,20 @@ void CanvasPanel::DrawDesign(Gfx& g) {
     g.rt()->SetTransform(old);
 }
 
+// A number for how a Component looks without its Effects; 0: it can't be told.
+uint64_t CanvasPanel::LooksOf(const Node* n, bool bar, double ms) {
+    FZ_TRACE();
+    // (what stands beside or above it can matter as well: a list of auras, a window's content)
+    const std::string role = n->Prop("role");
+    if (role == "aura" || role == "matte") return 0;
+    Print looks;
+    looks.Settings(n);
+    looks.Drawn(*n->shape);
+    if (n->action && !bar) looks.Num(PreviewShare(n, ms));
+    for (const Node* q = n->parent; q; q = q->parent) { looks.Str(q->name); looks.Str(q->frameType); }
+    return looks.h ? looks.h : 1;
+}
+
 void CanvasPanel::DrawPiece(Gfx& g, const Piece& p, double ms, const D2D1_MATRIX_3X2_F& view) {
     FZ_TRACE();
     const Node* n = p.n;
@@ -172,18 +186,7 @@ void CanvasPanel::DrawPiece(Gfx& g, const Piece& p, double ms, const D2D1_MATRIX
     sc.drawOther = [this, ms](Gfx& pg, const Node* o) { DrawPart(pg, o, 0, ms, 1.f); };
     sc.acts = Previewing();
     const bool bar = n->action && n->shape->closed && n->PropBool("bar.bg", true);
-    if (Previewing() && !anim::HasPointKeys(n)) {
-        Print looks;
-        looks.Settings(n);
-        looks.Drawn(*n->shape);
-        if (n->action && !bar) looks.Num(PreviewShare(n, ms));
-        // (what stands beside or above it can matter as well: a list of auras, a window's content)
-        const std::string role = n->Prop("role");
-        if (role != "aura" && role != "matte") {
-            for (const Node* q = n->parent; q; q = q->parent) { looks.Str(q->name); looks.Str(q->frameType); }
-            sc.looks = looks.h ? looks.h : 1;
-        }
-    }
+    if (Previewing() && !anim::HasPointKeys(n)) sc.looks = LooksOf(n, bar, ms);
     // A list's row template: every row plays what belongs to it (a poison's skulls on the poison's row).
     const rolepreview::Rows rows = Previewing() && n->action ? rolepreview::RowsOf(n) : rolepreview::Rows{};
     if (!rows.count) { fxr::Draw(g, n, bar, sc); DrawMarks(g, n, ms, a); return; }

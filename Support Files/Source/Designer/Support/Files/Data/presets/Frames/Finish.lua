@@ -25,6 +25,17 @@ function move_ui(P)
         end
     end
 end
+-- a portrait lies on the background and under everything else
+function under(L)
+    for i = #L, 1, -1 do
+        if L[i].props.role == "portrait" then
+            local q, to = table.remove(L, i), 1
+            while L[to] and (L[to].name == "Backdrop" or L[to].props["ui.part"] == "panel") do to = to + 1 end
+            table.insert(L, math.min(to, i), q)
+            return
+        end
+    end
+end
 function finish(S, L, unit, o)
     local out = {}
     for _, q in ipairs(L) do
@@ -55,6 +66,7 @@ function finish(S, L, unit, o)
             out[#out + 1] = q
         end
     end
+    under(out)
     if S.animated and unit == "player" and not o.small and S.base ~= "Thin" and not S.bowed then   -- a glint that runs along the top edge
         local x0, y0, x1 = box_of(out[1].obj.nodes)
         local a, b = x0 + (x1 - x0) * 0.4, x1 - 58

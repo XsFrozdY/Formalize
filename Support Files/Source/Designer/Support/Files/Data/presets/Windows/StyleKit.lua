@@ -25,4 +25,4 @@ function style_kit(S, x, y)
 end
 
 SETTINGS_W, SETTINGS_H, BAG_W, BAG_H = 820, 640, 560, 600
-SETTINGS_TABS = { { "UI", "ui" }, { "Widgets", "widgets" }, { "Components", "components" } }
+SETTINGS_TABS = { { "Formalize", "formalize" }, { "Interface", "interface" } }

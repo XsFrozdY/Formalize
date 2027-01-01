@@ -1431,7 +1431,9 @@ function M.Build(lf, layout, l, preview, ctx)
         msg:SetText(#rows == 0 and (message or "") or "")
         if not preview and S.Extras and S.Extras.Fit then
             local tall = tonumber(l.h) or lf:GetHeight()
-            pcall(S.Extras.Fit, lf, tonumber(l.w) or lf:GetWidth(), tall / n * math.max(1, math.min(n, #rows)), true)
+            local used = tall / n * math.max(1, math.min(n, #rows))
+            pcall(S.Extras.Fit, lf, tonumber(l.w) or lf:GetWidth(), used, true)
+            if S.Hits then S.Hits.Inset(lf, 0, 0, 0, math.max(0, tall - used)) end   -- (below its last row there is nothing to point at)
         end
     end
 

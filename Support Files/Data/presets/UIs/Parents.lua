@@ -19,8 +19,8 @@ function ui_parents(S, U, title)
     put("Focus Target", "Focus Target Frame", { unit = "focustarget" }, moved(S:frame("focustarget", 170, 44, { small = true }), 860, 560))
     put("Party Frames", "Party Frames", { ["group.count"] = "4" }, moved(S:frame("party1", 168, 44, { small = true }), 2, 2))
     put("Raid Frames", "Raid Frames", { ["group.count"] = "40", ["group.column"] = "10", ["group.when"] = U.healer and "always" or "raid" }, moved(S:raid("raid1"), 150, 267))
-    put("Boss Frames", "Boss Frames", { ["group.count"] = "4" }, moved(S:frame("boss1", 210, 46, { small = true, elite = true, cast = true, flip = true }), 1420, 290))
-    put("Arena Frames", "Arena Frames", { ["group.count"] = "3", ["make.free"] = "1" }, moved(S:frame("arena1", 210, 46, { small = true, cast = true, flip = true }), 1420, 290))
+    put("Boss Frames", "Boss Frames", { ["group.count"] = "4" }, moved(S:frame("boss1", 210, 46, { small = true, elite = true, cast = true, flip = true }), 1330, 290))
+    put("Arena Frames", "Arena Frames", { ["group.count"] = "3", ["make.free"] = "1" }, moved(S:frame("arena1", 210, 46, { small = true, cast = true, flip = true }), 1330, 290))
     for i = 1, 4 do put("Action Bar " .. i, "Action Bars", {}, ab(S, i, 710, 1082 - 56 * i, 1210, 1136 - 56 * i, "Action Bar " .. i)) end
     for i, x in pairs({ [5] = 1863, [6] = 1807, [7] = 3, [8] = 59 }) do put("Action Bar " .. i, "Action Bars", {}, ab(S, i, x, 267, x + 54, 767, "Action Bar " .. i)) end
     table.sort(P, function(a, b) return a[1] < b[1] end)
@@ -31,7 +31,7 @@ function ui_parents(S, U, title)
     put("Mini Map", "Mini Map", {}, minimap(S, 1666, 6, 252))
     put("Buffs", "Buff Bar", {}, aura_bars(S, "Buffs", 1420, 8, 1644, 12, 20))
     put("Debuffs", "Debuff Bar", {}, U.healer and aura_icons("Debuffs", 1186, 8, 8, 44, true) or aura_bars(S, "Debuffs", 1186, 8, 1410, 8, 22, true))
-    put("Quest Tracker", "Quest Tracker", {}, quest_tracker(S, 1648, 267, 1804, 768))
+    put("Quest Tracker", "Quest Tracker", {}, quest_tracker(S, 1546, 275, 1804, 768))   -- (from the bags' edge to the side bars)
     put("Procs", "Proc Overlay", { ["make.free"] = "1" }, { shape("Proc Overlay", make_shape("circle", 860, 330, 1060, 530), BG, S.accent, 1, VISUAL, { role = "procoverlay" }, see(BG, 0.15)) })
     put("Chat", "Chat Widget", {}, chat(S, 2, 852, 376, 1080))
     put("Meter", "Damage Meter", {}, meter(S, 1546, 852, 1920, 1080, 8))
@@ -50,7 +50,8 @@ function ui_parents(S, U, title)
     if U.bowed then   -- round the character, the same in every layout
         at("Player Frame", "*", 648, 366, 100); at("Pet Frame", "*", 546, 474, 100)
         at("Target Frame", "*", 1082, 366, 100); at("Target of Target", "*", 1282, 392, 100); at("Focus Frame", "*", 1282, 552, 100)
-        at("Focus Target", "*", 1240, 768, 100)
+        at("Focus Target", "*", 1240, 768, 100); at("Boss Frames", "*", 1384, 290, 74); at("Arena Frames", "*", 1384, 290, 74)
+        at("Mounts and Toys", "*", 1384, 520, 70); at("Hearthstone", "*", 1384, 558, 90); at("Addon Box", "*", 1430, 558, 70)
     elseif U.healer then
         for _, l in ipairs({ "Stacked Narrow", "Stacked Wide" }) do at("Raid Frames", l, 125, 262, 104) end
         at("Raid Frames", "Blizzard", 150, 290, 104); at("Party Frames", "*", nil, nil, nil, false)
@@ -58,14 +59,14 @@ function ui_parents(S, U, title)
     elseif U.tank then
         byName["Threat List"] = put("Threat List", "Threat Meter", {}, { glass(S, "Threat List Plate", S:box(830, 610, 1090, 740), 0.92), label("Threat List Title", 842, 614, 1078, 630, "Threat", 12, "LEFT", S.accent),
             flat("Threat List", rect(838, 632, 1082, 734), WELL, { role = "threatmeter", ["threatmeter.mode"] = "global", ["threatmeter.rows"] = "5" }, nil, 0.4) })
-        at("Threat List", "*", 1420, 568, 84); at("Cooldown Tracker", "*", 785, 746, 110); at("Name Plates", "*", 855, 242, 140)
+        at("Threat List", "*", 1322, 568, 84); at("Cooldown Tracker", "*", 785, 746, 110); at("Name Plates", "*", 855, 242, 140)
         at("Floating Text", "*", 708, 80, 60); at("Procs", "*", 1114, 100, 34)
     elseif U.pvp then
-        at("Arena Frames", "*", 1376, 290, 122); at("Diminishing Returns", "*", 1376, 560, 128); at("Target Cast Bar", "*", 772, 750, 74)
+        at("Arena Frames", "*", 1284, 290, 122); at("Diminishing Returns", "*", 1284, 560, 128); at("Target Cast Bar", "*", 772, 750, 74)
         at("Floating Text", "*", 708, 80, 60); at("Procs", "*", 1114, 100, 34)
     elseif U.context then
         at("Meter", "World", nil, nil, nil, false); at("Threat", "World", nil, nil, nil, false)
-        at("Arena Frames", "PvP", 1376, 290, 122); at("Quest Tracker", "PvP", nil, nil, nil, false); at("Quest Tracker", "Raid", nil, nil, nil, false)
+        at("Arena Frames", "PvP", 1284, 290, 122); at("Quest Tracker", "PvP", nil, nil, nil, false); at("Quest Tracker", "Raid", nil, nil, nil, false)
         at("Party Frames", "Dungeon", 130, 440, 125); at("Raid Frames", "Dungeon", nil, nil, nil, false)
     elseif U.places == "small" then places_small(at) end
     -- outside the page: the Settings Window, the Bag Window, the World Map and every window skin, shelf-packed

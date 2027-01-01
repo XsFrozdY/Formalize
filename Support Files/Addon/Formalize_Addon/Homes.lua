@@ -58,7 +58,7 @@ H.ELEMENTS = {
 }
 -- shown on the UI tab when the design has such a part: the one switch for all of them
 -- always there, whatever is in use
-H.ALWAYS = { ["actionbars.activation"] = true, ["actionbars.mouseclick"] = true }
+H.ALWAYS = { ["actionbars.activation"] = true, ["actionbars.clickaction"] = true }
 H.SWITCHES = { ["unitframes.portraits"] = "portrait", ["unitframes.elite"] = "elite", ["castbar.icon"] = "casticon", ["xp.text"] = "text.xp",
     ["unitframes.guild"] = "text.guild" }
 -- drawn by Formalize only while the design has none of its own
@@ -208,15 +208,20 @@ local TITLES = { actionbars = "Key Action", general = "The whole UI", colors = "
 local ORDER = { "Key Action", "The whole UI", "Parts shown", "Parts that fade out of combat", "Drawn by Formalize when the design has none", "Casting", "Procs", "Cooldowns",
     "Party and raid frames of Formalize", "Chat", "Bags", "Maps", "Finding your way", "Quests", "Tooltips", "Merchants", "Social", "Error messages" }
 
-function H.UiItems()
+-- What belongs to the addon and not to the interface you look at.
+local ADDON = { ["Key Action"] = true, Merchants = true, Social = true, ["Error messages"] = true }
+-- addon = true: the Formalize tab; nil: the Interface's UI tab; "all": both in one.
+function H.UiItems(addon)
     local out, has = {}, H.Has()
     local function head(t) out[#out + 1] = { kind = "heading", label = t } end
+    if addon then
     head("Designs")
     out[#out + 1] = { kind = "action", label = "Designs in use", button = "Change...", run = function() if S.Designs and S.Designs.ShowChooser then S.Designs.ShowChooser() end end }
     out[#out + 1] = { kind = "action", label = "Move the Widgets with the mouse", button = S.unlocked and "Lock" or "Unlock", run = function() S.Render.SetUnlocked(not S.unlocked) end }
+    end
     local groups = {}
     for _, layout in ipairs(S.layouts) do
-        if S.IsActive(layout) then
+        if addon ~= true and S.IsActive(layout) then
             local first = true
             for _, key in ipairs(C.Keys()) do
                 local d = C.Def(key)
@@ -232,8 +237,10 @@ function H.UiItems()
         if not d.uiLayout and H.TabOf(key, has) == "ui" then
             local t = H.SWITCHES[key] and "Parts shown" or H.INSTEAD[key] and "Drawn by Formalize when the design has none"
                 or TITLES[key:match("^([^%.]+)")] or d.sectionTitle or "Other"
-            if not groups[t] then groups[t] = {}; groups[#groups + 1] = t end
-            table.insert(groups[t], H.Item(key))
+            if addon == "all" or (ADDON[t] or false) == (addon or false) then
+                if not groups[t] then groups[t] = {}; groups[#groups + 1] = t end
+                table.insert(groups[t], H.Item(key))
+            end
         end
     end
     local done = {}
@@ -245,9 +252,12 @@ function H.UiItems()
     end
     for _, t in ipairs(ORDER) do put(t) end
     for _, t in ipairs(groups) do put(t) end
-    for _, i in ipairs(S.BlizzardSettings and S.BlizzardSettings.Items() or {}) do out[#out + 1] = i end
+    for _, i in ipairs(addon and S.BlizzardSettings and S.BlizzardSettings.Items() or {}) do out[#out + 1] = i end
     return out
 end
+
+function H.AddonItems() return H.UiItems(true) end
+function H.AllItems() return H.UiItems("all") end
 
 ---------------------------------------------------------------------------
 -- The Widgets tab: one Widget or Window

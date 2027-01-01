@@ -237,6 +237,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int nCmdShow) {
         rc = (args.size() > 2 && args[2] == L"moved" ? selftest::kit::FxMoveCheck(args[1], out) : selftest::kit::FxGameCheck(args[1], args.size() > 2 ? Narrow(args[2]) : "", out)) ? 0 : 1;
         paths::WriteFileAtomic(paths::Join(args[1], L"report.txt"), out);
     }
+    // --card-check <file>: every Effect by the graphics card, next to the processor's.
+    else if (args.size() >= 2 && args[0] == L"--card-check") {
+        std::string out;
+        rc = selftest::kit::FxCardCheck(out) ? 0 : 1;
+        paths::WriteFileAtomic(args[1], out);
+    }
     // --upload <command> ...: the upload checks and release signing; report in Support Files\Logs\upload.log.
     else if (!args.empty() && args[0] == L"--upload") {
         std::vector<std::string> a;

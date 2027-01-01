@@ -14,15 +14,49 @@ S.Stack = St
 -- Windows (Formalize's own, those of a design, and the game's) all lie in one strata, and each is the game's "top level":
 -- the one used last is on top of all others, the one before it next, and so on down.
 local LOWER = { BACKGROUND = true, LOW = true, MEDIUM = true, HIGH = true }
+-- Parts of a game window that stand in a strata of their own (the lists of the character's pages, the help pages, the
+-- right side of the challenges) were never raised with it: in the window's new strata they would lie far under its
+-- background. They keep their distance to the window instead, and those of any other strata keep that.
+local RANK = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+local Relevel
+local function Apart(w, strata, out, depth)
+    if depth > 14 or not w.GetChildren then return out end
+    for _, c in ipairs({ w:GetChildren() }) do
+        if type(c) == "table" and c.GetFrameStrata and not (S.Style and S.Style.IsOwn and S.Style.IsOwn(c)) and not c.FormalizeDef then
+            local ok, s, l = pcall(function() return c:GetFrameStrata(), c:GetFrameLevel() end)
+            if ok and type(s) == "string" and type(l) == "number" then
+                if s ~= strata then out[#out + 1] = { c, s, l } end
+                Apart(c, s, out, depth + 1)
+            end
+        end
+    end
+    return out
+end
+function St.Together(w, apart, base)
+    for _, e in ipairs(apart) do
+        local c, s, l = e[1], e[2], e[3]
+        if not (InCombatLockdown() and c.IsProtected and c:IsProtected()) then
+            if s ~= "HIGH" then
+                if c:GetFrameStrata() ~= s then pcall(c.SetFrameStrata, c, s) end
+            else
+                if c:GetFrameStrata() ~= "HIGH" then pcall(c.SetFrameStrata, c, "HIGH") end
+                local now = c:GetFrameLevel()
+                if now <= base then Relevel(c, math.min(9990, base + math.max(1, l))) end
+            end
+        end
+    end
+end
 function St.Window(w)
     if type(w) ~= "table" or not w.SetFrameStrata then return end
     if InCombatLockdown and InCombatLockdown() and w.IsProtected and w:IsProtected() then return end
     local ok, s = pcall(w.GetFrameStrata, w)
     if not ok or not LOWER[s] then return end   -- (a question, a full screen map: over everything anyway)
     pcall(function()
+        local apart = s ~= "HIGH" and (RANK[s] or 0) < RANK.HIGH and Apart(w, s, {}, 0) or {}
         if s ~= "HIGH" then w:SetFrameStrata("HIGH") end
         if w.SetToplevel then w:SetToplevel(true) end
         if w.Raise then w:Raise() end
+        if #apart > 0 then St.Together(w, apart, w:GetFrameLevel()) end
     end)
 end
 function St.IsWindow(f)
@@ -44,7 +78,7 @@ local function Strata(f)
 end
 
 -- Moves a frame and everything in it by the same number of frame levels.
-local function Relevel(f, level)
+function Relevel(f, level)
     local okL, cur = pcall(f.GetFrameLevel, f)
     if not okL or type(cur) ~= "number" or cur == level then return end
     local delta = level - cur

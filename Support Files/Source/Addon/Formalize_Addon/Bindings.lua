@@ -233,6 +233,56 @@ function B.Rested()
     return Num(GetXPExhaustion())
 end
 
+-- The XP your finished quests give when you turn them in, nil when there is none. Looked up again only after the quest
+-- log changed.
+local turnin, looked = nil, false
+local asked = {}
+function B.TurnIn()
+    if looked then return turnin end
+    looked, turnin = true, nil
+    local Q, sum = C_QuestLog, 0
+    local function xp(id, index)
+        if type(GetQuestLogRewardXP) ~= "function" then return 0 end
+        local ok, v = pcall(GetQuestLogRewardXP, id)
+        v = ok and Num(v) or nil
+        -- (the game may not have the quest's rewards at hand yet: asked for once, the log tells when they are there)
+        if (not v or v <= 0) and Q and Q.RequestLoadQuestByID and not asked[id] then asked[id] = true pcall(Q.RequestLoadQuestByID, id) end
+        return v or 0
+    end
+    if Q and Q.GetNumQuestLogEntries and Q.GetInfo then
+        for i = 1, Num(Q.GetNumQuestLogEntries()) or 0 do
+            local q = Q.GetInfo(i)
+            local id = type(q) == "table" and not q.isHeader and Num(q.questID)
+            if id and id > 0 then
+                local done = Q.ReadyForTurnIn and Q.ReadyForTurnIn(id) or Q.IsComplete and Q.IsComplete(id)
+                if done and not (Q.IsFailed and Q.IsFailed(id)) then sum = sum + xp(id, i) end
+            end
+        end
+    elseif GetNumQuestLogEntries and GetQuestLogTitle then
+        for i = 1, Num(GetNumQuestLogEntries()) or 0 do
+            local _, _, _, header, _, done, _, id = GetQuestLogTitle(i)
+            id = Num(id)
+            if not header and id and (done == 1 or done == true) then sum = sum + xp(id, i) end
+        end
+    end
+    local cap = Num(GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or Num(GetMaxPlayerLevel and GetMaxPlayerLevel())
+    local level = Num(UnitLevel("player"))
+    if sum > 0 and not (cap and level and cap > 0 and level >= cap) then turnin = sum end
+    return turnin
+end
+B.XP_EVENTS = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_DATA_LOAD_RESULT" }
+do
+    local ev = CreateFrame("Frame")   -- (made before every bar and text: it hears of it first)
+    for _, e in ipairs(B.XP_EVENTS) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function() looked = false end)
+end
+-- "  +1.2K (4%)" in green, "" when nothing waits.
+function B.TurnInText()
+    local xp, max = B.TurnIn(), Num(UnitXPMax("player"))
+    if not xp or not max or max <= 0 then return "" end
+    return ("|cff33d65a+%s (%.0f%%)|r"):format(B.Short and B.Short(xp) or tostring(xp), xp / max * 100)
+end
+
 local function Absorbs(u)
     if Setting("unitframes.shield", true) == false then return nil end
     if UnitGetTotalAbsorbs then
@@ -254,6 +304,72 @@ local function Channeling(u)
     return nil
 end
 
+-- What you are busy with although the game calls it no cast: the minutes on a sleeping bag (one for each of its three
+-- layers) and the minute at a camp fire. And a cast the game only announces, without telling more about it.
+local doing, told = nil, nil
+local BAG, BAG_BUFF, BAG_LAYERS, FIRE, FIRE_DONE = 1331671, 429959, 3, 1229739, 1229741
+local function Plain(v) if type(v) ~= "nil" and not IsSecret(v) then return v end return nil end
+local function Mine(id)
+    local fn = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, id)
+    return ok and type(a) == "table" and not IsSecret(a) and a or nil
+end
+local function SpellLook(id, name)
+    local n = C_Spell and C_Spell.GetSpellName and Plain(C_Spell.GetSpellName(id)) or name
+    return n, C_Spell and C_Spell.GetSpellTexture and Plain((C_Spell.GetSpellTexture(id))) or nil
+end
+local function LookAround()
+    local now = GetTime() * 1000
+    local bag = Mine(BAG)
+    if bag then
+        local buff = Mine(BAG_BUFF)
+        local n = buff and tonumber(Plain(buff.applications)) or (buff and 1 or 0)
+        if n >= BAG_LAYERS then doing = nil return end
+        if not doing or doing.id ~= BAG then
+            local name, icon = SpellLook(BAG, "Sleeping Bag")
+            doing = { id = BAG, name = name, icon = icon, from = now, to = now + (BAG_LAYERS - n) * 60000 }
+        end
+        return
+    end
+    local fire, done = Mine(FIRE), Mine(FIRE_DONE)
+    local ends, long = fire and tonumber(Plain(fire.expirationTime)), fire and tonumber(Plain(fire.duration))
+    if ends and long and long > 0 and ends * 1000 > now then
+        local got = done and tonumber(Plain(done.expirationTime)) and tonumber(Plain(done.duration)) and Plain(done.expirationTime) - Plain(done.duration) or nil
+        if not got or got < ends - long then
+            local name, icon = SpellLook(FIRE, Plain(fire.name) or "Camp Fire")
+            doing = { id = FIRE, name = name, icon = Plain(fire.icon) or icon, from = (ends - long) * 1000, to = ends * 1000 }
+            return
+        end
+    end
+    doing = nil
+end
+B.LookAround = LookAround
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+    local unit = ev.RegisterUnitEvent and function(e) pcall(ev.RegisterUnitEvent, ev, e, "player") end or function(e) pcall(ev.RegisterEvent, ev, e) end
+    for _, e in ipairs({ "UNIT_AURA", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_STOP",
+        "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do unit(e) end
+    ev:SetScript("OnEvent", function(_, e, u, _, id)
+        if e == "UNIT_AURA" then
+            if u == "player" and not InCombatLockdown() then LookAround() end
+        elseif e == "PLAYER_ENTERING_WORLD" then doing, told = nil, nil LookAround()
+        elseif e == "PLAYER_REGEN_DISABLED" then doing = nil
+        elseif u == "player" then
+            told = nil
+            id = tonumber(Plain(id))
+            if e:sub(-6) == "_START" and id then
+                local name, icon = SpellLook(id, nil)
+                local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
+                local long = type(info) == "table" and tonumber(Plain(info.castTime)) or 0
+                local now = GetTime() * 1000
+                if name then told = { name = name, icon = icon, from = now, to = now + long, channel = e ~= "UNIT_SPELLCAST_START" } end
+            end
+        end
+    end)
+end
+
 -- name, startMS, endMS, isChannel, icon of what the unit is casting, or nil.
 -- (type() is used instead of a truth test, so a secret name still counts as casting.)
 local function CastInfo(u)
@@ -261,6 +377,13 @@ local function CastInfo(u)
     if type(name) ~= "nil" then return name, startMS, endMS, false, icon end
     name, _, icon, startMS, endMS = Channeling(u)
     if type(name) ~= "nil" then return name, startMS, endMS, true, icon end
+    if u == "player" then
+        local d = told or doing
+        -- (an announced cast that never said it ended is over when its time is; one without a time waits for the word)
+        if d and d == told and d.to > d.from and GetTime() * 1000 > d.to + 250 then told, d = nil, doing end
+        if d and d ~= told and GetTime() * 1000 > d.to + 1000 then doing, d = nil, nil end
+        if d then return d.name, d.from, d.to, d.channel == true, d.icon end
+    end
     return nil
 end
 B.CastInfo = CastInfo
@@ -660,7 +783,7 @@ local UNIT_TOKENS = {
             return ""
         end
         local left = endMS / 1000 - GetTime()
-        if left < 0 then left = 0 end
+        if left <= 0 then return "" end
         return "%.2f", left   -- (counts on with every picture, as smoothly as the health and resource numbers)
     end },
     threat = { events = UNIT_EVENTS_THREAT, poll = "slow", fn = function(u)
@@ -681,15 +804,21 @@ local UNIT_TOKENS = {
         return "%.1f%%", cur / max * 100
     end },
     -- "27.4K / 100K (27.4%)  Rested 15K (15%)" (the rested part only while there is rested XP)
-    ["xp.full"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
+    ["xp.turnin"] = { events = B.XP_EVENTS, fn = function()
+        local t = B.TurnInText()
+        if t == "" then return "" end
+        return "%s", t
+    end },
+    ["xp.full"] = { events = B.XP_EVENTS, fn = function()
         local cur, max = Num(UnitXP("player")), Num(UnitXPMax("player"))
         if not cur or not max or max <= 0 then return "" end
-        local r = Num(B.Rested())
+        local r, t = Num(B.Rested()), B.TurnInText()
+        if t ~= "" then t = "  " .. t end
         if r and r > 0 then
-            return "%s / %s (%.1f%%)  Rested %s (%d%%)", Short(cur), Short(max), cur / max * 100, Short(r),
+            return "%s / %s (%.1f%%)%s  Rested %s (%d%%)", Short(cur), Short(max), cur / max * 100, t, Short(r),
                 math.floor(r / max * 100 + 0.5)
         end
-        return "%s / %s (%.1f%%)", Short(cur), Short(max), cur / max * 100
+        return "%s / %s (%.1f%%)%s", Short(cur), Short(max), cur / max * 100, t
     end },
     ["xp.rested.percent"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
         local max, r = Num(UnitXPMax("player")), Num(B.Rested())
@@ -933,7 +1062,8 @@ local BAR_UNIT = {
             if d then share = ClockShare(d, channel) end
             if type(share) ~= "nil" then return share, 1, nil, nil, ClockFn(d, channel), castExtra end
         end
-        if not castExtra.casting or not startMS or not endMS or endMS <= startMS then return 0, 1, nil, nil, nil, castExtra end
+        if not castExtra.casting then return 0, 1, nil, nil, nil, castExtra end
+        if not startMS or not endMS or endMS <= startMS then return 1, 1, nil, nil, nil, castExtra end   -- (without an end: full while it lasts)
         castExtra.duration = endMS - startMS
         local f = (GetTime() * 1000 - startMS) / (endMS - startMS)
         if f < 0 then f = 0 elseif f > 1 then f = 1 end
@@ -944,14 +1074,14 @@ local BAR_UNIT = {
         local t = Num(Threat(u))
         return t or 0, 100
     end },
-    xp = { events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_EXHAUSTION", "UNIT_PET_EXPERIENCE" }, fn = function(u)
+    xp = { events = { "UNIT_PET_EXPERIENCE", unpack(B.XP_EVENTS) }, fn = function(u)
         if u == "pet" then
             xpExtra.rested = nil
             local cur, max = XPOf("pet")
             return cur or 0, (Num(max) and Num(max) > 0) and max or 1, nil, nil, nil, xpExtra
         end
         xpExtra.rested = B.Rested()
-        return UnitXP("player"), UnitXPMax("player"), nil, nil, nil, xpExtra
+        return UnitXP("player"), UnitXPMax("player"), B.TurnIn(), nil, nil, xpExtra   -- (the green part: where heals are on a health bar)
     end },
     ["xp.rested"] = { events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP" }, fn = function()
         local cur, max, r = Num(UnitXP("player")), Num(UnitXPMax("player")), B.Rested() or 0
@@ -1356,6 +1486,7 @@ function B.SetSlicesSecret(set, fn)
     for _, s in ipairs(set) do
         local c = SliceCurve(s.f0, s.f1)
         local ok, v = pcall(fn, c)
+        if s.cut then s.cut = nil S.Render.UncutSlice(s) end
         if c and ok then s.v = nil pcall(s.bar.SetValue, s.bar, v) end
     end
 end
@@ -1363,12 +1494,15 @@ end
 -- Shows `frac` (0..1) of the bar on a set of slices.
 function B.SetSlices(set, frac)
     if not set then return end
-    for _, s in ipairs(set) do
+    for i, s in ipairs(set) do
         local v = (frac - s.f0) / (s.f1 - s.f0)
         if v < 0 then v = 0 elseif v > 1 then v = 1 end
         if s.v ~= v then
             s.v = v
-            s.bar:SetValue(v)
+            local cut = s.bar.FormalizeFade and v > 0 and v < 1 and S.Render.CutSlice(set, i, v) or nil
+            if s.cut and not cut then S.Render.UncutSlice(s) end
+            s.cut = cut
+            s.bar:SetValue(cut and 1 or v)
         end
     end
 end
@@ -1585,6 +1719,7 @@ local function UpdateBarCore(w)
             local c = SliceCurve(s.f0, s.f1)
             if not c then break end
             s.v = nil
+            if s.cut then s.cut = nil S.Render.UncutSlice(s) end
             s.bar:SetValue(pctFn(c))
         end
         if not chained then

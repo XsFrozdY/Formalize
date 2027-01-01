@@ -494,7 +494,8 @@ local function Paint(art)
     local p = type(kit) == "table" and kit.parts and kit.parts[part]
     if p and p.tint and not info.flat then
         local r, g, b = Y.Color(kit, "accent")
-        if not Y.accents[kit.layout or 0] then r, g, b = ParseColor(p.tint, r, g, b, 1) end
+        -- (a tooltip stays as the design has it, whatever accent was picked)
+        if part == "tooltip" or not Y.accents[kit.layout or 0] then r, g, b = ParseColor(p.tint, r, g, b, 1) end
         for _, t in ipairs(info.regions) do if t.SetVertexColor then pcall(t.SetVertexColor, t, r, g, b) end end
     end
     if Y.BACKS[part] then

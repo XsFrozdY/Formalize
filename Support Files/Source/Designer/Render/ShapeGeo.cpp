@@ -263,7 +263,7 @@ void DrawShapeWithLook(Gfx& g, const Shape& s0, float opacity, const look::Fx& f
         ID2D1Layer* layer = nullptr;
         rt->CreateLayer(nullptr, &layer);
         if (layer) {
-            rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geo), layer);
+            rt->PushLayer(D2D1::LayerParameters(gfx::R(s.Bounds().Inset(-2)), geo), layer);
             soft(fx.innerColor, fx.innerSize, false);
             rt->PopLayer();
             layer->Release();

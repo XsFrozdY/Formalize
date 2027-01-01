@@ -649,7 +649,7 @@ void Build() {
         if (which.find("panels") != std::string::npos) AddPanelSteps();
         if (which.find("shapes") != std::string::npos) AddShapeSteps();
         if (which.find("front") != std::string::npos) AddFrontSteps();
-        if (which.find("effects") != std::string::npos) AddFxGameSteps();
+        if (which.find("effects") != std::string::npos) { AddFxGameSteps(); AddFxCardSteps(); }
         st.push_back([&] { Finish(); });
         return;
     }
@@ -723,6 +723,7 @@ void Build() {
     AddLogicSteps(); left("Logic");     // SelfTestLogic.cpp
     AddShippedSteps(); left("Shipped");   // SelfTestShipped.cpp
     AddFxGameSteps(); left("FxGame");    // SelfTestFxGame.cpp
+    AddFxCardSteps(); left("FxCard");    // SelfTestFxCard.cpp
     AddAddonCheckSteps(); left("AddonCheck"); // SelfTestLevels.cpp
     // Save and load back
     st.push_back([&] {

@@ -1,7 +1,7 @@
 NEW = {   -- name, type, layers(S, x, y), shown at first
     { "Info Strip", "FPS / Status", function(S, x, y)
         local L = S:plate("Plate", x, y, x + 440, y + 30, 0.88)
-        for i, q in ipairs({ { "FPS", "fps", 8, 70 }, { "Status", "status", 84, 86 }, { "Bag Space", "bagspace", 176, 78 }, { "Ammo", "ammo", 260, 62 }, { "Mail", "mail", 406, 24 } }) do
+        for i, q in ipairs({ { "FPS", "fps", 8, 86 }, { "Status", "status", 98, 74 }, { "Bag Space", "bagspace", 176, 78 }, { "Ammo", "ammo", 260, 62 }, { "Mail", "mail", 406, 24 } }) do
             L[#L + 1] = flat(q[1], S:box(x + q[3], y + 4, x + q[3] + q[4], y + 26), WELL, { role = q[2] }, nil, 0.5)
         end
         L[#L + 1] = label("Latency Text", x + 326, y + 4, x + 402, y + 26, "{system.latency}", 11, "CENTER", SUB)

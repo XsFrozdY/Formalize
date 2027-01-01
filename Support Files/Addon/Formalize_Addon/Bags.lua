@@ -348,7 +348,7 @@ end
 
 local function Tooltip(owner, anchor)
     if not GameTooltip then return nil end
-    GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    S.TooltipPos.Own(GameTooltip, owner, anchor or "ANCHOR_RIGHT")
     return GameTooltip
 end
 local function HideTooltip() if GameTooltip then GameTooltip:Hide() end end
@@ -2312,8 +2312,12 @@ function B.Close(fromBlizzard)
     local was = B.isOpen
     B.isOpen = false
     B.closingNow = true
-    -- (closing the one-bag at the bank gives the game's bank window back)
-    if B.TuckBlizzardBank then B.TuckBlizzardBank(false) end
+    -- closing the one-bag at the bank ends the visit: the game closes its own window, still out of sight
+    if was and B.bankOpen and B.BlizzardBankTucked and B.BlizzardBankTucked() and not fromBlizzard then
+        local CB = _G.C_Bank
+        local bye = type(CB) == "table" and CB.CloseBankFrame or _G.CloseBankFrame
+        if type(bye) == "function" then pcall(bye) end
+    end
     for _, v in ipairs(B.views) do
         if v.frame:IsShown() then HideFrame(v) end
         if v.searchBox and v.searchBox.ClearFocus then pcall(v.searchBox.ClearFocus, v.searchBox) end
@@ -2432,8 +2436,21 @@ function B.TuckBlizzardBank(on)
     end
     return true
 end
+-- The visit is over: it goes home once the game has closed it, never before (it would flash up on the screen).
+local goingHome
+function B.BankGoesHome()
+    local fr = _G.BankFrame
+    if not bankHome or type(fr) ~= "table" then return end
+    if B.bankOpen then return end
+    if not (fr.IsShown and fr:IsShown()) then B.TuckBlizzardBank(false) return end
+    if goingHome or not fr.HookScript then return end
+    goingHome = true
+    fr:HookScript("OnHide", function() S.After(0, B.BankGoesHome) end)
+end
 function B.ToggleBlizzardBank()
     B.TuckBlizzardBank(not bankHome)
+    -- (it was out of sight when the windows got their look: its size says something only now)
+    if not bankHome and S.Skins and S.Skins.Generic and S.Skins.Generic.on then S.After(0, function() pcall(S.Skins.Generic.Reskin, _G.BankFrame) end) end
 end
 function B.BlizzardBankTucked() return bankHome ~= nil end
 local bankHidden = {}
@@ -2469,8 +2486,8 @@ function B.BankReady()
     end
     B.bankReady = true
     HideBankItems()
-    if B.isOpen then B.TuckBlizzardBank(true) end
-    if S.Skins and S.Skins.Generic and _G.BankFrame and _G.BankFrame.IsShown and _G.BankFrame:IsShown() then
+    if B.isOpen then B.TuckBlizzardBank(true)
+    elseif S.Skins and S.Skins.Generic and _G.BankFrame and _G.BankFrame.IsShown and _G.BankFrame:IsShown() then
         pcall(S.Skins.Generic.Reskin, _G.BankFrame)
     end
     if B.LayoutAll then pcall(B.LayoutAll) end
@@ -2734,7 +2751,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     elseif event == "BANKFRAME_CLOSED" then
         B.bankOpen = false
         B.bankReady = false
-        B.TuckBlizzardBank(false)
+        B.BankGoesHome()
         B.viewsDirty = true
         B.Scan()
         if B.isOpen then

@@ -136,6 +136,56 @@ function N.Spares(slots, cols, colsize)
     return out
 end
 
+------------------------------------------------------------------------------- a design's own party and raid frames
+-- Each of their frames belongs to one member for good (so it works in a fight), and only its place changes: you, tank,
+-- healer, damage; in a raid your own group first, as if it were group 1, then the others by number.
+local sortLater = false
+function N.SortDesign()
+    if not (S.built and R and R.Position) then return end
+    if Combat() then sortLater = true return end
+    sortLater = false
+    local order, slots, full = N.Order(N.Roster()), {}, {}
+    local raid = Call(IsInRaid) and true or false
+    for g, party in ipairs(order) do
+        for i, m in ipairs(party) do
+            local n = (g - 1) * 5 + i - 1
+            slots[m.unit], full[n] = n, true
+            if m.me then slots.player = n end
+        end
+    end
+    for _, layout in ipairs(S.layouts or {}) do
+        local me = S.UiTab and type(layout.ui) == "table" and S.UiTab.PartySelf(layout)
+        for _, f in ipairs(layout.frames or {}) do
+            local p = f.FormalizeDef
+            local group = f.FormalizeCell and type(p.group) == "string" and p.group:lower()
+            local unit = f.FormalizeUnit
+            if (group == "party" or group == "raid") and type(unit) == "string" then
+                local n
+                if group == "raid" and not f.FormalizePartyCell then
+                    n = raid and slots[unit] or nil
+                    if not n then   -- (nobody yet: behind everyone, ready for who joins in a fight)
+                        n = tonumber(unit:match("%d+$")) - 1
+                        if raid then
+                            local free = -1
+                            for _ = 0, n do repeat free = free + 1 until not full[free] end
+                            n = free
+                        end
+                    end
+                else
+                    n = not raid and slots[unit] or (unit == "player" and 0 or tonumber(unit:match("%d+$")))
+                    if group == "party" and not me then n = math.max(0, n - 1) end   -- (you aren't among them)
+                end
+                local gap, tall = 4, group == "raid" and math.max(1, math.min(40, math.floor(tonumber(p.column) or 5))) or 99
+                local x, y = math.floor(n / tall) * ((p.w or 100) + gap), (n % tall) * ((p.h or 100) + gap)
+                if x ~= f.FormalizeCellX or y ~= f.FormalizeCellY then
+                    f.FormalizeCellX, f.FormalizeCellY = x, y
+                    R.Position(f)
+                end
+            end
+        end
+    end
+end
+
 ------------------------------------------------------------------------------- frames
 N.cells = {}
 local container
@@ -304,10 +354,12 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_ROL
 end
 ev:SetScript("OnEvent", function(_, e, unit)
     if e == "PLAYER_ENTERING_WORLD" or e == "GROUP_ROSTER_UPDATE" or e == "PLAYER_ROLES_ASSIGNED" then
+        pcall(N.SortDesign)
         pcall(N.Arrange)
         if pending then for _, c in ipairs(N.cells) do pcall(N.UpdateCell, c) end end   -- (in a fight: the same places, maybe other people)
         N.HideBlizzard()
     elseif e == "PLAYER_REGEN_ENABLED" then
+        if sortLater then pcall(N.SortDesign) end
         if pending then pcall(N.Arrange) end
     else
         if Secret(unit) then return end

@@ -66,9 +66,10 @@ local function MakeVector(host, layout, file, drawLayer, tex)
     local q = host.FormalizeQ   -- (inside a turned bar: a vector object can't turn, a texture can)
     local path = AssetPath(layout, file)
     local ok, loaded
-    if (tex or q) and R.client.textureFailed < 3 then
+    if (tex or q) and (R.client.textureFailed < 3 or R.client.texture > R.client.textureFailed) then
         vg = host:CreateTexture(nil, drawLayer or "ARTWORK")
         if vg.SetSVG then
+            if vg.SetBlockingLoadsRequested then pcall(vg.SetBlockingLoadsRequested, vg, true) end   -- (there when it is first drawn)
             vg:SetSize(32, 32)   -- (a texture without a size has nothing to draw into)
             ok, loaded = pcall(vg.SetSVG, vg, path)
         end
@@ -533,6 +534,33 @@ function R.AutoPoint(x, y, w, h, pw, ph)
     return ox, oy
 end
 
+-- The order the layers of a Widget lie in: as designed, but a portrait lies under everything except the backgrounds.
+local stacks = setmetatable({}, { __mode = "k" })
+function R.Stack(p)
+    if stacks[p] then return stacks[p] end
+    local layers, order, out = type(p.layers) == "table" and p.layers or {}, {}, {}
+    for i = 1, #layers do order[i] = i end
+    local backs = S.UiTab and S.UiTab.Backs(p) or {}
+    for i, l in ipairs(layers) do
+        if tostring(l.kind or ""):lower() == "portrait" then
+            local x, y, w, h = tonumber(l.x) or 0, tonumber(l.y) or 0, tonumber(l.w) or 0, tonumber(l.h) or 0
+            local to, from
+            for k, j in ipairs(order) do
+                local o = layers[j]
+                if j == i then from = k
+                elseif not to and not backs[o] and tostring(o.kind or ""):lower() ~= "portrait" then
+                    local ox, oy = tonumber(o.x) or 0, tonumber(o.y) or 0
+                    if ox < x + w and x < ox + (tonumber(o.w) or 0) and oy < y + h and y < oy + (tonumber(o.h) or 0) then to = k end
+                end
+            end
+            if to and to < from then table.insert(order, to, table.remove(order, from)) end
+        end
+    end
+    for k, j in ipairs(order) do out[j] = k end
+    stacks[p] = out
+    return out
+end
+
 function R.Position(f)
     local off = FormalizeDB.offsets[R.OffsetKey(f)]
     local s = S.FrameScale(f)
@@ -990,7 +1018,7 @@ function R.GroupDriver(layout, c)
         if R.RaidWhen(p) ~= "always" then return "hide" end
         return IN_RAID .. " hide; " .. IN_PARTY .. " show; hide"
     end
-    if c.FormalizeMode == "partySelf" then   -- you, after the others (a setting of the UI)
+    if c.FormalizeMode == "partySelf" then   -- you, above the others (a setting of the UI)
         if not (S.UiTab and S.UiTab.PartySelf(layout)) then return "hide" end
         for _, other in ipairs(type(layout.parents) == "table" and layout.parents or {}) do
             if tostring(other.group or ""):lower() == "raid" and InUseFrames(layout, other) and R.RaidWhen(other) == "always" then return "hide" end
@@ -1275,9 +1303,10 @@ local function BuildOne(layout, p, index, unit, cell, cellX, cellY, remap, holde
         local kind = tostring(l.kind or ""):lower()
         if kind == "actionbar" then barIndex = barIndex + 1 end
         local ctx = { remap = remap, castParent = castParent and f or nil, barIndex = barIndex, parentType = p.type }
+        local at = R.Stack(p)[i]
         local function build()
             S.building = { layout = layout, p = p, l = l }   -- (bindings made now know their element)
-            local ok, lfOrErr = pcall(R.Layer, layout, f, p, l, base + i * 12, unit, ctx)
+            local ok, lfOrErr = pcall(R.Layer, layout, f, p, l, base + at * 12, unit, ctx)
             S.building = nil
             if not ok then return false, lfOrErr end
             f.FormalizeLayerFrames[#f.FormalizeLayerFrames + 1] = lfOrErr
@@ -1366,10 +1395,10 @@ function R.Parent(layout, p, index)
                 BuildOne(layout, p, index, cellUnit, i, col * ((p.w or 100) + gap), row * ((p.h or 100) + gap), remap, holder)
             end
         end
-        -- You, as one more member (off until the UI's setting turns it on)
+        -- You, as the first member (a setting of the UI; the others move down: NativeGroup.lua)
         if group == "party" and S.UiTab and type(layout.ui) == "table" then
             local remap, cellUnit = CellRemap("party", count + 1, "player")
-            local f = BuildOne(layout, p, index, cellUnit, count + 1, 0, count * ((p.h or 100) + gap), remap, GroupContainer(layout, p, "partySelf"))
+            local f = BuildOne(layout, p, index, cellUnit, count + 1, 0, 0, remap, GroupContainer(layout, p, "partySelf"))
             f.FormalizePartyCell = true
         end
         -- Raid frames that are also used in a party: the player and party1-4 in the first column.

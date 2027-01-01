@@ -37,7 +37,7 @@ ControlInfo ReadControl(const TreeItem& li, const std::wstring& label, std::vect
         if (c.bind.empty()) errors.push_back(label + L" is a " + kind + L" without a page name (control.bind): it would do nothing in game. Name its page.");
     } else if (kind == L"list") {
         std::wstring b = Lower(c.bind);
-        if (b != L"frames" && b != L"profiles" && b != L"tabs" && b != L"ui" && b != L"widgets" && b != L"components") {
+        if (b != L"frames" && b != L"profiles" && b != L"tabs" && b != L"ui" && b != L"interface" && b != L"formalize" && b != L"widgets" && b != L"components") {
             warn.push_back(label + L" lists '" + c.bind + L"'; a list shows \"tabs\", \"ui\", \"widgets\", \"components\", \"frames\" or \"profiles\". It lists the frames.");
             b = L"frames";
         }

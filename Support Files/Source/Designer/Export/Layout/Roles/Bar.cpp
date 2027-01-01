@@ -26,6 +26,10 @@ bool RoleIn::Bar() {
     // Cast bars: Lag Bar (latency zone) and spark. XP bars: rested XP after the fill.
     const bool cast = EndsWith(l.source, L".cast");
     const bool xp = l.source == L"uf.player.xp" || l.source == L"uf.pet.xp" || l.source == L"pet.xp";
+    if (l.source == L"uf.player.xp") {   // what finished quests give on turning in: green, over the rested XP
+        l.heal = true;
+        l.healColor = L"#2FD05A";
+    }
     l.lag = li.Prop(L"bar.lag", cast ? L"1" : L"0") == L"1";
     l.spark = li.Prop(L"bar.spark", cast ? L"1" : L"0") == L"1";
     l.rested = li.Prop(L"bar.rested", xp ? L"1" : L"0") == L"1";
@@ -124,7 +128,7 @@ bool RoleIn::Bar() {
     if (l.segments > 0) line += L", " + std::to_wstring(l.segments) + L" segments";
     if (!l.colorMode.empty()) line += l.colorMode == L"auto" ? L", colour by " + std::wstring(l.variants.size() > 3 ? L"power type" : L"health") : L", static colour";
     if (TemplateSource(l.source)) line += L" (template: cloned per row, not drawn itself)";
-    if (l.heal) line += L" + heals";
+    if (l.heal) line += l.source == L"uf.player.xp" ? L" + turn-in XP" : L" + heals";
     if (l.absorb) line += L" + shields";
     if (l.rested) line += L" + rested XP";
     if (l.lag) line += L" + lag";

@@ -51,7 +51,8 @@ local function ClipBar(host, layout, file, x, y, w, h, dir, level, minValue)
     return bar, clip, art
 end
 
--- A slice whose front doesn't stand straight: it fades in whole. (Wiped straight across, a notch would run
+-- A slice whose front doesn't stand straight: a slanted cut runs along it (R.CutSlice). Where the number is secret, or
+-- the client can't cut that way, it fades in whole. (Wiped straight across, a notch would run
 -- along the front with every slice.) It answers to SetValue like a StatusBar; secret values may set an alpha.
 local function FadeBar(host, layout, file, x, y, w, h, level)
     local q, aw, ah = host.FormalizeQ, w, h
@@ -71,6 +72,7 @@ local function FadeBar(host, layout, file, x, y, w, h, level)
     clip:SetFrameLevel(level + 1)
     clip:SetAllPoints(bar)
     clip.FormalizeQ = q
+    R.Reveal.Slanted(clip)
     local art = MakeVector(clip, layout, file, "ARTWORK")
     if art then
         art:SetPoint(q and "CENTER" or "TOPLEFT", bar, q and "CENTER" or "TOPLEFT")
@@ -119,6 +121,13 @@ local function LineSpark(spark)
     end
 end
 
+-- A point of slice i's front, t of the way through it (k = 1: one end of the front, 3: the other), in the layer.
+local function EndAt(widget, a, b, t, k)
+    local lf, wide = widget.frame, widget.frame.FormalizeWide
+    local W, H = widget.dw * (wide and wide[1] or 1), widget.dh * (wide and wide[2] or 1)
+    return R.TurnBox(lf.FormalizeQ, W, H, (a[k] + (b[k] - a[k]) * t) * W, (a[k + 1] + (b[k + 1] - a[k + 1]) * t) * H, 0, 0)
+end
+
 -- The front of a sliced bar at `frac`: its two ends in the layer (x1, y1, x2, y2), nil when the design doesn't say.
 function R.FrontAt(widget, frac)
     local set, last = widget.fill, widget.lastEdge
@@ -128,17 +137,37 @@ function R.FrontAt(widget, frac)
             local a, b = s.edge, set[i + 1] and set[i + 1].edge or last
             if not a or not b then return nil end
             local t = math.max(0, math.min(1, (frac - s.f0) / math.max(0.0001, s.f1 - s.f0)))
-            local lf, wide = widget.frame, widget.frame.FormalizeWide
-            local W, H = widget.dw * (wide and wide[1] or 1), widget.dh * (wide and wide[2] or 1)
-            local function At(k)
-                return R.TurnBox(lf.FormalizeQ, W, H, (a[k] + (b[k] - a[k]) * t) * W, (a[k + 1] + (b[k + 1] - a[k + 1]) * t) * H, 0, 0)
-            end
-            local x1, y1 = At(1)
-            local x2, y2 = At(3)
+            local x1, y1 = EndAt(widget, a, b, t, 1)
+            local x2, y2 = EndAt(widget, a, b, t, 3)
             return x1, y1, x2, y2
         end
     end
 end
+
+-- Fills slice i of a set up to v (0..1) with a front that lies as the design's does. false: it can't be (fade it).
+function R.CutSlice(set, i, v)
+    local s, widget = set[i], set.widget
+    if not (widget and s.clip and s.edge) then return false end
+    local b = set[i + 1] and set[i + 1].edge or widget.lastEdge
+    if not b or not b[4] or not s.edge[4] then return false end
+    local x1, y1 = EndAt(widget, s.edge, b, v, 1)
+    local x2, y2 = EndAt(widget, s.edge, b, v, 3)
+    -- the bar runs across its front, towards the next one
+    local px, py = (x1 + x2) / 2, (y1 + y2) / 2
+    local ax, ay = EndAt(widget, s.edge, b, 0, 1)
+    local bx, by = EndAt(widget, s.edge, b, 1, 1)
+    local cx, cy = EndAt(widget, s.edge, b, 0, 3)
+    local ex, ey = EndAt(widget, s.edge, b, 1, 3)
+    local wx, wy = bx + ex - ax - cx, by + ey - ay - cy
+    local nx, ny = y2 - y1, x1 - x2
+    local len = math.sqrt(nx * nx + ny * ny)
+    if len < 0.01 then return false end
+    nx, ny = nx / len, ny / len
+    if nx * wx + ny * wy < 0 then nx, ny = -nx, -ny end
+    local _, _, _, fx, fy = s.bar:GetPoint(1)
+    return R.Reveal.Front(s.clip, px - (fx or s.x), py + (fy or -s.y), nx, ny, 3 * math.max(s.w, s.h, len))
+end
+function R.UncutSlice(s) if s.clip then R.Reveal.Front(s.clip) end end
 
 -- Frame levels inside a bar layer (each layer may use 12):
 --   +1 shields, +2 rested XP, +3 incoming heals, +5 the fill, +7 the Lag Bar (and the
@@ -241,6 +270,7 @@ local function BuildSlicedBar(lf, layout, l, w, h)
             end
         end
     end
+    for _, set in ipairs({ widget.fill, widget.heal or {}, widget.absorb or {}, widget.rested or {} }) do set.widget = widget end
     if widget.spark and widget.lastEdge then LineSpark(widget.spark) end
     -- used when values are secret and the client has no curves
     local fb, fbClip, fbArt = ClipBar(lf, layout, l.svg, 0, 0, w, h, l.direction, base + 7, 0)

@@ -254,7 +254,7 @@ local function BuildAuraIcons(lf, host, layout, l, unit, preview, ctx)
         b:SetScript("OnEnter", function(self)
             local ic = icons[i]
             if not GameTooltip or not ic.has then return end
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+            S.TooltipPos.Own(GameTooltip, self, "ANCHOR_BOTTOMLEFT")
             if ic.weapon then
                 if pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", ic.weapon.slot) then GameTooltip:Show() end
                 return
@@ -569,7 +569,7 @@ local function BuildAuraBars(lf, host, layout, l, unit, preview, ctx, st)
         b:SetScript("OnEnter", function(self)
             local e = row.entry
             if not GameTooltip or not e then return end
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+            S.TooltipPos.Own(GameTooltip, self, "ANCHOR_BOTTOMLEFT")
             if e.weapon then
                 if pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", e.slot) then GameTooltip:Show() end
                 return

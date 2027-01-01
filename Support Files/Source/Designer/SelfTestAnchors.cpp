@@ -9,6 +9,7 @@
 #include "Core/Text.h"
 #include "Core/Trace.h"
 #include "Doc/ShapeGen.h"
+#include "Core/Paths.h"
 #include "Lua/LiveGame.h"
 #include "Tools/Modes.h"
 #include "Tools/Transform.h"
@@ -77,6 +78,25 @@ void Hold(Node* n, const char* ch, double v) { n->PutProp(std::string("anim.") +
 void Free(Node* n) { for (auto& a : kAll) n->props.erase(std::string("anim.") + a.first); }
 
 std::string g_was;
+
+// How far what Live shows is turned (degrees, clockwise), and how exactly that can be told: a Component that turns is a
+// picture for each step of its turn (Export/Layout/TurnSvg.cpp), so the one that is shown says it; else its own turn.
+double Turned(const live::Item& it, const std::string& exported, double& step, double& round) {
+    step = 0; round = 360;
+    // ("parts/<name>-t07.svg"] = "Slots/s0012.svg": what is shown is the file, the turn stands in the part's name)
+    const size_t slash = it.what.find_last_of("/\\"), slot = exported.find("\"Slots/" + it.what.substr(slash == std::string::npos ? 0 : slash + 1) + "\"");
+    const size_t from = slot == std::string::npos ? slot : exported.rfind("[\"", slot), dash = from == std::string::npos ? from : exported.rfind("-t", slot);
+    if (dash != std::string::npos && dash > from && exported.compare(dash + 4, 4, ".svg") == 0) {
+        const size_t at = exported.find("turns = { svg = \"" + exported.substr(from + 2, dash - from - 2) + "-t%02d.svg\"");
+        const size_t n = at == std::string::npos ? at : exported.find("n = ", at), all = n == std::string::npos ? n : exported.find("round = ", n);
+        if (all != std::string::npos) {
+            round = std::atof(exported.c_str() + all + 8);
+            step = round / std::max(1, std::atoi(exported.c_str() + n + 4));
+            return (std::atoi(exported.c_str() + dash + 2) - 1) * step;
+        }
+    }
+    return -it.turn * 180 / 3.14159265358979;
+}
 
 } // namespace
 
@@ -206,15 +226,17 @@ void AddAnchorSteps() {
         for (const ULONGLONG t0 = GetTickCount64(); live::Now() != live::State::Running && live::Now() != live::State::Failed && GetTickCount64() - t0 < 60000;) Sleep(15);
         const unsigned first = live::Count();
         for (const ULONGLONG t0 = GetTickCount64(); live::Count() < first + 5 && GetTickCount64() - t0 < 10000;) Sleep(15);
+        std::string exported;
+        paths::ReadFile(paths::Support(L"Live\\Interface\\AddOns\\Formalize_Addon\\Export.lua"), exported);
         if (const auto screen = live::Latest(); !screen) bad += "Live shows nothing (" + Narrow(live::Say()) + "); ";
         else for (int i = 0; i < 3; ++i) {
             const Vec2 at = anim::PoseAt(part[i], 0, boundsOf).Apply(Bounds(part[i]).Center());
-            double nearest = 1e9, a = 0, turn = 0;
+            double nearest = 1e9, a = 0, turn = 0, step = 0, round = 360;
             for (const live::Item& it : screen->items) {
                 if (it.kind != live::Item::Picture) continue;
-                if (const double d = Dist(at, { it.l + it.w / 2.0, it.t + it.h / 2.0 }); d < nearest) { nearest = d; a = it.a; turn = it.turn * 180 / 3.14159265358979; }
+                if (const double d = Dist(at, { it.l + it.w / 2.0, it.t + it.h / 2.0 }); d < nearest) { nearest = d; a = it.a; turn = Turned(it, exported, step, round); }
             }
-            if (nearest > 2 || std::fabs(a - 0.45) > 0.02 || std::fabs(std::fabs(turn) - 28) > 0.5)
+            if (nearest > 2 || std::fabs(a - 0.45) > 0.02 || std::fabs(std::remainder(turn - 28, round)) > step / 2 + 0.5)
                 bad += "Live: Widget " + std::to_string(i) + " is " + std::to_string(nearest) + " px off, opacity " + std::to_string(a) + ", turned " + std::to_string(turn) + "; ";
         }
         if (!live::Errors().empty()) bad += "addon errors: " + live::Errors();

@@ -196,7 +196,7 @@ function W.BuildMicroMenu(lf, layout, l, preview)
             b:HookScript("OnMouseUp", function() dark:Hide() end)
             b:HookScript("OnEnter", function(self)
                 if not GameTooltip then return end
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                S.TooltipPos.Own(GameTooltip, self, "ANCHOR_TOP")
                 GameTooltip:SetText(e.label)
                 GameTooltip:Show()
             end)

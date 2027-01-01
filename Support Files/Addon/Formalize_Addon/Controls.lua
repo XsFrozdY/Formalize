@@ -740,7 +740,7 @@ end
 ---------------------------------------------------------------------------
 -- Attach: f = the parent frame, p = its table
 ---------------------------------------------------------------------------
-local PANES = { ui = "ui", widgets = "widgets", components = "components", tabs = "tabs" }
+local PANES = { formalize = "formalize", interface = "interface", ui = "ui", widgets = "widgets", components = "components", tabs = "tabs" }
 function K.Attach(f, layout, p)
     local st = { f = f, layout = layout, p = p, pageOf = {}, groups = {}, order = {}, tabs = {}, refresh = {},
         lists = {}, scrolls = {}, kit = Kit(layout) }

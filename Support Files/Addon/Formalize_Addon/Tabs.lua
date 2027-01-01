@@ -13,6 +13,14 @@ local T = {}
 S.Tabs = T
 local K = S.Controls
 
+-- The addon's own settings, and the interface's: its tabs are inside that one.
+T.MAIN = { { id = "formalize", label = "Formalize" }, { id = "interface", label = "Interface" } }
+-- Does a pane made for `only` (nil: all of it) hold this tab?
+function T.Holds(only, tab)
+    if not only or only == tab then return true end
+    if tab == "formalize" or only == "formalize" then return only == "ui" and not T.addonPane end   -- (a design from before the two tabs: on its UI tab)
+    return only == "interface" or (only == "widgets" and S.Homes.Element(tab) ~= nil)
+end
 T.TABS = { { id = "ui", label = "UI" }, { id = "widgets", label = "Widgets" }, { id = "components", label = "Components" } }
 local FONT = "Fonts\\FRIZQT__.TTF"
 local panes = {}
@@ -448,7 +456,9 @@ function T.New(host, w, h, kit, only)
     local pane = CreateFrame("Frame", nil, host)
     pane:SetAllPoints(host)
     pane:SetFrameLevel((host:GetFrameLevel() or 1) + 2)
-    pane.kit, pane.tab, pane.only = kit, only or "ui", only
+    if only == "formalize" then T.addonPane = true end
+    local start = (not only or only == "interface") and "ui" or only
+    pane.kit, pane.tab, pane.only = kit, start, only
     pane.pool, pane.rows, pane.items, pane.listRows, pane.find = {}, {}, {}, {}, ""
     local top = 0
     pane.tabs = {}
@@ -467,10 +477,13 @@ function T.New(host, w, h, kit, only)
     -- The tab buttons: the three first, then the elements in use, as many to a row as fit.
     local function layTabs()
         local rows = {}
-        if not only then rows[1] = T.TABS end
-        if not only or only == "widgets" then
+        if not only then rows[1] = T.MAIN end
+        local inside = only == "interface" or (not only and pane.tab ~= "formalize")
+        if inside then rows[#rows + 1] = T.TABS end
+        local heads = #rows
+        if inside or only == "widgets" then
             local list = S.Homes.Elements()
-            if only and #list > 0 then table.insert(list, 1, { id = "widgets", label = "All Widgets" }) end
+            if only == "widgets" and #list > 0 then table.insert(list, 1, { id = "widgets", label = "All Widgets" }) end
             local per = math.max(1, math.floor((w + 4) / 118))
             local lines = math.ceil(#list / per)
             per = lines > 0 and math.ceil(#list / lines) or per
@@ -484,14 +497,14 @@ function T.New(host, w, h, kit, only)
         for _, b in pairs(pane.tabs) do b:Hide() end
         top = 0
         for r, row in ipairs(rows) do
-            local n = (not only and r == 1) and #row or pane.perRow
+            local n = r <= heads and #row or pane.perRow
             local bw = math.floor((w - 4 * (n - 1)) / n)
             for i, t in ipairs(row) do
                 local b = tabButton(t)
                 b:SetSize(bw, 24)
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", (i - 1) * (bw + 4), -top)
-                b.on:SetShown(t.id == pane.tab)
+                b.on:SetShown(t.id == pane.tab or (t.id == "interface" and pane.tab ~= "formalize"))
                 b:Show()
             end
             top = top + 28
@@ -566,12 +579,14 @@ function T.New(host, w, h, kit, only)
         if el then   -- (its last one may have gone with another design)
             local there = false
             for _, e in ipairs(S.Homes.Elements()) do there = there or e == el end
-            if not there then pane.tab, el = only or "ui", nil end
+            if not there then pane.tab, el = start, nil end
         end
         lay()
         pane.target, pane.make = nil, nil
-        if pane.tab == "ui" then
-            pane.make = S.Homes.UiItems
+        if pane.tab == "formalize" then
+            pane.make = S.Homes.AddonItems
+        elseif pane.tab == "ui" then
+            pane.make = (only == "ui" and not T.addonPane) and S.Homes.AllItems or function() return S.Homes.UiItems() end
         elseif el then
             pane.make = function() return S.Homes.ElementItems(el.id, pane.widget) end
         else
@@ -602,9 +617,11 @@ function T.New(host, w, h, kit, only)
         T.Mark(pane:IsVisible() and pane.target or nil)
     end
     function pane.Select(tab, widget, part)
-        if pane.only and not (pane.only == "widgets" and S.Homes.Element(tab)) then tab = pane.only end
+        if tab == "interface" then tab = pane.inside or "ui" end
+        if not T.Holds(only, tab) or (only == "ui" and tab == "formalize") then tab = start end
         local same = pane.tab == tab and widget == nil
         pane.tab = tab
+        if tab ~= "formalize" then pane.inside = tab end
         if widget then pane.widget, pane.part = widget, part end
         if not same then pane.scroll:SetVerticalScroll(0) end
         pane.Show()

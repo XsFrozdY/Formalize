@@ -299,7 +299,7 @@ local FAMILY_TYPES = {
     { bit = 1, type = "quiver" }, { bit = 2, type = "ammo" }, { bit = 4, type = "soul" },
     { bit = 8, type = "leather" }, { bit = 16, type = "inscription" }, { bit = 32, type = "herb" },
     { bit = 64, type = "enchanting" }, { bit = 128, type = "engineering" }, { bit = 256, type = "keyring" },
-    { bit = 512, type = "gem" }, { bit = 1024, type = "mining" }, { bit = 32768, type = "fishing" },
+    { bit = 512, type = "gem" }, { bit = 1024, type = "mining" }, { bit = 33554432, type = "leather" }, { bit = 32768, type = "fishing" },
     { bit = 65536, type = "cooking" },
 }
 D.PROFESSION_TYPES = { leather = true, inscription = true, herb = true, enchanting = true, engineering = true,
@@ -321,16 +321,31 @@ function D.KindOf(bag)
     return "bags"
 end
 
+-- What the bag in that place is, by the bag itself: the place beside the bags takes a soul bag, a quiver or an herb bag as
+-- well as a reagent bag, so the place says nothing.
+local BAG_KINDS = { [1] = { [0] = "normal", "soul", "herb", "enchanting", "engineering", "gem", "mining", "leather", "inscription", "fishing", "cooking", "reagent" },
+    [11] = { [2] = "quiver", [3] = "ammo" } }
+function D.BagKind(bag)
+    local inv = D.InvSlot(bag)
+    local ok, item = Call(_G.GetInventoryItemID, "player", inv)
+    if not inv or not ok or not tonumber(item) then return nil end
+    local _, _, _, _, _, classID, subClassID = D.Instant(item)
+    return BAG_KINDS[classID or -1] and BAG_KINDS[classID][subClassID or -1] or nil
+end
 function D.TypeOf(bag, family)
     if bag == D.KEYRING then return "keyring" end
     if bag == D.REAGENTBANK then return "reagentbank" end
-    if bag == D.ReagentBag() then return "reagent" end
+    if bag ~= D.BACKPACK and D.KindOf(bag) == "bags" then
+        local kind = D.BagKind(bag)
+        if kind then return kind end
+    end
     family = tonumber(family) or 0
     if family > 0 then
         for _, ft in ipairs(FAMILY_TYPES) do
             if band(family, ft.bit) ~= 0 then return ft.type end
         end
     end
+    if bag == D.ReagentBag() then return "reagent" end
     if D.KindOf(bag) == "bank" then return "bank" end
     return "normal"
 end
@@ -614,8 +629,18 @@ function D.Fits(c, it)
     if not it or not it.id or not c then return false end
     if c.type == "normal" or c.type == "bank" then return true end
     if it.classID == 1 or it.classID == 11 then return false end   -- bags and quivers stay where they are
+    -- soul shards only, arrows only, bullets only
+    if c.type == "soul" then return D.SOUL_SHARDS[it.id] == true end
+    if c.type == "quiver" then return it.classID == 6 and it.subClassID == 2 end
+    if c.type == "ammo" then return it.classID == 6 and it.subClassID == 3 end
     if c.type == "reagent" or c.type == "reagentbank" then
+        if D.SOUL_SHARDS[it.id] or it.classID == 6 or it.classID == 12 or it.classID == 13 then return false end
         if it.reagent then return true end
+        -- what a class's own spells use up: the game takes some of it. Tried once; taken, the rest follows.
+        if it.classID == 5 or (B.Flags and B.Flags.CLASS_REAGENT_IDS[it.id]) then
+            for slot = 1, c.size or 0 do local there = c.slots and c.slots[slot] if there and there.id == it.id then return true end end
+            return not D.refused[c.bag .. ">" .. it.id]
+        end
         -- clients without the crafting-reagent flag: trade goods
         return it.reagentUnknown == true and it.classID == 7
     end
@@ -624,6 +649,8 @@ function D.Fits(c, it)
     return band(fam, c.family) ~= 0
 end
 
+D.SOUL_SHARDS = { [6265] = true, [205019] = true, [205020] = true, [225929] = true }
+D.refused = {}      -- "bag>item" -> a class reagent that was tried once in a reagent bag
 D.pending = {}      -- "bag:slot" -> time until which a slot is treated as busy
 D.failed = {}       -- "src>dst" -> attempts (a move planned again and again is given up)
 
@@ -660,6 +687,8 @@ function D.DoMove(srcBag, srcSlot, dstBag, dstSlot)
     if InCombatLockdown() or CursorBusy() then return false end
     local key = srcBag .. ":" .. srcSlot .. ">" .. dstBag
     D.failed[key] = (D.failed[key] or 0) + 1
+    local moved = D.SlotInfo(srcBag, srcSlot)
+    if moved and moved.id then D.refused[dstBag .. ">" .. moved.id] = true end
     D.Pickup(srcBag, srcSlot)
     D.Pickup(dstBag, dstSlot)
     -- whatever is left on the cursor goes back where it came from

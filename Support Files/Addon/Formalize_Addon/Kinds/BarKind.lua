@@ -38,6 +38,8 @@ R.KINDS["bar"] = function(lf, layout, l, c)
                 S.Warn("barcolor:" .. tostring(l.fzid or l.id), "The colours of bar '" .. tostring(l.name or l.id) .. "' could not be set up: " .. tostring(colorize))
                 colorize = nil
             end
+            -- (a cast bar is thin and seen in passing: what isn't filled yet is nearly black)
+            if castFrame and widget.bgArt and widget.bgArt.SetVertexColor then widget.bgArt:SetVertexColor(0.3, 0.3, 0.3) end
             lf.FormalizeColorState = colorize and widget.colorState or nil
             -- the colour the player gave this bar comes first (Parts.lua)
             local designed = colorize

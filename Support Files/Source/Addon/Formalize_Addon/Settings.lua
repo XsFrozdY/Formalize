@@ -256,7 +256,7 @@ function T.Toggle()
     fallback.pane.Show()
 end
 
--- Opens a tab ("ui", "widgets", "components" or an element's, Homes.lua), at a Widget (its frame key) and a part
+-- Opens a tab ("formalize": the addon's own; "ui", "widgets", "components" or an element's, Homes.lua), at a Widget (its frame key) and a part
 -- of it (its id): in the design's own window when it has the tab, else in the plain one. An open window only
 -- changes its tab. In combat a closed one can't open: it says so, and opens when the fight is over.
 local later = CreateFrame("Frame")
@@ -279,7 +279,7 @@ function T.OpenTab(tab, widget, part)
     if f then
         EnsurePanel(f)
         for _, pane in ipairs(f.FormalizePanes or {}) do
-            if not pane.only or pane.only == tab or (pane.only == "widgets" and S.Homes.Element(tab)) then
+            if S.Tabs.Holds(pane.only, tab) then
                 if not f:IsShown() then ShowDesigned(f) end
                 if pane.page then S.Controls.SelectPage(f, pane.page) end
                 pane.Select(tab, widget, part)
